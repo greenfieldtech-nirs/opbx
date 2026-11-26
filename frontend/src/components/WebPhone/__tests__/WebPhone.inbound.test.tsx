@@ -41,6 +41,7 @@ type FakeUA = ReturnType<typeof emitter> & {
 };
 let ua: FakeUA;
 let uaCount = 0;
+let socket: any; // the JsSIP socket the phone created: tests feed it SIP responses
 const makeSession = (user: string, displayName = '') => {
   const e = emitter();
   let ended = false;
@@ -91,7 +92,7 @@ beforeEach(() => {
   ua = undefined as any;
   uaCount = 0;
   (window as any).JsSIP = {
-    WebSocketInterface: class {},
+    WebSocketInterface: class { constructor() { socket = {}; return socket; } },
     UA: class {
       constructor() {
         uaCount += 1;
@@ -399,6 +400,66 @@ describe('WebPhone settings behaviour', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Answer' }));
     act(() => call.emit('ended'));
     expect(ua.register).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-registers after an unanswered call too', async () => {
+    await renderRegisteredPhone({}, withSettings({ refresh_on_hangup: true, keep_alive: false }));
+    const call = makeSession('+15551234567');
+    ring(call);
+    await screen.findByRole('button', { name: 'Answer' });
+    act(() => call.hangUp()); // 'failed', not 'ended'
+    expect(ua.register).toHaveBeenCalledTimes(1);
+  });
+
+  describe('within a minute of a successful REGISTER (Cloudonix allows 6 a minute)', () => {
+    let now: ReturnType<typeof vi.spyOn>;
+    const registerOk = () => socket.ondata('SIP/2.0 200 OK\r\nCall-ID: r1\r\nCSeq: 2 REGISTER\r\nContent-Length: 0\r\n\r\n');
+    const missedCall = async () => {
+      const call = makeSession('+15551234567');
+      ring(call);
+      await screen.findByRole('button', { name: 'Answer' });
+      act(() => call.hangUp());
+    };
+    beforeEach(() => { now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000); });
+    afterEach(() => now.mockRestore());
+
+    it('skips the after-call re-register, and re-registers once more than 60 seconds have passed', async () => {
+      await renderRegisteredPhone({}, withSettings({ refresh_on_hangup: true, keep_alive: false }));
+      registerOk();
+
+      for (let i = 0; i < 6; i++) await missedCall(); // six unanswered calls in a row
+      now.mockReturnValue(1_060_000); // exactly 60 s later: still too soon
+      await missedCall();
+      expect(ua.register).not.toHaveBeenCalled();
+
+      now.mockReturnValue(1_060_001);
+      await missedCall();
+      expect(ua.register).toHaveBeenCalledTimes(1);
+    });
+
+    it('Re-register does nothing, and shows nothing', async () => {
+      await renderRegisteredPhone({}, withSettings({ keep_alive: false }));
+      registerOk();
+      fireEvent.click(screen.getByRole('button', { name: 'Open Web Phone' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Re-register' }));
+      expect(ua.unregister).not.toHaveBeenCalled();
+      expect(ua.register).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('Registered');
+
+      now.mockReturnValue(1_060_001);
+      fireEvent.click(screen.getByRole('button', { name: 'Re-register' }));
+      expect(ua.unregister).toHaveBeenCalledTimes(1);
+    });
+
+    it('a silent refresh (keep-alive or JsSIP timer) counts as a successful REGISTER', async () => {
+      await renderRegisteredPhone({}, withSettings({ refresh_on_hangup: true, keep_alive: false }));
+      now.mockReturnValue(5_000_000);
+      registerOk(); // a silent refresh: JsSIP emits no 'registered' for it
+      now.mockReturnValue(5_030_000);
+      await missedCall();
+      expect(ua.register).not.toHaveBeenCalled();
+    });
   });
 
   it('does not re-register after a call with refresh on hangup off', async () => {

@@ -8,7 +8,7 @@ import type { WebPhoneSettings } from '@/types/webPhone.types';
 const OPTIONS: { key: keyof WebPhoneSettings; label: string; hint: string }[] = [
   { key: 'auto_answer', label: 'Auto-Answer', hint: 'Answer an incoming call after it rings for 2 seconds.' },
   { key: 'keep_alive', label: 'Keep-Alive', hint: 'Re-register with the server every 60 seconds.' },
-  { key: 'refresh_on_hangup', label: 'Refresh on hangup', hint: 'Re-register after each call ends.' },
+  { key: 'refresh_on_hangup', label: 'Refresh on hangup', hint: 'Re-register after each call, answered or not, at most once a minute.' },
 ];
 
 interface SettingsViewProps {

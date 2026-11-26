@@ -88,6 +88,8 @@ Use this when you suspect calls are not reaching you, or the badge is red.
 
 The badge turns amber **Registering…** while the Web Phone drops its registration and registers again, then green **Registered** once Cloudonix accepts it. If the connection to Cloudonix is gone, the Web Phone reconnects first. If Cloudonix refuses the registration, the panel shows the error (see [Common errors](#common-errors)). The button is disabled during a call.
 
+If the phone last registered successfully less than a minute ago, the click does nothing: the registration is still fresh, and Cloudonix blocks a phone that registers more than 6 times a minute. Try again after a minute.
+
 ### Place a call
 
 Who can do this: any user with a user extension.
@@ -194,7 +196,7 @@ Who can do this: any user with a user extension.
 |---------|---------|--------------|
 | **Auto-Answer** | Off | Answers an incoming call once it has rung for 2 seconds. A call that arrives while you are already on a call is still answered busy, so Auto-Answer only ever picks up a call when the phone is free. |
 | **Keep-Alive** | On | Registers the phone again every 60 seconds, so a dropped registration comes back within a minute. |
-| **Refresh on hangup** | On | Registers the phone again after each call ends. |
+| **Refresh on hangup** | On | Registers the phone again after each call, answered or not, unless it last registered successfully less than a minute ago. Cloudonix blocks a phone that registers more than 6 times a minute, so a run of short or unanswered calls does not register after every one. |
 
 The settings are stored in your extension's Cloudonix subscriber profile, so they follow your extension to every browser, and they apply at once, without reloading. When the Web Phone starts and the profile has no settings yet, OPBX stores the defaults there. Other values in the profile are kept. If Cloudonix cannot be reached when the Web Phone starts, the phone still starts, with the defaults, and nothing is stored.
 
