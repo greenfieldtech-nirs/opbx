@@ -43,6 +43,7 @@ import { TransferPanel } from './TransferPanel';
 import { requestNotificationPermission, useIncomingCallAlert } from './useIncomingCallAlert';
 import { dtmfTransportFor } from './dtmf';
 import { useSipLeader, SIP_LOCK_NAME } from './useSipLeader';
+import { REREGISTER_MIN_INTERVAL_MS, watchRegisterSuccess } from './registerGuard';
 
 type PhoneLifecycle = 'loading' | 'ready' | 'no_extension' | 'error' | 'other_tab';
 type CallState = 'idle' | 'ringing' | 'connected';
@@ -277,7 +278,7 @@ export function WebPhone({
     if (config?.settings) setSettings(config.settings);
   }, [config?.settings]);
 
-  // A fresh REGISTER on the running agent (keep-alive and refresh on hangup).
+  // A fresh REGISTER on the running agent (keep-alive and refresh after a call).
   const reRegister = useCallback((reason: string) => {
     try {
       uaRef.current?.register();
@@ -285,6 +286,21 @@ export function WebPhone({
       console.error(`[WebPhone] Re-register (${reason}) failed:`, error);
     }
   }, []);
+
+  // When the last successful REGISTER was answered (ms); kept across agent rebuilds. Optional
+  // re-registers (after a call, the Re-register button) are skipped silently within a minute of it.
+  const lastRegisteredAtRef = useRef(0);
+  const registeredRecently = useCallback(
+    () => Date.now() - lastRegisteredAtRef.current <= REREGISTER_MIN_INTERVAL_MS,
+    [],
+  );
+
+  // After every call, answered or not, when refresh on hangup is on.
+  const refreshAfterCall = useCallback(() => {
+    if (settingsRef.current.refresh_on_hangup && !registeredRecently()) {
+      reRegister('after call');
+    }
+  }, [reRegister, registeredRecently]);
   // Coaching calls are never transferred; an embed snippet may disallow transfer.
   const transferEnabled = config?.transfer_enabled !== false && !coachLabel;
 
@@ -374,9 +390,7 @@ export function WebPhone({
         getTonePlayer().stop();
         getEmbedBus()?.emit('call.ended');
         stopCallTimer();
-        if (settingsRef.current.refresh_on_hangup) {
-          reRegister('after hangup');
-        }
+        refreshAfterCall();
         if (isCoachCallRef.current) {
           isCoachCallRef.current = false;
           setOpen(false); // Coaching finished: close the Web Phone entirely.
@@ -397,6 +411,7 @@ export function WebPhone({
         } else if (['congestion', 'unavailable', 'request_timeout', 'timeout'].some((c) => cause.includes(c))) {
           getTonePlayer().play('congestion', country);
         }
+        refreshAfterCall();
 
         if (isCoachCallRef.current) {
           isCoachCallRef.current = false;
@@ -413,7 +428,7 @@ export function WebPhone({
       session.on('muted', () => setIsMuted(true));
       session.on('unmuted', () => setIsMuted(false));
     },
-    [attachRemoteStream, config, getTonePlayer, reRegister, resetCallState, startCallTimer, stopCallTimer]
+    [attachRemoteStream, config, getTonePlayer, refreshAfterCall, resetCallState, startCallTimer, stopCallTimer]
   );
 
   useEffect(() => {
@@ -483,6 +498,9 @@ export function WebPhone({
         const socket = new JsSIP.WebSocketInterface(
           `${config!.wss_server}:${config!.websocket_port}`
         );
+        watchRegisterSuccess(socket, () => {
+          lastRegisteredAtRef.current = Date.now();
+        });
 
         const ua = new JsSIP.UA({
           sockets: [socket],
@@ -838,6 +856,7 @@ export function WebPhone({
   // would never confirm: drop the binding first, then register once the un-REGISTER settles
   // (its response is not CSeq-guarded, so registering in parallel could be undone by it).
   const handleReregister = useCallback(() => {
+    if (registeredRecently()) return; // registered within the last minute: nothing to do, no notice
     const ua = uaRef.current;
     if (!ua?.isConnected()) {
       // No live socket: rebuild the UA; the init effect reconnects and registers.
@@ -855,7 +874,7 @@ export function WebPhone({
     } else {
       ua.register();
     }
-  }, []);
+  }, [registeredRecently]);
 
   const badge = REGISTRATION_BADGE[state === 'error' ? 'unregistered' : registration];
   const showBadge = isLeader && state !== 'no_extension';

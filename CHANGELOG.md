@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-11-26 (Web Phone)
+
+- The Web Phone re-registers after every call, answered or not, but only when its last successful REGISTER was more than 60 seconds ago; the Re-register button follows the same rule, silently. Cloudonix blocks a client that sends more than 6 REGISTERs a minute, which a run of short or unanswered calls could reach. Every successful REGISTER counts, including the keep-alive's and JsSIP's own silent refreshes.
+
 ### Fixed - 2026-11-24 (Public homepage)
 
 - The homepage serves `/llms.txt` (a Markdown summary for AI agents) and `/robots.txt`; both returned the app's HTML before. Lighthouse Agentic Browsing on mobile goes from 22 to 100.
