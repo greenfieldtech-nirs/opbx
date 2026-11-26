@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { saveWebPhoneSettings } from '@/services/webPhone.service';
-import type { WebPhoneSettings } from '@/types/webPhone.types';
+import { OPTIONS_PING_INTERVALS, type OptionsPingInterval, type WebPhoneSettings } from '@/types/webPhone.types';
 
-const OPTIONS: { key: keyof WebPhoneSettings; label: string; hint: string }[] = [
+type SwitchKey = Exclude<keyof WebPhoneSettings, 'options_ping'>;
+
+const OPTIONS: { key: SwitchKey; label: string; hint: string }[] = [
   { key: 'auto_answer', label: 'Auto-Answer', hint: 'Answer an incoming call after it rings for 2 seconds.' },
   { key: 'keep_alive', label: 'Keep-Alive', hint: 'Re-register with the server every 60 seconds.' },
   { key: 'refresh_on_hangup', label: 'Refresh on hangup', hint: 'Re-register after each call, answered or not, at most once a minute.' },
@@ -38,7 +41,11 @@ export function SettingsView({ settings, onSaved, saveFn = saveWebPhoneSettings 
     },
   });
 
-  const dirty = OPTIONS.some(({ key }) => draft[key] !== settings[key]);
+  const dirty = (Object.keys(draft) as (keyof WebPhoneSettings)[]).some((key) => draft[key] !== settings[key]);
+  const change = (patch: Partial<WebPhoneSettings>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    setSaved(false);
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -50,14 +57,33 @@ export function SettingsView({ settings, onSaved, saveFn = saveWebPhoneSettings 
           </span>
           <Switch
             checked={draft[key]}
-            onCheckedChange={(checked) => {
-              setDraft((d) => ({ ...d, [key]: checked }));
-              setSaved(false);
-            }}
+            onCheckedChange={(checked) => change({ [key]: checked })}
             aria-label={label}
           />
         </label>
       ))}
+
+      <div className="flex items-start justify-between gap-4">
+        <span>
+          <span id="options-ping-label" className="block text-sm font-medium text-foreground">OPTIONS ping</span>
+          <span className="block text-xs text-muted-foreground">
+            Check the connection to the server with a SIP OPTIONS request. No answer at all reconnects the phone.
+          </span>
+        </span>
+        <RadioGroup
+          aria-labelledby="options-ping-label"
+          value={String(draft.options_ping)}
+          onValueChange={(value) => change({ options_ping: Number(value) as OptionsPingInterval })}
+          className="flex shrink-0 gap-3"
+        >
+          {OPTIONS_PING_INTERVALS.map((seconds) => (
+            <label key={seconds} className="flex items-center gap-1.5 text-sm text-foreground">
+              <RadioGroupItem value={String(seconds)} />
+              {seconds ? `${seconds} s` : 'Off'}
+            </label>
+          ))}
+        </RadioGroup>
+      </div>
 
       <Button onClick={() => save.mutate(draft)} disabled={!dirty || save.isPending}>
         {save.isPending ? 'Saving...' : 'Save'}
