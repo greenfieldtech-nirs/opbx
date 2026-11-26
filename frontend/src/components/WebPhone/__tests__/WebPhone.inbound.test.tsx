@@ -35,9 +35,9 @@ const emitter = () => {
 
 // Minimal JsSIP: a UA we can drive, and sessions that record answer/terminate.
 type FakeUA = ReturnType<typeof emitter> & {
-  start: () => void; stop: () => void; call: () => any;
+  start: () => void; stop: ReturnType<typeof vi.fn>; call: () => any;
   isConnected: () => boolean; isRegistered: () => boolean;
-  register: ReturnType<typeof vi.fn>; unregister: ReturnType<typeof vi.fn>;
+  register: ReturnType<typeof vi.fn>; unregister: ReturnType<typeof vi.fn>; sendOptions: ReturnType<typeof vi.fn>;
 };
 let ua: FakeUA;
 let uaCount = 0;
@@ -97,8 +97,8 @@ beforeEach(() => {
       constructor() {
         uaCount += 1;
         ua = Object.assign(emitter(), {
-          start: () => {}, stop: () => {}, call: () => makeSession('x'),
-          isConnected: () => true, isRegistered: () => true, register: vi.fn(), unregister: vi.fn(),
+          start: () => {}, stop: vi.fn(), call: () => makeSession('x'),
+          isConnected: () => true, isRegistered: () => true, register: vi.fn(), unregister: vi.fn(), sendOptions: vi.fn(),
         });
         return ua as any;
       }
@@ -342,7 +342,7 @@ describe('WebPhone blind transfer', () => {
 describe('WebPhone settings behaviour', () => {
   const withSettings = (settings: Partial<NonNullable<WebPhoneConfig['settings']>>): WebPhoneConfig => ({
     ...config,
-    settings: { auto_answer: false, keep_alive: true, refresh_on_hangup: true, ...settings },
+    settings: { auto_answer: false, keep_alive: true, refresh_on_hangup: true, options_ping: 60, ...settings },
   });
   const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   afterEach(() => vi.useRealTimers());
@@ -459,6 +459,57 @@ describe('WebPhone settings behaviour', () => {
       now.mockReturnValue(5_030_000);
       await missedCall();
       expect(ua.register).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('OPTIONS ping', () => {
+    // The 'failed' handler the phone passed with its n-th ping.
+    const pingFailed = (n = 0) => ua.sendOptions.mock.calls[n][2].eventHandlers.failed;
+
+    it('pings the SIP domain every 30 seconds when set to 30', async () => {
+      await renderRegisteredPhone({}, withSettings({ keep_alive: false, options_ping: 30 }), fakeTimers);
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(ua.sendOptions).toHaveBeenCalledTimes(2);
+      expect(ua.sendOptions.mock.calls[0][0]).toBe('sip:pbx.test');
+      expect(ua.register).not.toHaveBeenCalled(); // not a REGISTER
+    });
+
+    it('pings every 60 seconds when set to 60', async () => {
+      await renderRegisteredPhone({}, withSettings({ keep_alive: false, options_ping: 60 }), fakeTimers);
+      act(() => vi.advanceTimersByTime(120_000));
+      expect(ua.sendOptions).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not ping when off', async () => {
+      await renderRegisteredPhone({}, withSettings({ options_ping: 0 }), fakeTimers);
+      act(() => vi.advanceTimersByTime(180_000));
+      expect(ua.sendOptions).not.toHaveBeenCalled();
+    });
+
+    it('reconnects when a ping gets no answer at all', async () => {
+      await renderRegisteredPhone({}, withSettings({ keep_alive: false, options_ping: 30 }), fakeTimers);
+      act(() => vi.advanceTimersByTime(30_000));
+      const first = ua;
+      act(() => pingFailed()({ originator: 'system', cause: 'Request Timeout' }));
+      expect(first.stop).toHaveBeenCalled(); // the dead connection is torn down at once
+      vi.useRealTimers();
+      await waitFor(() => expect(uaCount).toBe(2));
+    });
+
+    it('treats any SIP reply, even an error, as a live connection', async () => {
+      await renderRegisteredPhone({}, withSettings({ keep_alive: false, options_ping: 30 }), fakeTimers);
+      act(() => vi.advanceTimersByTime(30_000));
+      act(() => pingFailed()({ originator: 'remote', cause: 'Not Found' }));
+      expect(ua.stop).not.toHaveBeenCalled();
+    });
+
+    it('does not reconnect during a call', async () => {
+      await renderRegisteredPhone({}, withSettings({ keep_alive: false, options_ping: 30 }), fakeTimers);
+      ring(makeSession('+15551234567'));
+      expect(screen.getByRole('button', { name: 'Answer' })).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(30_000));
+      act(() => pingFailed()({ originator: 'system', cause: 'Request Timeout' }));
+      expect(ua.stop).not.toHaveBeenCalled();
     });
   });
 

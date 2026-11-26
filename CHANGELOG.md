@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed - 2026-11-26 (Web Phone)
 
+- New **OPTIONS ping** setting (Off / 30 s / 60 s, default 60 s): the Web Phone sends Cloudonix a SIP OPTIONS request on that interval. Any reply means the connection works; no reply at all (timeout or transport error) rebuilds the connection and registers again, except during a call or while one rings. It is not a REGISTER, so it does not count toward Cloudonix's 6 a minute. Stored as `webphone-options-ping` in the subscriber profile; `options_ping` (0, 30 or 60) is required by `PUT /v1/webphone/settings` and returned in `settings` by `GET /v1/webphone/config` and the embed config. The REGISTER keep-alive is unchanged.
 - The Web Phone re-registers after every call, answered or not, but only when its last successful REGISTER was more than 60 seconds ago; the Re-register button follows the same rule, silently. Cloudonix blocks a client that sends more than 6 REGISTERs a minute, which a run of short or unanswered calls could reach. Every successful REGISTER counts, including the keep-alive's and JsSIP's own silent refreshes.
 
 ### Fixed - 2026-11-24 (Public homepage)

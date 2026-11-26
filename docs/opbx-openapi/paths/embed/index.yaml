@@ -115,6 +115,7 @@ paths:
                           auto_answer: { type: boolean, example: false }
                           keep_alive: { type: boolean, example: true }
                           refresh_on_hangup: { type: boolean, example: true }
+                          options_ping: { type: integer, enum: [0, 30, 60], example: 60 }
                       transfer_enabled:
                         type: boolean
                         description: The embed token's "Allow call transfer" switch (`allow_transfer`); when false the widget offers no transfer and `POST /v1/embed/transfer` answers 403.

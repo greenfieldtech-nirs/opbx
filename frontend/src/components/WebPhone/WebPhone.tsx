@@ -699,6 +699,37 @@ export function WebPhone({
     return () => clearInterval(timer);
   }, [state, settings.keep_alive, reRegister]);
 
+  // OPTIONS ping every 30 or 60 seconds: any SIP reply, even an error, proves the path to the server
+  // is alive. No reply at all (timeout, transport error) means the connection is dead though the
+  // socket may look open: rebuild it, unless a call is up or ringing. Not counted as a REGISTER.
+  const sipDomain = config?.sip_domain;
+  useEffect(() => {
+    const seconds = settings.options_ping;
+    if (state !== 'ready' || !seconds || !sipDomain) return;
+    const ping = () => {
+      const ua = uaRef.current;
+      if (!ua) return;
+      try {
+        ua.sendOptions(`sip:${sipDomain}`, null, {
+          eventHandlers: {
+            failed: (event: any) => {
+              // 'remote' is a SIP reply; a ping from an agent already replaced is stale.
+              if (event?.originator === 'remote' || uaRef.current !== ua) return;
+              if (isLive(sessionRef.current) || isLive(ringingRef.current)) return;
+              console.warn(`[WebPhone] OPTIONS ping got no answer (${event?.cause}): reconnecting`);
+              setState('loading');
+              setInitNonce((n) => n + 1);
+            },
+          },
+        });
+      } catch (error) {
+        console.error('[WebPhone] OPTIONS ping failed:', error);
+      }
+    };
+    const timer = setInterval(ping, seconds * 1000);
+    return () => clearInterval(timer);
+  }, [state, settings.options_ping, sipDomain]);
+
   const handleAnswer = useCallback(() => {
     if (incomingSession) {
       getTonePlayer().stop();
