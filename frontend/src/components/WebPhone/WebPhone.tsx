@@ -44,6 +44,7 @@ import { requestNotificationPermission, useIncomingCallAlert } from './useIncomi
 import { dtmfTransportFor } from './dtmf';
 import { useSipLeader, SIP_LOCK_NAME } from './useSipLeader';
 import { REREGISTER_MIN_INTERVAL_MS, watchRegisterSuccess } from './registerGuard';
+import { g722Only, offersG722 } from './codecs';
 
 type PhoneLifecycle = 'loading' | 'ready' | 'no_extension' | 'error' | 'other_tab';
 type CallState = 'idle' | 'ringing' | 'connected';
@@ -376,6 +377,11 @@ export function WebPhone({
     (session: any) => {
       const country = config?.country ?? 'us';
 
+      // G.722 only: rewrite every SDP sent or received on this call (see codecs.ts).
+      session.on('sdp', (event: { sdp: string }) => {
+        event.sdp = g722Only(event.sdp);
+      });
+
       session.on('confirmed', () => {
         getTonePlayer().stop();
         setCallState('connected');
@@ -542,6 +548,17 @@ export function WebPhone({
                 session.terminate({ status_code: 486, reason_phrase: 'Busy Here' });
               } catch (error) {
                 console.error('[WebPhone] Busy reply failed:', error);
+              }
+              return;
+            }
+            // G.722 only: an offer without it cannot be answered, so decline before ringing and let
+            // routing move on. An INVITE without SDP (offer in the ACK) is filtered later instead.
+            const offer = event.request?.body;
+            if (offer && !offersG722(offer)) {
+              try {
+                session.terminate({ status_code: 488, reason_phrase: 'Not Acceptable Here' });
+              } catch (error) {
+                console.error('[WebPhone] 488 reply failed:', error);
               }
               return;
             }

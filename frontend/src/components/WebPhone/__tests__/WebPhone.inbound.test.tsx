@@ -186,6 +186,45 @@ describe('WebPhone inbound calls', () => {
   });
 });
 
+describe('WebPhone G.722 only', () => {
+  const offer = (...formats: string[]) =>
+    ['v=0', `m=audio 30000 RTP/SAVPF ${formats.join(' ')}`, 'a=rtpmap:0 PCMU/8000', 'a=rtpmap:9 G722/8000', 'a=rtpmap:101 telephone-event/8000', ''].join('\r\n');
+  const invite = (session: ReturnType<typeof makeSession>, sdp: string) =>
+    act(() => ua.emit('newRTCSession', { originator: 'remote', session, request: { body: sdp } }));
+
+  it('declines an incoming call that does not offer G.722 with 488, without ringing', async () => {
+    await renderRegisteredPhone();
+    const call = makeSession('+15551234567');
+    invite(call, offer('0', '101'));
+
+    expect(call.terminate).toHaveBeenCalledWith({ status_code: 488, reason_phrase: 'Not Acceptable Here' });
+    expect(tones.play).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Answer' })).not.toBeInTheDocument();
+  });
+
+  it('rings for an incoming call that offers G.722, and hands the browser only G.722 and DTMF', async () => {
+    await renderRegisteredPhone();
+    const call = makeSession('+15551234567');
+    invite(call, offer('0', '9', '101'));
+    expect(await screen.findByRole('button', { name: 'Answer' })).toBeInTheDocument();
+
+    const sdp = { originator: 'remote', type: 'offer', sdp: offer('0', '9', '101') };
+    call.emit('sdp', sdp); // JsSIP, just before setRemoteDescription
+    expect(sdp.sdp).toContain('m=audio 30000 RTP/SAVPF 9 101\r\n');
+    expect(sdp.sdp).not.toContain('PCMU');
+  });
+
+  it('sends only G.722 and DTMF in an outgoing call', async () => {
+    await renderRegisteredPhone();
+    const call = makeSession('1007');
+    act(() => ua.emit('newRTCSession', { originator: 'local', session: call }));
+
+    const sdp = { originator: 'local', type: 'offer', sdp: offer('0', '9', '101') };
+    call.emit('sdp', sdp); // JsSIP, just before the INVITE goes out
+    expect(sdp.sdp).toContain('m=audio 30000 RTP/SAVPF 9 101\r\n');
+  });
+});
+
 describe('WebPhone registration status', () => {
   const openPanel = () => fireEvent.click(screen.getByRole('button', { name: 'Open Web Phone' }));
 

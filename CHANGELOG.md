@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-02 (Web Phone)
+
+- The Web Phone uses the G.722 codec only. Every SDP it sends or receives (calls, answers, hold re-INVITEs) is filtered through JsSIP's `sdp` event to G.722 plus `telephone-event/8000`, so keypad tones still work over RTP. An incoming call whose offer has no G.722 is declined with `488 Not Acceptable Here` before it rings; an audio section without G.722 in any later SDP is rejected (port 0) instead of falling back to another codec. Checked in Chrome: both directions send `audio/G722/8000` RTP, where Opus is used without the filter.
+
 ### Changed - 2026-11-26 (Web Phone)
 
 - New **OPTIONS ping** setting (Off / 30 s / 60 s, default 60 s): the Web Phone sends Cloudonix a SIP OPTIONS request on that interval. Any reply means the connection works; no reply at all (timeout or transport error) rebuilds the connection and registers again, except during a call or while one rings. It is not a REGISTER, so it does not count toward Cloudonix's 6 a minute. Stored as `webphone-options-ping` in the subscriber profile; `options_ping` (0, 30 or 60) is required by `PUT /v1/webphone/settings` and returned in `settings` by `GET /v1/webphone/config` and the embed config. The REGISTER keep-alive is unchanged.
