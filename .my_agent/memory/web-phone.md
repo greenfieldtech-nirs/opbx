@@ -34,3 +34,9 @@ Embedded Dialer (`frontend/src/embed/main.tsx`, config from `/embed/*`).
 - Setting `options_ping` (int seconds: 0 off, 30, 60; default 60), profile key `webphone-options-ping`. `WebPhoneSettingsService::OPTIONS_PING_INTERVALS`; `SETTINGS` default's type (bool/int) drives `parse()`/`write()` (only int setting). Request validates `Rule::in(OPTIONS_PING_INTERVALS)`.
 - `WebPhone.tsx`: interval effect calls `ua.sendOptions('sip:<sip_domain>')`; `failed` with `originator !== 'remote'` (Request Timeout / Connection Error) and no live/ringing call → `setState('loading')` + `setInitNonce` (rebuild). Stale pings ignored (`uaRef.current !== ua`). Settings tab: RadioGroup "OPTIONS ping" (Off/30 s/60 s).
 - Not verified against live Cloudonix: if Cloudonix never answers out-of-dialog OPTIONS to the domain, every ping times out and the phone reconnects each interval.
+
+## G.722 only (2026-12-02)
+
+- `frontend/src/components/WebPhone/codecs.ts`: `g722Only(sdp)` keeps G722/8000 (payload type 9 counts as G722 even without an rtpmap line) and telephone-event/8000 in each audio m-line, dropping other payload types and their rtpmap/fmtp/rtcp-fb lines; an audio section without G722 gets port 0. `offersG722(sdp)`.
+- `WebPhone.tsx`: `handleSessionEvents` hooks `session.on('sdp', e => e.sdp = g722Only(e.sdp))`. JsSIP 3.13.9 emits 'sdp' for local SDP *after* setLocalDescription (so this changes only what goes on the wire) and for remote SDP *before* setRemoteDescription (so the browser can only pick G722). The newRTCSession handler declines an incoming INVITE whose body has no G722 with 488 (`event.request.body`; RTCSession has no public `request`). Never throw from the 'sdp' handler: for a received answer JsSIP calls it synchronously outside any promise.
+- Checked in headless Chrome (two RTCPeerConnections, filter applied as JsSIP does): outbound-rtp codec is audio/G722/8000 both ways; Opus without the filter.

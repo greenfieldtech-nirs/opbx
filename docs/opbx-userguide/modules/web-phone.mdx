@@ -118,6 +118,8 @@ While the call rings, the browser tab title alternates with "Incoming call: …"
 
 If a call comes in while you are already on a call (or another call is ringing), the Web Phone answers it as busy, so the call continues to the next step of its routing, such as other ring group members or voicemail.
 
+The Web Phone uses only the G.722 audio codec (see [How it works](#how-it-works)). A call that does not offer G.722 does not ring: the Web Phone declines it (SIP `488 Not Acceptable Here`), and the call continues to the next step of its routing.
+
 {/* SCREENSHOT: web-phone-incoming — Web Phone panel showing "Incoming call" with a caller such as Alice (+12025550142) and the green Answer and red Reject buttons */}
 
 ### Reject an incoming call
@@ -279,6 +281,7 @@ Registration errors also show the raw cause from the SIP library (for example `R
 2. The bundled JsSIP library (served by OPBX itself, not loaded from a third-party site) creates a SIP user agent.
 3. The user agent connects to `wss://webrtc.cloudonix.io:443` and registers as `sip:<extension>@<your Cloudonix domain>` with the extension's password.
 4. Calls you place go through the normal OPBX outbound routing, as from any other phone on your extension.
+5. Every call uses the G.722 audio codec (wideband, 16 kHz audio), and only G.722. The Web Phone rewrites each SDP it sends or receives, including hold and resume, so it lists only G.722 and `telephone-event/8000` (keypad tones). The browser's other codecs, such as Opus and PCMU, are never offered or accepted. An incoming call that does not offer G.722 is declined with `488 Not Acceptable Here`. If the far end later offers a change without G.722, the Web Phone rejects the audio rather than switch codec.
 
 ### Config response fields
 
