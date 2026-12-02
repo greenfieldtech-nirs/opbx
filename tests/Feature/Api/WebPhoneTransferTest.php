@@ -361,4 +361,25 @@ final class WebPhoneTransferTest extends TestCase
         $this->assertStringContainsString('<Hangup', $response->getContent());
         $this->assertStringNotContainsString('<Dial', $response->getContent());
     }
+
+    public function test_click_to_call_is_forked_hanging_up_the_web_phone_and_sending_the_dialled_party_on(): void
+    {
+        // Live shape: an application call to the extension; Cloudonix lists its own leg first, then
+        // the Web Phone's, then the leg the voice application dialled.
+        $this->row(['direction' => 'application', 'action' => 'created', 'status' => 'new', 'caller_id' => '+5567',
+            'destination' => '+1006', 'call_ids' => []]);
+        $this->row(['direction' => 'incoming', 'status' => 'connected', 'subscriber_id' => '5006', 'caller_id' => '+5567',
+            'destination' => '+1006', 'call_ids' => ['app-leg', self::CALL_ID_WEBPHONE, 'customer-leg@pbx.test']]);
+        $this->fakeCloudonix();
+
+        $this->transfer(self::CALL_ID_WEBPHONE, '1007')->assertOk();
+
+        $requests = $this->cloudonixRequests();
+        $this->assertCount(1, $requests);
+        // Not a switch, which would move the Web Phone's own leg. Cloudonix runs `caller` on the session's
+        // destination, here the Web Phone (hung up), and `callee` on the leg the application dialled (sent on).
+        $this->assertStringEndsWith('/sessions/sess-tok/fork', $requests[0]->url());
+        $this->assertStringContainsString('<Hangup', $requests[0]['caller']['cxml']);
+        $this->assertStringContainsString('/callbacks/voice/transfer?', $requests[0]['callee']['url']);
+    }
 }
