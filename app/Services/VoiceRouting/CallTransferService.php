@@ -28,6 +28,9 @@ use Illuminate\Support\Facades\Log;
  *   is switched out of the room.
  * - The Web Phone placed the call: the session is forked; the Web Phone's side hangs up and the
  *   called party goes to the destination.
+ * - An application call (click-to-call) dialled the Web Phone, then the other party: its voice
+ *   application runs on the Web Phone's leg, so it is forked too, with the applications the other
+ *   way round (Cloudonix runs `caller` on the session's destination, here the Web Phone).
  * - The Web Phone was dialled inside the caller's session: that session is switched.
  *
  * The Web Phone hangs up its own leg once the transfer succeeds.
@@ -99,6 +102,21 @@ final class CallTransferService
             && (string) $session->subscriber_id === (string) $from->cloudonix_subscriber_id;
     }
 
+    /**
+     * Whether an application call (click-to-call) dialled the Web Phone: the session started as an
+     * application call and its destination is the extension. The voice application runs on the Web
+     * Phone's leg and dialled the other party from it, so a switch would move the Web Phone itself.
+     */
+    private function calledByApplication(SessionUpdate $session, Extension $from): bool
+    {
+        return ltrim((string) $session->destination, '+') === (string) $from->extension_number
+            && SessionUpdate::withoutGlobalScope(OrganizationScope::class)
+                ->where('organization_id', $session->organization_id)
+                ->where('session_token', $session->session_token)
+                ->where('direction', 'application')
+                ->exists();
+    }
+
     public function blindTransfer(SessionUpdate $session, string $callId, Extension $from, string $destination): bool
     {
         $organizationId = (int) $session->organization_id;
@@ -118,6 +136,7 @@ final class CallTransferService
         $mode = match (true) {
             $callerToken !== null => 'conference',
             $this->placedByWebPhone($session, $callId, $from) => 'fork',
+            $this->calledByApplication($session, $from) => 'fork-application',
             default => 'switch',
         };
 
@@ -126,6 +145,8 @@ final class CallTransferService
                 'conference' => $client->switchVoiceApplication($callerToken, $url),
                 // Live-verified: Cloudonix runs `callee` on the Web Phone's own leg, `caller` on the far end.
                 'fork' => $client->forkCall($token, ['url' => $url, 'method' => 'POST'], ['cxml' => CxmlBuilder::simpleHangup()]),
+                // Live-verified (click-to-call): `caller` runs on the session's destination, here the Web Phone.
+                'fork-application' => $client->forkCall($token, ['cxml' => CxmlBuilder::simpleHangup()], ['url' => $url, 'method' => 'POST']),
                 'switch' => $client->switchVoiceApplication($token, $url),
             };
         } catch (\Throwable $e) {
