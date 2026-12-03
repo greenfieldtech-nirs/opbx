@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - 2026-12-03 (Web Phone transfer)
+
+- Transfer from the Web Phone works on click-to-call calls (`POST /calls/{domain}/application` to the extension, which then dials the other party). The transfer used to switch the session, moving the Web Phone's own leg: the other party was dropped and the destination never rang. Such a session is now forked: the Web Phone hangs up and the other party goes to the destination (PR #190). It is forked only when a party was dialled after the Web Phone; an application leg with no one after it (e.g. a queue agent leg whose conference link is gone) is switched as before.
+
 ### Changed - 2026-11-26 (Web Phone)
 
 - New **OPTIONS ping** setting (Off / 30 s / 60 s, default 60 s): the Web Phone sends Cloudonix a SIP OPTIONS request on that interval. Any reply means the connection works; no reply at all (timeout or transport error) rebuilds the connection and registers again, except during a call or while one rings. It is not a REGISTER, so it does not count toward Cloudonix's 6 a minute. Stored as `webphone-options-ping` in the subscriber profile; `options_ping` (0, 30 or 60) is required by `PUT /v1/webphone/settings` and returned in `settings` by `GET /v1/webphone/config` and the embed config. The REGISTER keep-alive is unchanged.
