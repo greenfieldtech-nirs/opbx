@@ -382,4 +382,21 @@ final class WebPhoneTransferTest extends TestCase
         $this->assertStringContainsString('<Hangup', $requests[0]['caller']['cxml']);
         $this->assertStringContainsString('/callbacks/voice/transfer?', $requests[0]['callee']['url']);
     }
+
+    public function test_an_application_call_that_dialled_nobody_after_the_web_phone_is_not_forked(): void
+    {
+        // An application leg to the extension with no party dialled after the Web Phone (e.g. a queue
+        // agent leg whose conference link is gone): a fork would hang up the Web Phone and send no one on.
+        $this->row(['direction' => 'application', 'action' => 'created', 'status' => 'new', 'caller_id' => '+5567',
+            'destination' => '+1006', 'call_ids' => []]);
+        $this->row(['direction' => 'application', 'status' => 'connected', 'caller_id' => '+5567',
+            'destination' => '+1006', 'call_ids' => [self::CALL_ID_WEBPHONE]]);
+        $this->fakeCloudonix();
+
+        $this->transfer(self::CALL_ID_WEBPHONE, '1007')->assertOk();
+
+        $requests = $this->cloudonixRequests();
+        $this->assertCount(1, $requests);
+        $this->assertStringEndsWith('/sessions/sess-tok/application', $requests[0]->url());
+    }
 }

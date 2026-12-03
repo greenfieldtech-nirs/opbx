@@ -106,10 +106,13 @@ final class CallTransferService
      * Whether an application call (click-to-call) dialled the Web Phone: the session started as an
      * application call and its destination is the extension. The voice application runs on the Web
      * Phone's leg and dialled the other party from it, so a switch would move the Web Phone itself.
+     * A leg must follow the Web Phone's: without one (e.g. a queue agent leg whose conference link
+     * is gone) a fork would hang up the Web Phone and send no one on.
      */
-    private function calledByApplication(SessionUpdate $session, Extension $from): bool
+    private function calledByApplication(SessionUpdate $session, string $callId, Extension $from): bool
     {
         return ltrim((string) $session->destination, '+') === (string) $from->extension_number
+            && Arr::last($session->call_ids ?? []) !== $callId
             && SessionUpdate::withoutGlobalScope(OrganizationScope::class)
                 ->where('organization_id', $session->organization_id)
                 ->where('session_token', $session->session_token)
@@ -136,7 +139,7 @@ final class CallTransferService
         $mode = match (true) {
             $callerToken !== null => 'conference',
             $this->placedByWebPhone($session, $callId, $from) => 'fork',
-            $this->calledByApplication($session, $from) => 'fork-application',
+            $this->calledByApplication($session, $callId, $from) => 'fork-application',
             default => 'switch',
         };
 
