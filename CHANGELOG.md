@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - 2026-12-07 (Web Phone conference)
+
+- **Add call** during a Web Phone call: the user calls someone else while the first party waits, talks to them, then **Merge** joins the two calls into a three-way conference. The first party is held in the browser (two soft beeps every 6 s), with no SIP re-INVITE. The added party is an ordinary call from the extension (extension routing, outbound whitelist, caller ID, call log and recording as usual). Once merged, the browser sends each call the user's microphone and the other party's voice (Web Audio, `RTCRtpSender.replaceTrack`, no renegotiation), so the first call's recording includes the added party. Either party can be hung up from the list; the red button hangs up everyone; if the first party hangs up, the call goes on with the added one. Mute goes through the mix, so the other two keep hearing each other; the keypad sends tones to the added call. Hold and Transfer are disabled during a conference; not offered on coaching calls.
+
 ### Fixed - 2026-12-03 (Web Phone transfer)
 
 - Transfer from the Web Phone works on click-to-call calls (`POST /calls/{domain}/application` to the extension, which then dials the other party). The transfer used to switch the session, moving the Web Phone's own leg: the other party was dropped and the destination never rang. Such a session is now forked: the Web Phone hangs up and the other party goes to the destination (PR #190). It is forked only when a party was dialled after the Web Phone; an application leg with no one after it (e.g. a queue agent leg whose conference link is gone) is switched as before.

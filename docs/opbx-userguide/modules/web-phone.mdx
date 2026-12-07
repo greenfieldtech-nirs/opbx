@@ -132,7 +132,7 @@ The ringing stops, the call is ended and the panel returns to the keypad.
 
 Who can do this: any user with a user extension.
 
-During a connected call the panel shows the call's Cloudonix session token at the very top (select it to copy it, for example when reporting a call problem; it appears a moment after the call connects), then the timer and the number (for an incoming call, the caller ID with the caller's name below it in larger type, or the caller ID alone when the call carries no name), **Mute**, **Keypad**, **Hold** and **Transfer** in one row above the red hang-up button at the bottom, and the volume buttons on the right edge:
+During a connected call the panel shows the call's Cloudonix session token at the very top (select it to copy it, for example when reporting a call problem; it appears a moment after the call connects), then the timer and the number (for an incoming call, the caller ID with the caller's name below it in larger type, or the caller ID alone when the call carries no name), **Mute**, **Keypad** and **Hold** in one row, then **Transfer**, the red hang-up button and **Add call** in the bottom row, and the volume buttons on the right edge:
 
 | Control | What it does |
 |---------|--------------|
@@ -140,15 +140,16 @@ During a connected call the panel shows the call's Cloudonix session token at th
 | **Keypad** | Shows or hides the in-call keypad for sending tones (see below) |
 | **Hold** / **Resume** | Puts the other party on hold |
 | **Transfer** | Sends the other party to another extension or number (see [Transfer a call](#transfer-a-call)) |
+| **Add call** | Calls someone else and then joins them to the call (see [Add someone to the call](#add-someone-to-the-call)) |
 | **+** / **−** (right edge) | Raise or lower the incoming audio in 10% steps; the bar between them shows the level |
-| Hang up (red, bottom) | Ends the call |
+| Hang up (red, bottom) | Ends the call (in a conference, ends it for everyone) |
 
 1. Click **Mute** to stop sending your microphone; the button turns blue and reads **Unmute**. Click it again to resume.
 2. Click **Hold** to put the other party on hold; the button reads **Resume**. Click it again to take the call off hold.
 3. Click **+** or **−** to change the incoming audio level. Lowering it all the way silences the other party.
 4. Click the red button to hang up.
 
-{/* SCREENSHOT: web-phone-in-call — Web Phone during a connected call with the session token at the top, the timer, Mute, Keypad, Hold and Transfer in a row above the red Hang Up button, the + / − volume buttons with the level bar on the right edge, and the page behind dimmed */}
+{/* SCREENSHOT: web-phone-in-call — Web Phone during a connected call with the session token at the top, the timer, Mute, Keypad and Hold in a row above Transfer, the red Hang Up button and Add call, the + / − volume buttons with the level bar on the right edge, and the page behind dimmed */}
 
 ### Send tones during a call
 
@@ -248,6 +249,37 @@ Transfer works for calls you placed, calls to your extension, and calls you took
 If the transfer fails, the field shows why ("The transfer failed. The call is still connected.") and you stay on the call. You cannot transfer a call to your own extension.
 
 {/* SCREENSHOT: web-phone-transfer — Web Phone during a connected call with Transfer highlighted, the Transfer to field showing "10", and two extension suggestions below it */}
+
+### Add someone to the call
+
+Who can do this: any user with a user extension.
+
+**Add call** turns the call into a three-way conference: you call someone else, talk to them first while the other party waits, then join the two calls.
+
+1. During a connected call, click **Add call**. The button turns blue and an **Add to the call** field opens.
+2. Type an extension or a phone number, or click one of the suggested extensions, as for [Transfer a call](#transfer-a-call).
+3. Click **Call**.
+
+The panel shows **Adding to the call** with both parties: the first one **On hold** and the new one **Calling…**, **Ringing…**, then **Talking** once they answer. The first party is held by the Web Phone itself: they hear two short soft beeps every few seconds and do not hear your conversation. While you talk to the new party:
+
+- Click **Merge** (available once they answer) to join the calls. Everyone hears everyone, and the panel shows **Conference**.
+- Click **Cancel**, or the red button, to hang up the new party and go back to the first one.
+- **Keypad** sends tones to the new party.
+
+During the conference:
+
+- Each party has its own hang-up button in the list; hanging up one leaves you talking with the other.
+- **Mute** stops sending your microphone to both parties; they still hear each other.
+- The red button hangs up everyone.
+- **Hold** and **Transfer** are not available until the conference ends.
+
+If the new party does not answer, is busy or declines, the panel says so (for example "1007 is busy") and you are back with the first party. If the first party hangs up while the new one is on the line, the call goes on with the new party. **Add call** is not offered on coaching calls, and you cannot add your own extension.
+
+The new party is called as an ordinary call from your extension: an extension rings as a normal call to it, and an outside number must be allowed by your organization's [outbound whitelist](/opbx/modules/outbound-whitelist) and shows your extension's outbound caller ID. Each of the two calls has its own call log entry and recording; the first call's recording includes the new party once the calls are joined. The audio of the conference is mixed in your browser, so if you close the tab or lose your connection, both calls end.
+
+In the [Embedded Dialer](/opbx/modules/embedded-dialer) the extension suggestions appear only when the user's snippet allows call transfer; typing a number works either way.
+
+{/* SCREENSHOT: web-phone-conference — Web Phone during a conference: "Conference" with the two parties listed, each with its own hang-up button, above the call controls */}
 
 ## Coaching from Live Calls
 
