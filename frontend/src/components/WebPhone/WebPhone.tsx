@@ -17,6 +17,7 @@ import {
   Plus,
   Minus,
   PhoneForwarded,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -40,6 +41,8 @@ import { DEFAULT_WEBPHONE_SETTINGS, type WebPhoneConfig, type WebPhoneSettings }
 import { classifyConfigError } from './configError';
 import { callerIdentity, callerLabel, isLive, sipCallId, type CallerIdentity } from './incomingCall';
 import { TransferPanel } from './TransferPanel';
+import { useConference, type Conference } from './useConference';
+import { ConferenceView } from './ConferenceView';
 import { requestNotificationPermission, useIncomingCallAlert } from './useIncomingCallAlert';
 import { dtmfTransportFor } from './dtmf';
 import { useSipLeader, SIP_LOCK_NAME } from './useSipLeader';
@@ -85,6 +88,15 @@ const CORNER_CLASSES: Record<IconPosition, string> = {
 };
 
 const DIAL_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+
+// The transfer form, reused to pick who to add to the call.
+const CONFERENCE_FORM_LABELS = {
+  title: 'Add to the call',
+  submit: 'Call',
+  pending: 'Calling',
+  form: 'Add to the call',
+  failed: 'The call could not be placed.',
+};
 
 function coachLabelFor(destination: string): string {
   if (destination.startsWith('spy_')) return 'Spy';
@@ -183,6 +195,9 @@ export function WebPhone({
   // The inbound call that is ringing right now (a ref: the UA's event handlers outlive renders).
   const ringingRef = useRef<any>(null);
   const tonePlayerRef = useRef<TonePlayer | null>(null);
+  // Conference: the second call's audio, and the hook read from the UA's handlers (a ref keeps them stable).
+  const addedAudioRef = useRef<HTMLAudioElement | null>(null);
+  const conferenceRef = useRef<Conference | null>(null);
 
   const cornerClass = CORNER_CLASSES[iconPosition];
 
@@ -206,6 +221,8 @@ export function WebPhone({
   const [dtmfDigits, setDtmfDigits] = useState('');
   // In-call transfer form, shown in place of the keypad.
   const [showTransfer, setShowTransfer] = useState(false);
+  // In-call conference form (who to add), shown the same way.
+  const [showConference, setShowConference] = useState(false);
   const [incomingSession, setIncomingSession] = useState<any>(null);
   const [incomingNumber, setIncomingNumber] = useState('');
   // The answered inbound caller, shown during the call (null for outbound calls).
@@ -303,6 +320,8 @@ export function WebPhone({
   }, [reRegister, registeredRecently]);
   // Coaching calls are never transferred; an embed snippet may disallow transfer.
   const transferEnabled = config?.transfer_enabled !== false && !coachLabel;
+  // Nor turned into a conference.
+  const conferenceEnabled = !coachLabel;
 
   const { data: sessionToken } = useQuery({
     queryKey: ['webphone-session', connectedCallId],
@@ -320,6 +339,8 @@ export function WebPhone({
     setIsHeld(false);
     setShowKeypad(false);
     setShowTransfer(false);
+    setShowConference(false);
+    conferenceRef.current?.reset();
     setDtmfDigits('');
     setIncomingSession(null);
     setIncomingNumber('');
@@ -336,6 +357,7 @@ export function WebPhone({
     if (audioRef.current) {
       audioRef.current.volume = volume;
     }
+    if (addedAudioRef.current) addedAudioRef.current.volume = volume;
   }, [volume]);
 
   // Live Calls -> Web Phone: open and queue a coach auto-dial.
@@ -387,6 +409,8 @@ export function WebPhone({
       });
 
       session.on('ended', () => {
+        // A conference's first party hung up: the added call carries on as the phone's call.
+        if (conferenceRef.current?.handleMainEnded(session)) return;
         getTonePlayer().stop();
         getEmbedBus()?.emit('call.ended');
         stopCallTimer();
@@ -401,6 +425,7 @@ export function WebPhone({
       });
 
       session.on('failed', (event: any) => {
+        if (conferenceRef.current?.handleMainEnded(session)) return;
         getTonePlayer().stop();
         getEmbedBus()?.emit('call.failed', { cause: event?.cause });
         stopCallTimer();
@@ -533,6 +558,9 @@ export function WebPhone({
         ua.on('newRTCSession', (event: any) => {
           const session = event.session;
 
+          // The conference places its own call and handles its events (useConference).
+          if (event.originator === 'local' && conferenceRef.current?.isConferenceDial()) return;
+
           if (event.originator === 'remote') {
             // Already on a call or ringing: answer busy, so routing moves on (other ring group
             // members, voicemail). Checked before handleSessionEvents, whose failed/ended handlers
@@ -635,6 +663,13 @@ export function WebPhone({
   }, [state, callState, number, handleCall]);
 
   const handleHangup = useCallback(() => {
+    const conf = conferenceRef.current;
+    if (conf?.state.phase === 'consult') {
+      conf.endAdded(); // ends the consultation; the first party comes back
+      return;
+    }
+    // Everyone: the added call first, so the first party's hang-up does not hand the call over to it.
+    if (conf?.state.phase === 'joined') conf.endAdded();
     if (sessionRef.current) {
       try {
         sessionRef.current.terminate();
@@ -802,6 +837,13 @@ export function WebPhone({
   );
 
   const handleMute = useCallback(() => {
+    const conf = conferenceRef.current;
+    if (conf?.state.mixing) {
+      // The conference mixer sends the agent's voice: muting it keeps the other parties hearing each other.
+      conf.setMuted(!isMuted);
+      setIsMuted(!isMuted);
+      return;
+    }
     if (sessionRef.current) {
       try {
         if (isMuted) {
@@ -831,7 +873,8 @@ export function WebPhone({
 
   const sendDtmf = useCallback(
     (tone: string) => {
-      const session = sessionRef.current;
+      // While someone is being added (or is in the conference), the keypad talks to their call.
+      const session = conferenceRef.current?.dtmfSession() ?? sessionRef.current;
       if (!session || callState !== 'connected') return;
       try {
         session.sendDTMF(tone, { transportType: dtmfTransportFor(session) });
@@ -855,6 +898,43 @@ export function WebPhone({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [callState, showKeypad, sendDtmf]);
+
+  const conference = useConference({
+    uaRef,
+    sessionRef,
+    audioRef,
+    addedAudioRef,
+    sipDomain: config?.sip_domain,
+    country: config?.country ?? 'us',
+    muted: isMuted,
+    tones: getTonePlayer,
+    onPromote: (session, label) => {
+      sessionRef.current = session;
+      handleSessionEvents(session); // from now on its end is the phone's call end
+      setConnectedCallId(sipCallId(session));
+      setConnectedCaller({ id: label, name: '' });
+      setNumber(label);
+    },
+  });
+  conferenceRef.current = conference;
+  const conferencePhase = conference.state.phase;
+
+  // A conference notice (who did not answer, who left) stays a few seconds.
+  const conferenceNotice = conference.state.notice;
+  useEffect(() => {
+    if (!conferenceNotice) return;
+    const timer = window.setTimeout(() => conferenceRef.current?.clearNotice(), 6000);
+    return () => window.clearTimeout(timer);
+  }, [conferenceNotice]);
+
+  const handleConferenceStart = useCallback(
+    async (destination: string) => {
+      if (destination === config?.sip_username) throw new Error('That is your own extension.');
+      await conferenceRef.current!.start(destination);
+      setShowConference(false);
+    },
+    [config?.sip_username]
+  );
 
   const appendDigit = useCallback((digit: string) => {
     setNumber((prev) => prev + digit);
@@ -909,6 +989,16 @@ export function WebPhone({
 
   const badge = REGISTRATION_BADGE[state === 'error' ? 'unregistered' : registration];
   const showBadge = isLeader && state !== 'no_extension';
+
+  // The party of the call a conference started from, as the call screen names it.
+  const firstParty = connectedCaller ? connectedCaller.name || connectedCaller.id : number;
+  const addedParty = conference.state.party?.label;
+  const callStatus =
+    callState === 'connected' && conferencePhase === 'consult'
+      ? `Adding ${addedParty} - ${firstParty} on hold`
+      : callState === 'connected' && conferencePhase === 'joined'
+        ? `Conference - ${firstParty} + ${addedParty}`
+        : headerStatus;
 
   return (
     <>
@@ -968,7 +1058,7 @@ export function WebPhone({
                     )}
                   </div>
                 )}
-                {inActiveCall && <p className="truncate text-xs text-muted-foreground">{headerStatus}</p>}
+                {inActiveCall && <p className="truncate text-xs text-muted-foreground">{callStatus}</p>}
               </div>
               <button
                 type="button"
@@ -1069,8 +1159,8 @@ export function WebPhone({
                       </div>
                     </div>
                   ) : callState === 'connected' ? (
-                    <div className="relative flex flex-1 min-h-0 flex-col items-center gap-5">
-                      {sessionToken && (
+                    <div className={`relative flex flex-1 min-h-0 flex-col items-center ${conferencePhase === 'idle' ? 'gap-5' : 'gap-3'}`}>
+                      {sessionToken && conferencePhase === 'idle' && (
                         <p className="text-xs font-mono text-muted-foreground break-all select-all px-4 text-center">
                           Session: {sessionToken}
                         </p>
@@ -1091,7 +1181,7 @@ export function WebPhone({
                             <p className="text-sm text-muted-foreground tabular-nums">
                               {formatCallDuration(callSeconds)}
                             </p>
-                            {showTransfer ? null : !showKeypad && connectedCaller ? (
+                            {showTransfer || showConference || (conferencePhase !== 'idle' && !showKeypad) ? null : !showKeypad && connectedCaller ? (
                               // Inbound: caller ID, then the name in the larger font; the ID alone gets the larger font.
                               connectedCaller.name ? (
                                 <>
@@ -1123,6 +1213,32 @@ export function WebPhone({
                           onTransfer={handleTransfer}
                           onCancel={() => setShowTransfer(false)}
                           directoryQueryFn={directoryQueryFn}
+                        />
+                      )}
+
+                      {conferencePhase !== 'idle' && conference.state.party && !showKeypad && (
+                        <ConferenceView
+                          phase={conferencePhase}
+                          first={firstParty}
+                          party={conference.state.party}
+                          onMerge={conference.merge}
+                          onEndAdded={conference.endAdded}
+                          onEndFirst={conference.endMain}
+                        />
+                      )}
+
+                      {conferenceNotice && !showKeypad && !showConference && !showTransfer && (
+                        <p role="status" className="max-w-[232px] text-center text-xs text-muted-foreground">
+                          {conferenceNotice}
+                        </p>
+                      )}
+
+                      {showConference && (
+                        <TransferPanel
+                          onTransfer={handleConferenceStart}
+                          onCancel={() => setShowConference(false)}
+                          directoryQueryFn={directoryQueryFn}
+                          labels={CONFERENCE_FORM_LABELS}
                         />
                       )}
 
@@ -1161,6 +1277,7 @@ export function WebPhone({
                           type="button"
                           onClick={() => {
                             setShowTransfer(false);
+                            setShowConference(false);
                             setShowKeypad((v) => !v);
                           }}
                           className={`h-16 w-16 rounded-full shadow-lg active:scale-95 transition-all flex flex-col items-center justify-center gap-1 ${
@@ -1177,7 +1294,9 @@ export function WebPhone({
                         <button
                           type="button"
                           onClick={handleHold}
-                          className={`h-16 w-16 rounded-full shadow-lg active:scale-95 transition-all flex flex-col items-center justify-center gap-1 ${
+                          // A hold (re-INVITE) on the first call would cut the conference's audio.
+                          disabled={conferencePhase !== 'idle'}
+                          className={`h-16 w-16 rounded-full shadow-lg active:scale-95 transition-all flex flex-col items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
                             isHeld
                               ? 'bg-primary text-primary-foreground'
                               : 'bg-gray-100 text-gray-900 hover:bg-gray-200'
@@ -1187,14 +1306,20 @@ export function WebPhone({
                           {isHeld ? <Play className="h-6 w-6" /> : <Pause className="h-6 w-6" />}
                           <span className="text-[10px] font-medium">{isHeld ? 'Resume' : 'Hold'}</span>
                         </button>
-                        {transferEnabled && (
+                      </div>
+
+                      {/* Call actions: transfer, hang up, and add someone to the call (conference). */}
+                      <div className="flex shrink-0 items-center justify-center gap-6">
+                        {transferEnabled ? (
                           <button
                             type="button"
                             onClick={() => {
                               setShowKeypad(false); // its key listener would send typed digits as DTMF
+                              setShowConference(false);
                               setShowTransfer((v) => !v);
                             }}
-                            className={`h-16 w-16 rounded-full shadow-lg active:scale-95 transition-all flex flex-col items-center justify-center gap-1 ${
+                            disabled={conferencePhase !== 'idle'}
+                            className={`h-14 w-14 rounded-full shadow-lg active:scale-95 transition-all flex flex-col items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
                               showTransfer
                                 ? 'bg-primary text-primary-foreground'
                                 : 'bg-gray-100 text-gray-900 hover:bg-gray-200'
@@ -1202,20 +1327,53 @@ export function WebPhone({
                             aria-label="Transfer"
                             aria-pressed={showTransfer}
                           >
-                            <PhoneForwarded className="h-6 w-6" />
+                            <PhoneForwarded className="h-5 w-5" />
                             <span className="text-[10px] font-medium">Transfer</span>
                           </button>
+                        ) : (
+                          <span className="h-14 w-14" aria-hidden="true" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleHangup}
+                          className="h-[72px] w-[72px] shrink-0 rounded-full bg-red-500 text-white shadow-lg shadow-red-500/30 hover:bg-red-600 active:scale-95 transition-all flex items-center justify-center"
+                          aria-label={conferencePhase === 'consult' ? 'End consultation' : 'Hang Up'}
+                          title={
+                            conferencePhase === 'consult'
+                              ? `Hang up ${addedParty ?? ''} and go back to ${firstParty}`
+                              : conferencePhase === 'joined'
+                                ? 'Hang up everyone'
+                                : undefined
+                          }
+                        >
+                          <PhoneOff className="h-8 w-8" />
+                        </button>
+                        {conferenceEnabled ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowKeypad(false);
+                              setShowTransfer(false);
+                              conference.clearNotice();
+                              setShowConference((v) => !v);
+                            }}
+                            disabled={conferencePhase !== 'idle' || isHeld}
+                            className={`h-14 w-14 rounded-full shadow-lg active:scale-95 transition-all flex flex-col items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
+                              showConference || conferencePhase !== 'idle'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-gray-100 text-gray-900 hover:bg-gray-200'
+                            }`}
+                            aria-label="Add call"
+                            aria-pressed={showConference}
+                            title="Conference: put this call on hold, call someone, then merge the calls"
+                          >
+                            <Users className="h-5 w-5" />
+                            <span className="text-[10px] font-medium">Add call</span>
+                          </button>
+                        ) : (
+                          <span className="h-14 w-14" aria-hidden="true" />
                         )}
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={handleHangup}
-                        className="h-[72px] w-[72px] shrink-0 rounded-full bg-red-500 text-white shadow-lg shadow-red-500/30 hover:bg-red-600 active:scale-95 transition-all flex items-center justify-center"
-                        aria-label="Hang Up"
-                      >
-                        <PhoneOff className="h-8 w-8" />
-                      </button>
 
                       {/* Speaker volume: +/- on the right edge, in 10% steps. */}
                       <div
@@ -1341,6 +1499,7 @@ export function WebPhone({
               )}
 
               <audio ref={audioRef} autoPlay playsInline className="hidden" />
+              <audio ref={addedAudioRef} autoPlay playsInline className="hidden" />
             </div>
 
             {/* Bottom tab bar — locked during an active call */}
