@@ -159,11 +159,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function onCallWithCustomer(): Promise<Session> {
+async function onCallWithCustomer(props: Record<string, unknown> = {}, phoneConfig: WebPhoneConfig = config): Promise<Session> {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <WebPhone
-        configQueryFn={() => Promise.resolve({ data: config } as any)}
+        {...props}
+        configQueryFn={() => Promise.resolve({ data: phoneConfig } as any)}
         callsLogQueryFn={() => Promise.resolve({ data: [] } as any)}
         directoryQueryFn={() => Promise.resolve({ data: [{ extension_number: '1007', name: 'Bob Target' }] })}
         sessionQueryFn={() => Promise.resolve('sess-default')}
@@ -181,14 +182,17 @@ async function onCallWithCustomer(): Promise<Session> {
   return customer;
 }
 
-async function addToCall(destination: string): Promise<Session> {
-  fireEvent.click(screen.getByRole('button', { name: 'Add call' }));
-  const form = screen.getByRole('form', { name: 'Add to the call' });
+// Conference or Attended transfer: pick who to call while the first party waits on hold.
+async function callSomeone(button: 'Conference' | 'Attended transfer', destination: string): Promise<Session> {
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  const form = screen.getByRole('form', { name: button === 'Conference' ? 'Add to the call' : 'Attended transfer' });
   fireEvent.change(within(form).getByPlaceholderText('Extension or number'), { target: { value: destination } });
   fireEvent.click(within(form).getByRole('button', { name: 'Call' }));
   await waitFor(() => expect(placed).toHaveLength(1));
   return placed[0].session;
 }
+
+const addToCall = (destination: string) => callSomeone('Conference', destination);
 
 const audioElements = () => document.querySelectorAll('audio');
 
@@ -221,7 +225,7 @@ describe('WebPhone conference', () => {
     fireEvent.click(within(view).getByRole('button', { name: 'Merge' }));
     expect(mixer.modes).toEqual({ main: 'mixed', added: 'mixed' });
     expect((audioElements()[0] as HTMLAudioElement).muted).toBe(false);
-    expect(await screen.findByText('Conference')).toBeInTheDocument();
+    expect(await within(screen.getByRole('group', { name: 'Conference' })).findByText('Conference')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hang up 1007' })).toBeInTheDocument();
   });
 
@@ -321,16 +325,157 @@ describe('WebPhone conference', () => {
     await addToCall('1007');
     expect(screen.getByRole('button', { name: 'Transfer' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Hold' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Add call' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Conference' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Attended transfer' })).toBeDisabled();
+  });
+
+  it('is only a conference: Merge, no Transfer, and no Leave call once merged', async () => {
+    await onCallWithCustomer({ attendedTransferFn: vi.fn() });
+    const third = await addToCall('1007');
+    act(() => third.confirm());
+    const view = await screen.findByRole('group', { name: 'Conference' });
+
+    expect(within(view).getByText('Adding to the call')).toBeInTheDocument();
+    expect(within(view).queryByRole('button', { name: 'Transfer to 1007' })).not.toBeInTheDocument();
+    expect(screen.getByText('Adding 1007 - +525512345678 on hold')).toBeInTheDocument();
+    fireEvent.click(within(view).getByRole('button', { name: 'Merge' }));
+    await within(screen.getByRole('group', { name: 'Conference' })).findByText('Conference');
+    expect(screen.queryByRole('button', { name: 'Leave call' })).not.toBeInTheDocument();
   });
 
   it('refuses to add the agent\'s own extension', async () => {
     await onCallWithCustomer();
-    fireEvent.click(screen.getByRole('button', { name: 'Add call' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Conference' }));
     const form = screen.getByRole('form', { name: 'Add to the call' });
     fireEvent.change(within(form).getByPlaceholderText('Extension or number'), { target: { value: '1001' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Call' }));
     expect(await within(form).findByText('That is your own extension.')).toBeInTheDocument();
     expect(placed).toHaveLength(0);
+  });
+});
+
+describe('WebPhone attended transfer', () => {
+  const inConference = () => within(screen.getByRole('group', { name: 'Conference' }));
+
+  async function consulting(attendedTransferFn: (callId: string, consultCallId: string) => Promise<void>) {
+    const customer = await onCallWithCustomer({ attendedTransferFn });
+    const added = await callSomeone('Attended transfer', '1007');
+    act(() => added.confirm());
+    await screen.findByText('Talking');
+    return { customer, added };
+  }
+
+  it('connects the two parties from the consultation and leaves both calls', async () => {
+    let finish!: () => void;
+    const fn = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const { customer, added } = await consulting(fn);
+
+    fireEvent.click(inConference().getByRole('button', { name: 'Transfer to 1007' }));
+    expect(fn).toHaveBeenCalledWith('cid-+525512345678@pbx.test', 'cid-1007@pbx.test');
+    await screen.findByText('Transferring…');
+    expect(inConference().getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'End consultation' })).toBeDisabled();
+
+    // Cloudonix moves the target first, then the customer: neither is "a party leaving".
+    act(() => added.remoteHangUp());
+    expect(screen.queryByText(/left the call/)).not.toBeInTheDocument();
+    expect(screen.getByText('Transferring…')).toBeInTheDocument();
+    await act(async () => finish());
+    act(() => customer.remoteHangUp());
+
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Conference' })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Hang Up' })).toBeDisabled(); // back on the dialer
+    expect(screen.queryByText(/you are on the call with/)).not.toBeInTheDocument(); // not promoted
+    expect(mixers.list[0].closed).toBe(true);
+  });
+
+  it('hangs up whatever leg the server left once the transfer succeeds', async () => {
+    const fn = vi.fn(async () => {});
+    const { customer, added } = await consulting(fn);
+
+    fireEvent.click(inConference().getByRole('button', { name: 'Transfer to 1007' }));
+
+    await waitFor(() => expect(customer.terminate).toHaveBeenCalled());
+    expect(added.terminate).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Conference' })).not.toBeInTheDocument());
+  });
+
+  it('stays in the consultation with the reason when the target could not be moved', async () => {
+    const fn = vi.fn(async () => {
+      throw Object.assign(new Error('Request failed'), { response: { data: { message: 'The transfer failed. Both calls are still connected.' } } });
+    });
+    const { customer, added } = await consulting(fn);
+
+    fireEvent.click(inConference().getByRole('button', { name: 'Transfer to 1007' }));
+
+    expect(await screen.findByText('The transfer failed. Both calls are still connected.')).toBeInTheDocument();
+    expect(screen.getByText('Attended transfer')).toBeInTheDocument();
+    expect(inConference().getByRole('button', { name: 'Transfer to 1007' })).toBeEnabled();
+    expect(customer.terminate).not.toHaveBeenCalled();
+    expect(added.terminate).not.toHaveBeenCalled();
+    expect(mixers.list[0].modes.main).toBe('hold');
+  });
+
+  it('brings back the first party when the target was moved but the first party could not be', async () => {
+    let fail!: (error: unknown) => void;
+    const fn = vi.fn(() => new Promise<void>((_, reject) => (fail = reject)));
+    const { customer, added } = await consulting(fn);
+
+    fireEvent.click(inConference().getByRole('button', { name: 'Transfer to 1007' }));
+    act(() => added.remoteHangUp()); // the target was moved off this phone
+    await act(async () => fail({ response: { data: { message: 'The transfer failed. 1007 was disconnected; the caller is still on the line.' } } }));
+
+    expect(await screen.findByText('The transfer failed. 1007 was disconnected; the caller is still on the line.')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Conference' })).not.toBeInTheDocument();
+    expect(mixers.list[0].modes.main).toBe('talk');
+    expect(customer.terminate).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Hang Up' })).toBeEnabled();
+  });
+
+  it('calls the target with the first party on hold in the browser, and only offers Transfer', async () => {
+    const fn = vi.fn(async () => {});
+    const customer = await onCallWithCustomer({ attendedTransferFn: fn });
+    const added = await callSomeone('Attended transfer', '1007');
+
+    expect(ua.call).toHaveBeenCalledWith('sip:1007@pbx.test', expect.objectContaining({ mediaStream: { id: 'added-mix' } }));
+    expect(customer.hold).not.toHaveBeenCalled();
+    expect(mixers.list[0].modes.main).toBe('hold');
+    expect(inConference().getByText('Attended transfer')).toBeInTheDocument();
+    expect(screen.getByText('Consulting 1007 - +525512345678 on hold')).toBeInTheDocument();
+    expect(inConference().getByRole('button', { name: 'Transfer to 1007' })).toBeDisabled(); // until 1007 answers
+    expect(inConference().queryByRole('button', { name: 'Merge' })).not.toBeInTheDocument();
+
+    act(() => added.confirm());
+    await screen.findByText('Talking');
+    expect(inConference().getByRole('button', { name: 'Transfer to 1007' })).toBeEnabled();
+  });
+
+  it('Cancel goes back to the first party', async () => {
+    const { customer, added } = await consulting(vi.fn());
+
+    fireEvent.click(inConference().getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Conference' })).not.toBeInTheDocument());
+    expect(added.terminate).toHaveBeenCalled();
+    expect(customer.terminate).not.toHaveBeenCalled();
+    expect(mixers.list[0].modes.main).toBe('talk');
+  });
+
+  it('is off while the call is on hold, like Conference', async () => {
+    const customer = await onCallWithCustomer({ attendedTransferFn: vi.fn() });
+    act(() => customer.emit('hold', { originator: 'local' }));
+    await screen.findByRole('button', { name: 'Resume' });
+
+    expect(screen.getByRole('button', { name: 'Attended transfer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Conference' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Transfer' })).toBeEnabled();
+  });
+
+  it('is not offered where transfer is not allowed; Conference still is', async () => {
+    await onCallWithCustomer({ attendedTransferFn: vi.fn() }, { ...config, transfer_enabled: false } as WebPhoneConfig);
+
+    expect(screen.queryByRole('button', { name: 'Attended transfer' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Transfer' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Conference' })).toBeEnabled();
   });
 });

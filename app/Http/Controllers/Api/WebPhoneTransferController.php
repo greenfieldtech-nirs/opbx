@@ -7,18 +7,20 @@ namespace App\Http\Controllers\Api;
 use App\Enums\ExtensionType;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Traits\ApiRequestHandler;
+use App\Http\Requests\WebPhoneAttendedTransferRequest;
 use App\Http\Requests\WebPhoneTransferRequest;
 use App\Models\Extension;
 use App\Models\User;
 use App\Scopes\OrganizationScope;
+use App\Services\VoiceRouting\AttendedTransferService;
 use App\Services\VoiceRouting\CallTransferService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Web Phone blind transfer, the extension directory its transfer field suggests from, and the
- * Cloudonix session token shown on the in-call screen.
+ * Web Phone blind and attended transfer, the extension directory its transfer field suggests from,
+ * and the Cloudonix session token shown on the in-call screen.
  */
 final class WebPhoneTransferController extends Controller
 {
@@ -27,6 +29,11 @@ final class WebPhoneTransferController extends Controller
     public function transfer(WebPhoneTransferRequest $request, CallTransferService $transfers): JsonResponse
     {
         return self::performTransfer($this->getAuthenticatedUser(), $request->validated(), $transfers);
+    }
+
+    public function attended(WebPhoneAttendedTransferRequest $request, CallTransferService $transfers, AttendedTransferService $attended): JsonResponse
+    {
+        return self::performAttendedTransfer($this->getAuthenticatedUser(), $request->validated(), $transfers, $attended);
     }
 
     public function directory(): JsonResponse
@@ -92,6 +99,51 @@ final class WebPhoneTransferController extends Controller
         return $transferred
             ? response()->json(['data' => ['transferred' => true]])
             : response()->json(['message' => 'The transfer failed. The call is still connected.'], 502);
+    }
+
+    /**
+     * Attended transfer, shared with the embed widget.
+     *
+     * @param  array{call_id: string, consult_call_id: string}  $input
+     */
+    public static function performAttendedTransfer(User $user, array $input, CallTransferService $transfers, AttendedTransferService $attended): JsonResponse
+    {
+        $extension = self::extensionOf($user);
+
+        if (! $extension) {
+            return response()->json(['message' => 'No extension is assigned to this user.'], 404);
+        }
+
+        $session = $transfers->findSession($extension, $input['call_id']);
+
+        if (! $session) {
+            return response()->json(['message' => 'The call was not found. It may have ended.'], 404);
+        }
+
+        $consult = $transfers->findSession($extension, $input['consult_call_id']);
+
+        // The target's call must be one this extension placed.
+        if (! $consult || ! $transfers->placedByWebPhone($consult, $input['consult_call_id'], $extension)) {
+            return response()->json(['message' => 'The call to the transfer target was not found. Try again in a moment.'], 404);
+        }
+
+        if ((string) $consult->session_token === (string) $session->session_token) {
+            return response()->json(['message' => 'Both calls are the same call.'], 422);
+        }
+
+        $result = $attended->complete($extension, $session, $input['call_id'], $consult);
+
+        Log::info('Web Phone attended transfer requested', [
+            'user_id' => $user->id,
+            'organization_id' => $user->organization_id,
+            'extension_number' => $extension->extension_number,
+            'transferred' => $result['transferred'],
+            'security_event' => true,
+        ]);
+
+        return $result['transferred']
+            ? response()->json(['data' => ['transferred' => true]])
+            : response()->json(['message' => $result['message']], 502);
     }
 
     /**

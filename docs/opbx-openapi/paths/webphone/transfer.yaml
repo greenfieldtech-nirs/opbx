@@ -82,6 +82,93 @@ paths:
                 properties:
                   message: { type: string, example: The transfer failed. The call is still connected. }
 
+  /v1/webphone/transfer/attended:
+    post:
+      tags:
+        - Web Phone
+      summary: Attended-transfer the Web Phone's call
+      description: |
+        Connects the other party of the signed-in user's call (`call_id`) with the party of a second
+        call the Web Phone placed to consult them (`consult_call_id`), and drops both of the Web
+        Phone's legs. Both calls must be the user's, as for a blind transfer, and the consult call must
+        be one the Web Phone placed.
+
+        The consult call is moved first: the target waits (polling `/callbacks/voice/attended-transfer-consult`)
+        until the other party arrives, and both meet in a two-party Cloudonix room. The other party is
+        then moved as a blind transfer would move it, to `/callbacks/voice/attended-transfer-caller`.
+        If the target stops waiting (hung up) before the other party arrives, the other party is sent
+        to the target as a blind transfer.
+
+        Available to any authenticated role with a `user`-type extension (not to API keys).
+      operationId: attendedTransferWebPhoneCall
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [call_id, consult_call_id]
+              properties:
+                call_id:
+                  type: string
+                  maxLength: 255
+                  description: SIP Call-ID of the Web Phone's leg of the call being transferred.
+                consult_call_id:
+                  type: string
+                  maxLength: 255
+                  description: SIP Call-ID of the Web Phone's consult call to the transfer target; must differ from `call_id`.
+      responses:
+        '200':
+          description: Both parties were moved to the room
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      transferred: { type: boolean, example: true }
+        '401':
+          $ref: '../../components/responses/Unauthorized.yaml'
+        '403':
+          description: API keys are refused (no API-key grant covers this route)
+          content:
+            application/json:
+              schema:
+                $ref: '../../components/schemas/Error.yaml'
+        '404':
+          description: No extension is assigned to this user, either call was not found, or the consult call was not placed by the Web Phone
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: The call to the transfer target was not found. Try again in a moment. }
+        '422':
+          description: Validation failed, or both Call-IDs belong to the same call
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '../../components/schemas/ValidationError.yaml'
+                  - type: object
+                    properties:
+                      message: { type: string }
+        '502':
+          description: |
+            The transfer failed. If the target could not be moved, both calls are still connected. If the
+            target was moved but the other party could not be, the target is disconnected and the other
+            party stays on the Web Phone's call.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: The transfer failed. Both calls are still connected. }
+
   /v1/webphone/directory:
     get:
       tags:

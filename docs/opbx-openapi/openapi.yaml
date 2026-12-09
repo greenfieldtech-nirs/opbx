@@ -239,6 +239,12 @@ paths:
   /callbacks/voice/transfer:
     $ref: './paths/voice/transfer.yaml#/paths/~1callbacks~1voice~1transfer'
 
+  /callbacks/voice/attended-transfer-consult:
+    $ref: './paths/voice/transfer.yaml#/paths/~1callbacks~1voice~1attended-transfer-consult'
+
+  /callbacks/voice/attended-transfer-caller:
+    $ref: './paths/voice/transfer.yaml#/paths/~1callbacks~1voice~1attended-transfer-caller'
+
   /callbacks/voice/campaign-route:
     $ref: './paths/voice/campaign-route.yaml#/paths/~1callbacks~1voice~1campaign-route'
 
@@ -556,6 +562,9 @@ paths:
   /v1/embed/transfer:
     $ref: './paths/embed/index.yaml#/paths/~1v1~1embed~1transfer'
 
+  /v1/embed/transfer/attended:
+    $ref: './paths/embed/index.yaml#/paths/~1v1~1embed~1transfer~1attended'
+
   /v1/embed/directory:
     $ref: './paths/embed/index.yaml#/paths/~1v1~1embed~1directory'
 
@@ -771,6 +780,9 @@ paths:
 
   /v1/webphone/transfer:
     $ref: './paths/webphone/transfer.yaml#/paths/~1v1~1webphone~1transfer'
+
+  /v1/webphone/transfer/attended:
+    $ref: './paths/webphone/transfer.yaml#/paths/~1v1~1webphone~1transfer~1attended'
 
   /v1/webphone/directory:
     $ref: './paths/webphone/transfer.yaml#/paths/~1v1~1webphone~1directory'

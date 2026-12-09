@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - 2026-12-09 (Web Phone attended transfer)
+
+- **Attended** during a Web Phone call: the user calls the transfer target while the first party waits on hold in the browser (as for a conference), talks to them, then **Transfer** connects the two and ends both of the user's calls. OPBX forks the consult call off the Web Phone to a signed callback where the target waits (`Pause` + `Redirect`, up to 15 s), then moves the first party the way a blind transfer would (switch, fork or conference) to a second callback; both meet in a two-party Cloudonix room (`endConferenceOnExit`), recorded from the start under the organization's call recording mode. The first outcome wins (Redis `SET NX`): joined, failed or abandoned. If the target stops waiting before the first party arrives, the first party is sent to the target as a blind transfer. If the target cannot be moved, nothing changes; if the first party cannot be moved, the target is told and hung up and the first party stays with the user. `POST /v1/webphone/transfer/attended` and `POST /v1/embed/transfer/attended` (`allow_transfer`); callbacks `/callbacks/voice/attended-transfer-consult` and `/callbacks/voice/attended-transfer-caller`. A transferred queue call is finalized as for a blind transfer.
+
+### Changed - 2026-12-09 (Web Phone call controls)
+
+- **Add call** is now **Conference**, in the top row next to **Hold**, and is only a conference (Merge). **Attended** sits to the right of the hang-up button, **Transfer** (blind) to its left. **Conference** and **Attended** are off while the call is on hold.
+
+### Fixed - 2026-12-09 (Web Phone transfer)
+
+- Blind transfer of a call the Web Phone placed: the fork sent the dialled party to `<Hangup/>` and the Web Phone's own leg to the destination, so the other party was dropped. Cloudonix runs `caller` on the leg where the voice application runs, which for a call the Web Phone placed is the Web Phone's leg (as for click-to-call); the fork now sends `caller` to `<Hangup/>` and `callee` to the destination in both cases.
+
 ### Added - 2026-12-07 (Web Phone conference)
 
 - **Add call** during a Web Phone call: the user calls someone else while the first party waits, talks to them, then **Merge** joins the two calls into a three-way conference. The first party is held in the browser (two soft beeps every 6 s), with no SIP re-INVITE. The added party is an ordinary call from the extension (extension routing, outbound whitelist, caller ID, call log and recording as usual). Once merged, the browser sends each call the user's microphone and the other party's voice (Web Audio, `RTCRtpSender.replaceTrack`, no renegotiation), so the first call's recording includes the added party. Either party can be hung up from the list; the red button hangs up everyone; if the first party hangs up, the call goes on with the added one. Mute goes through the mix, so the other two keep hearing each other; the keypad sends tones to the added call. Hold and Transfer are disabled during a conference; not offered on coaching calls.

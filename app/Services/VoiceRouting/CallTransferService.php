@@ -26,14 +26,13 @@ use Illuminate\Support\Facades\Log;
  *
  * - Conference-bridged call (simultaneous ring group, queue conference): the caller's own session
  *   is switched out of the room.
- * - The Web Phone placed the call: the session is forked; the Web Phone's side hangs up and the
- *   called party goes to the destination.
- * - An application call (click-to-call) dialled the Web Phone, then the other party: its voice
- *   application runs on the Web Phone's leg, so it is forked too, with the applications the other
- *   way round (Cloudonix runs `caller` on the session's destination, here the Web Phone).
+ * - The Web Phone placed the call, or an application call (click-to-call) dialled the Web Phone and
+ *   then the other party: the voice application runs on the Web Phone's leg, so the session is
+ *   forked; the Web Phone's leg hangs up and the dialled party goes to the destination.
  * - The Web Phone was dialled inside the caller's session: that session is switched.
  *
- * The Web Phone hangs up its own leg once the transfer succeeds.
+ * The Web Phone hangs up its own leg once the transfer succeeds. An attended transfer
+ * (AttendedTransferService) moves the same party the same way, to a room instead.
  */
 final class CallTransferService
 {
@@ -95,7 +94,7 @@ final class CallTransferService
     /**
      * Whether the proven row says the Web Phone placed the call (its Call-ID is the caller leg).
      */
-    private function placedByWebPhone(SessionUpdate $session, string $callId, Extension $from): bool
+    public function placedByWebPhone(SessionUpdate $session, string $callId, Extension $from): bool
     {
         return (string) $from->cloudonix_subscriber_id !== ''
             && ($session->call_ids[0] ?? null) === $callId
@@ -120,6 +119,50 @@ final class CallTransferService
                 ->exists();
     }
 
+    /**
+     * How the party that stays on the line is moved off the Web Phone's call (see the class comment).
+     *
+     * @return array{mode: 'conference'|'fork'|'fork-application'|'switch', caller_token: string|null}
+     */
+    public function moveFor(SessionUpdate $session, string $callId, Extension $from): array
+    {
+        $token = (string) $session->session_token;
+        $callerToken = $this->legLinks->callersOf([$token])[$token] ?? null;
+
+        $mode = match (true) {
+            $callerToken !== null => 'conference',
+            $this->placedByWebPhone($session, $callId, $from) => 'fork',
+            $this->calledByApplication($session, $callId, $from) => 'fork-application',
+            default => 'switch',
+        };
+
+        return ['mode' => $mode, 'caller_token' => $callerToken];
+    }
+
+    /**
+     * Send the party that stays on the line to a signed CXML URL, as moveFor() decided; the Web
+     * Phone's leg is hung up. False when Cloudonix refused or could not be reached.
+     *
+     * @param  array{mode: string, caller_token: string|null}  $move
+     */
+    public function move(CloudonixCallsClient $client, SessionUpdate $session, array $move, string $url): bool
+    {
+        $token = (string) $session->session_token;
+
+        try {
+            return match ($move['mode']) {
+                'conference' => $client->switchVoiceApplication((string) $move['caller_token'], $url),
+                // `caller` runs on the Web Phone's leg (where the voice application runs), `callee` on the dialled party.
+                'fork', 'fork-application' => $client->forkCall($token, ['cxml' => CxmlBuilder::simpleHangup()], ['url' => $url, 'method' => 'POST']),
+                'switch' => $client->switchVoiceApplication($token, $url),
+            };
+        } catch (\Throwable $e) {
+            Log::warning('CallTransferService: Cloudonix REST call failed', ['mode' => $move['mode'], 'error' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
     public function blindTransfer(SessionUpdate $session, string $callId, Extension $from, string $destination): bool
     {
         $organizationId = (int) $session->organization_id;
@@ -133,29 +176,11 @@ final class CallTransferService
             return false;
         }
 
-        $url = $this->signedUrl($organizationId, (string) $from->extension_number, $destination);
-        $callerToken = $this->legLinks->callersOf([$token])[$token] ?? null;
-
-        $mode = match (true) {
-            $callerToken !== null => 'conference',
-            $this->placedByWebPhone($session, $callId, $from) => 'fork',
-            $this->calledByApplication($session, $callId, $from) => 'fork-application',
-            default => 'switch',
-        };
-
-        try {
-            $transferred = match ($mode) {
-                'conference' => $client->switchVoiceApplication($callerToken, $url),
-                // Live-verified: Cloudonix runs `callee` on the Web Phone's own leg, `caller` on the far end.
-                'fork' => $client->forkCall($token, ['url' => $url, 'method' => 'POST'], ['cxml' => CxmlBuilder::simpleHangup()]),
-                // Live-verified (click-to-call): `caller` runs on the session's destination, here the Web Phone.
-                'fork-application' => $client->forkCall($token, ['cxml' => CxmlBuilder::simpleHangup()], ['url' => $url, 'method' => 'POST']),
-                'switch' => $client->switchVoiceApplication($token, $url),
-            };
-        } catch (\Throwable $e) {
-            Log::warning('CallTransferService: Cloudonix REST call failed', ['mode' => $mode, 'error' => $e->getMessage()]);
-            $transferred = false;
-        }
+        $url = $this->transferUrl($organizationId, (string) $from->extension_number, $destination);
+        $move = $this->moveFor($session, $callId, $from);
+        $callerToken = $move['caller_token'];
+        $mode = $move['mode'];
+        $transferred = $this->move($client, $session, $move, $url);
 
         Log::info('CallTransferService: Blind transfer', [
             'organization_id' => $organizationId,
@@ -193,10 +218,10 @@ final class CallTransferService
     }
 
     /**
-     * HMAC-signed, self-validating URL: application-switched and forked fetches may not carry the
-     * voice Bearer auth.
+     * The transfer route: dials $to as if extension $from had dialled it. HMAC-signed and
+     * self-validating: application-switched and forked fetches may not carry the voice Bearer auth.
      */
-    private function signedUrl(int $organizationId, string $from, string $to): string
+    public function transferUrl(int $organizationId, string $from, string $to): string
     {
         $payload = json_encode([
             'organization_id' => $organizationId,
