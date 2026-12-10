@@ -29,6 +29,15 @@ updates:
       npm-minor:
         update-types: [minor, patch]
 
+  - package-ecosystem: npm
+    directory: /amd-worker/scripts
+    target-branch: develop
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor:
+        update-types: [minor, patch]
+
   - package-ecosystem: gomod
     directory: /dialer-worker
     target-branch: develop
