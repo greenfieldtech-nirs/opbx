@@ -11,6 +11,9 @@ import { isLive } from './incomingCall';
  * idle -> consult (the added call rings / is answered; the first party is on hold) -> joined.
  * The added call ending brings back the first party; the first party ending leaves the agent on the added
  * call, which then becomes the phone's call.
+ *
+ * Attended transfer: the server joins the two parties and the agent's legs end; while it runs, a leg
+ * ending is not a party leaving.
  */
 
 export type ConferencePhase = 'idle' | 'consult' | 'joined';
@@ -24,9 +27,11 @@ export interface ConferenceState {
   notice: string | null;
   /** The mixer sends the agent's audio: mute goes through it until the call is over. */
   mixing: boolean;
+  /** An attended transfer is joining the two parties; the agent is about to leave both calls. */
+  transferring: boolean;
 }
 
-const IDLE: ConferenceState = { phase: 'idle', party: null, notice: null, mixing: false };
+const IDLE: ConferenceState = { phase: 'idle', party: null, notice: null, mixing: false, transferring: false };
 
 export interface ConferenceOptions {
   uaRef: MutableRefObject<any>;
@@ -98,6 +103,8 @@ export function useConference(options: ConferenceOptions) {
   const addedRef = useRef<any>(null); // the added call, until it ends or becomes the phone's call
   const promotedRef = useRef<any>(null); // the added call once it is the phone's call
   const dialingRef = useRef(false);
+  const transferringRef = useRef(false);
+  const goneDuringTransferRef = useRef(false); // the added call ended while the transfer ran
 
   const closeMixer = useCallback(() => {
     const mixer = mixerRef.current;
@@ -110,6 +117,8 @@ export function useConference(options: ConferenceOptions) {
     const added = addedRef.current;
     addedRef.current = null;
     promotedRef.current = null;
+    transferringRef.current = false;
+    goneDuringTransferRef.current = false;
     if (isLive(added)) {
       try {
         added.terminate();
@@ -143,6 +152,11 @@ export function useConference(options: ConferenceOptions) {
       if (addedAudioRef.current) addedAudioRef.current.srcObject = null;
       const mixer = mixerRef.current;
       mixer?.setRemote('added', null);
+      if (transferringRef.current) {
+        // Moved by the transfer: what comes next depends on how the transfer ends.
+        goneDuringTransferRef.current = true;
+        return;
+      }
       if (isLive(sessionRef.current)) {
         mixer?.setModes({ main: 'talk', added: 'talk' }); // back with the first party
         if (audioRef.current) audioRef.current.muted = false;
@@ -287,7 +301,7 @@ export function useConference(options: ConferenceOptions) {
   const handleMainEnded = useCallback(
     (session: any): boolean => {
       const added = addedRef.current;
-      if (!isLive(added) || session === added) return false;
+      if (transferringRef.current || !isLive(added) || session === added) return false;
       const label = stateRef.current.party?.label ?? '';
       addedRef.current = null;
       promotedRef.current = added;
@@ -307,6 +321,40 @@ export function useConference(options: ConferenceOptions) {
     [update],
   );
 
+  /**
+   * Attended transfer: `complete` asks the server to join the two parties. False when it failed: the
+   * notice says why and the agent keeps the calls still up.
+   */
+  const transfer = useCallback(
+    async (complete: () => Promise<void>): Promise<boolean> => {
+      const current = stateRef.current;
+      if (transferringRef.current || current.phase === 'idle' || current.party?.state !== 'connected') return false;
+      transferringRef.current = true;
+      goneDuringTransferRef.current = false;
+      update({ transferring: true, notice: null });
+      try {
+        await complete();
+        return true;
+      } catch (error) {
+        transferringRef.current = false;
+        const notice = error instanceof Error && error.message ? error.message : 'The transfer could not be completed.';
+        if (goneDuringTransferRef.current) {
+          goneDuringTransferRef.current = false;
+          const { audioRef, sessionRef } = optsRef.current;
+          if (isLive(sessionRef.current)) {
+            mixerRef.current?.setModes({ main: 'talk', added: 'talk' }); // back with the first party
+            if (audioRef.current) audioRef.current.muted = false;
+          }
+          update({ phase: 'idle', party: null, transferring: false, notice });
+        } else {
+          update({ transferring: false, notice });
+        }
+        return false;
+      }
+    },
+    [update],
+  );
+
   const setMuted = useCallback((muted: boolean) => mixerRef.current?.setMuted(muted), []);
   /** The added call, which gets the keypad's digits while it is up. */
   const dtmfSession = useCallback(() => (isLive(addedRef.current) ? addedRef.current : null), []);
@@ -320,6 +368,7 @@ export function useConference(options: ConferenceOptions) {
     state,
     start,
     merge,
+    transfer,
     endAdded,
     endMain,
     handleMainEnded,

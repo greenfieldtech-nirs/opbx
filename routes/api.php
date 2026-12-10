@@ -243,6 +243,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('config', [EmbedConfigController::class, 'config'])->name('embed.config');
             Route::get('calls-log', [EmbedConfigController::class, 'callsLog'])->name('embed.calls-log');
             Route::post('transfer', [EmbedConfigController::class, 'transfer'])->name('embed.transfer');
+            Route::post('transfer/attended', [EmbedConfigController::class, 'attendedTransfer'])->name('embed.transfer.attended');
             Route::get('directory', [EmbedConfigController::class, 'directory'])->name('embed.directory');
             Route::get('session', [EmbedConfigController::class, 'session'])->name('embed.session');
         });
@@ -471,6 +472,9 @@ Route::prefix('v1')->group(function (): void {
         // Web Phone blind transfer, and the extensions its transfer field suggests
         Route::post('webphone/transfer', [WebPhoneTransferController::class, 'transfer'])
             ->name('webphone.transfer');
+        // Attended transfer
+        Route::post('webphone/transfer/attended', [WebPhoneTransferController::class, 'attended'])
+            ->name('webphone.transfer.attended');
         Route::get('webphone/directory', [WebPhoneTransferController::class, 'directory'])
             ->name('webphone.directory');
         // Cloudonix session token of the Web Phone's call, for the in-call screen

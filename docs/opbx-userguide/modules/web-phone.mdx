@@ -16,7 +16,7 @@ Use the Web Phone to:
 
 - place calls from any page of OPBX;
 - answer calls to your extension in the browser, whether or not the panel is open;
-- send tones and transfer calls during a call;
+- send tones, transfer calls (directly, or after talking to the new party) and add a third party during a call;
 - redial your recent outbound calls;
 - choose auto-answer and re-registration behaviour on the **Settings** tab;
 - spy, whisper or barge from [Live Calls](/opbx/modules/live-calls) (Owners and Supervisors).
@@ -132,15 +132,16 @@ The ringing stops, the call is ended and the panel returns to the keypad.
 
 Who can do this: any user with a user extension.
 
-During a connected call the panel shows the call's Cloudonix session token at the very top (select it to copy it, for example when reporting a call problem; it appears a moment after the call connects), then the timer and the number (for an incoming call, the caller ID with the caller's name below it in larger type, or the caller ID alone when the call carries no name), **Mute**, **Keypad** and **Hold** in one row, then **Transfer**, the red hang-up button and **Add call** in the bottom row, and the volume buttons on the right edge:
+During a connected call the panel shows the call's Cloudonix session token at the very top (select it to copy it, for example when reporting a call problem; it appears a moment after the call connects), then the timer and the number (for an incoming call, the caller ID with the caller's name below it in larger type, or the caller ID alone when the call carries no name), **Mute**, **Keypad**, **Hold** and **Conference** in one row, then **Transfer**, the red hang-up button and **Attended** in the bottom row, and the volume buttons on the right edge:
 
 | Control | What it does |
 |---------|--------------|
 | **Mute** / **Unmute** | Stops or resumes sending your microphone |
 | **Keypad** | Shows or hides the in-call keypad for sending tones (see below) |
 | **Hold** / **Resume** | Puts the other party on hold |
-| **Transfer** | Sends the other party to another extension or number (see [Transfer a call](#transfer-a-call)) |
-| **Add call** | Calls someone else and then joins them to the call (see [Add someone to the call](#add-someone-to-the-call)) |
+| **Conference** | Calls someone else and then joins them to the call (see [Add someone to the call](#add-someone-to-the-call)) |
+| **Transfer** | Sends the other party to another extension or number right away (see [Transfer a call](#transfer-a-call)) |
+| **Attended** | Calls the new party first, then hands the call over to them (see [Transfer after talking to the new party](#transfer-after-talking-to-the-new-party)) |
 | **+** / **−** (right edge) | Raise or lower the incoming audio in 10% steps; the bar between them shows the level |
 | Hang up (red, bottom) | Ends the call (in a conference, ends it for everyone) |
 
@@ -149,7 +150,7 @@ During a connected call the panel shows the call's Cloudonix session token at th
 3. Click **+** or **−** to change the incoming audio level. Lowering it all the way silences the other party.
 4. Click the red button to hang up.
 
-{/* SCREENSHOT: web-phone-in-call — Web Phone during a connected call with the session token at the top, the timer, Mute, Keypad and Hold in a row above Transfer, the red Hang Up button and Add call, the + / − volume buttons with the level bar on the right edge, and the page behind dimmed */}
+{/* SCREENSHOT: web-phone-in-call — Web Phone during a connected call with the session token at the top, the timer, Mute, Keypad, Hold and Conference in a row above Transfer, the red Hang Up button and Attended, the + / − volume buttons with the level bar on the right edge, and the page behind dimmed */}
 
 ### Send tones during a call
 
@@ -250,13 +251,37 @@ If the transfer fails, the field shows why ("The transfer failed. The call is st
 
 {/* SCREENSHOT: web-phone-transfer — Web Phone during a connected call with Transfer highlighted, the Transfer to field showing "10", and two extension suggestions below it */}
 
+### Transfer after talking to the new party
+
+Who can do this: any user with a user extension. In the [Embedded Dialer](/opbx/modules/embedded-dialer), only when the user's snippet allows call transfer.
+
+**Attended** is an attended transfer: you call the new party while the other party waits, tell them who is on the line, then hand the call over and leave both calls.
+
+1. During a connected call, click **Attended**. The button turns blue and an **Attended transfer to** field opens.
+2. Type an extension or a phone number, or click one of the suggested extensions, as for [Transfer a call](#transfer-a-call).
+3. Click **Call**.
+
+The panel shows **Attended transfer** with both parties: the first one **On hold** and the new one **Calling…**, **Ringing…**, then **Talking** once they answer. As in a conference, the first party is held by the Web Phone itself and hears two short soft beeps every few seconds. While you talk to the new party:
+
+- Click **Transfer** (available once they answer) to connect the two. The panel shows **Transferring…**; when it is done, both of your calls end and the keypad shows "Call transferred to `<destination>`".
+- Click **Cancel**, or the red button, to hang up the new party and go back to the first one.
+
+OPBX moves the new party's call first and then the first party's, and joins them in a two-party room: when either of them hangs up, the call ends for the other. The new party may hear a second or two of silence while the first party is connected. If the new party hangs up just before the first party arrives, the first party is sent to them as a [blind transfer](#transfer-a-call) instead, so their phone rings again.
+
+If the transfer fails, the panel shows why:
+
+- "The transfer failed. Both calls are still connected.": nothing changed, and you are still talking to the new party.
+- "The transfer failed. `<destination>` was disconnected; the caller is still on the line.": the new party's call has ended and you are back with the first party.
+
+The room is recorded under your organization's call recording settings. A transferred queue call counts as for a blind transfer. **Attended** is not available while the call is on hold, during a conference or on coaching calls, and you cannot transfer a call to your own extension.
+
 ### Add someone to the call
 
 Who can do this: any user with a user extension.
 
-**Add call** turns the call into a three-way conference: you call someone else, talk to them first while the other party waits, then join the two calls.
+**Conference** turns the call into a three-way conference: you call someone else, talk to them first while the other party waits, then join the two calls.
 
-1. During a connected call, click **Add call**. The button turns blue and an **Add to the call** field opens.
+1. During a connected call, click **Conference**. The button turns blue and an **Add to the call** field opens.
 2. Type an extension or a phone number, or click one of the suggested extensions, as for [Transfer a call](#transfer-a-call).
 3. Click **Call**.
 
@@ -271,9 +296,9 @@ During the conference:
 - Each party has its own hang-up button in the list; hanging up one leaves you talking with the other.
 - **Mute** stops sending your microphone to both parties; they still hear each other.
 - The red button hangs up everyone.
-- **Hold** and **Transfer** are not available until the conference ends.
+- **Hold**, **Transfer** and **Attended** are not available until the conference ends.
 
-If the new party does not answer, is busy or declines, the panel says so (for example "1007 is busy") and you are back with the first party. If the first party hangs up while the new one is on the line, the call goes on with the new party. **Add call** is not offered on coaching calls, and you cannot add your own extension.
+If the new party does not answer, is busy or declines, the panel says so (for example "1007 is busy") and you are back with the first party. If the first party hangs up while the new one is on the line, the call goes on with the new party. **Conference** is not available while the call is on hold or on coaching calls, and you cannot add your own extension.
 
 The new party is called as an ordinary call from your extension: an extension rings as a normal call to it, and an outside number must be allowed by your organization's [outbound whitelist](/opbx/modules/outbound-whitelist) and shows your extension's outbound caller ID. Each of the two calls has its own call log entry and recording; the first call's recording includes the new party once the calls are joined. The audio of the conference is mixed in your browser, so if you close the tab or lose your connection, both calls end.
 
@@ -336,6 +361,7 @@ The config contains your SIP password. It is returned only to you, for your own 
 | GET | `/v1/webphone/calls-log` | The last 50 calls placed from the user's extension |
 | PUT | `/v1/webphone/settings` | Store `auto_answer`, `keep_alive`, `refresh_on_hangup` (required booleans) and `options_ping` (required, 0, 30 or 60) in the extension's Cloudonix subscriber profile. 409 when the extension is not synced to Cloudonix; 502 when Cloudonix does not accept them |
 | POST | `/v1/webphone/transfer` | Blind-transfer the user's call: `call_id` (the Web Phone's SIP Call-ID) and `destination` (extension or number, digits with an optional `+`). 404 when the call is not found or does not involve the user's extension; 422 for the user's own extension; 502 when Cloudonix refuses (the call stays connected) |
+| POST | `/v1/webphone/transfer/attended` | Attended-transfer the user's call: `call_id` (the call being transferred) and `consult_call_id` (the Web Phone's call to the new party), both SIP Call-IDs. 404 when either call is not found or not the user's; 422 when both are the same call; 502 when the transfer fails (the message says which calls are still connected) |
 | GET | `/v1/webphone/session?call_id=` | The Cloudonix session token of the user's call, named by its SIP Call-ID; 404 until Cloudonix has reported the session |
 | GET | `/v1/webphone/directory` | The organization's active user extensions other than the user's own, with the user's name, for transfer suggestions |
 | POST | `/v1/session-updates/{sessionId}/coach-target` | Dial target for coaching |

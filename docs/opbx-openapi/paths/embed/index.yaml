@@ -311,6 +311,50 @@ paths:
         '502':
           description: Cloudonix did not accept the transfer; the call is still connected
 
+  /v1/embed/transfer/attended:
+    post:
+      tags:
+        - Embedded Dialer
+      summary: Attended-transfer the embedded dialer's call
+      description: |
+        Same as `POST /v1/webphone/transfer/attended` for the embed token's target user. Same token,
+        origin and rate-limit rules as `POST /v1/embed/transfer`, and only when the token has
+        "Allow call transfer" on (`allow_transfer`), otherwise 403.
+      operationId: attendedTransferEmbedCall
+      security:
+        - embedTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [call_id, consult_call_id]
+              properties:
+                call_id:
+                  type: string
+                  maxLength: 255
+                  description: SIP Call-ID of the widget's leg of the call being transferred.
+                consult_call_id:
+                  type: string
+                  maxLength: 255
+                  description: SIP Call-ID of the widget's consult call to the transfer target.
+      responses:
+        '200':
+          description: Both parties were moved to the room
+        '401':
+          description: Missing or invalid embed token
+        '403':
+          description: Origin not allowed or missing, token's user or organization not active, or call transfer not enabled for this embedded dialer
+        '404':
+          description: The user has no extension, either call was not found, or the consult call was not placed by the widget
+        '422':
+          description: Validation failed, or both Call-IDs belong to the same call
+        '429':
+          $ref: '../../components/responses/TooManyRequests.yaml'
+        '502':
+          description: The transfer failed (see `POST /v1/webphone/transfer/attended`)
+
   /v1/embed/directory:
     get:
       tags:
