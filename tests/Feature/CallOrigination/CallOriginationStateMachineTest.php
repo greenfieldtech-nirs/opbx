@@ -98,9 +98,52 @@ class CallOriginationStateMachineTest extends TestCase
     {
         $call = $this->placingCall(null, 'originRinging');
 
-        $this->postConnect($call, ['Session' => 'someone-else'])->assertForbidden();
+        $response = $this->postConnect($call, ['Session' => 'someone-else']);
 
+        $response->assertOk();
+        $this->assertStringContainsString('<Hangup', $response->getContent());
+        $this->assertStringNotContainsString('<Dial', $response->getContent());
         $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->fresh()->status);
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function unusableTokens(): array
+    {
+        return [
+            'missing' => [null],
+            'empty' => [''],
+            'array' => [['tok']],
+            'number' => [12345],
+        ];
+    }
+
+    #[DataProvider('unusableTokens')]
+    public function test_a_row_with_a_stored_token_refuses_a_callback_without_a_usable_token(mixed $token): void
+    {
+        Log::spy();
+        $statusRow = $this->placingCall(null, 'originRinging');
+        $connectRow = $this->placingCall(null, 'originRinging');
+        $body = $token === null ? [] : ['token' => $token];
+
+        $this->postStatus($statusRow, ['status' => 'busy'] + $body)->assertForbidden();
+        $connect = $this->postConnect($connectRow, $body);
+
+        $this->assertStringNotContainsString('<Dial', $connect->getContent());
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $statusRow->fresh()->status);
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $connectRow->fresh()->status);
+        $this->assertSame($statusRow->session_token, $statusRow->fresh()->session_token);
+        Log::shouldHaveReceived('warning')->atLeast()->times(2);
+    }
+
+    public function test_a_tokenless_row_accepts_a_callback_that_carries_no_token(): void
+    {
+        $call = $this->placingCall();
+
+        $this->postStatus($call, ['status' => 'ringing'])->assertNoContent();
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->status);
+        $this->assertNull($call->session_token);
     }
 
     public function test_the_first_status_callback_stores_the_token_on_a_tokenless_row_and_a_later_other_token_is_refused(): void

@@ -49,7 +49,7 @@ class CallOriginationCallbackController extends Controller
         }
 
         if (! $this->sessionTokenMatches($call, $request)) {
-            return response('', 403);
+            return $this->cxml(CxmlBuilder::unavailable());
         }
 
         if (! $this->transitions->connect($call->id)) {
@@ -122,7 +122,13 @@ class CallOriginationCallbackController extends Controller
     {
         $token = $request->input('token') ?? $request->input('Session');
 
-        if (! is_string($token) || $token === '' || $this->transitions->claimSessionToken($call, $token)) {
+        // ADR-0003 decision 6: only a row with no stored token may accept a callback without one.
+        // Once a token is stored, a missing, empty or non-string token is a mismatch.
+        $matches = ($token === null || $token === '')
+            ? $call->session_token === null
+            : is_string($token) && $this->transitions->claimSessionToken($call, $token);
+
+        if ($matches) {
             return true;
         }
 
