@@ -10,8 +10,9 @@
 # Worktree: delegates to scripts/run-tests-isolated.sh (same throwaway containers and forced env);
 # its container sets CACHE_STORE=array, but phpunit.concurrency.xml force="true" wins inside PHPUnit.
 # Main checkout: same call and guards as run-tests.sh (pre-test backup, forced opbx_test env).
-# `artisan test` puts --configuration=phpunit.xml(.dist) first and appends ours after it; PHPUnit
-# takes the last one. The test asserts cache.default=redis, which only this configuration yields.
+# Runs vendor/bin/phpunit directly: `artisan test` prepends its own --configuration=phpunit.xml(.dist),
+# so ours would be a duplicate (PHPUnit warns, last wins). The test asserts cache.default=redis,
+# which only this configuration yields.
 
 set -u -o pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -21,7 +22,7 @@ case "${1:-}" in
     /*)
         WT="$1"
         shift
-        exec "$ROOT/scripts/run-tests-isolated.sh" "$WT" "${CONF[@]}" "$@"
+        OPBX_RUNNER=phpunit exec "$ROOT/scripts/run-tests-isolated.sh" "$WT" "${CONF[@]}" "$@"
         ;;
 esac
 
@@ -45,4 +46,4 @@ exec docker compose exec \
     -e PULSE_ENABLED=false -e TELESCOPE_ENABLED=false -e NIGHTWATCH_ENABLED=false \
     -e DB_URL= -e REDIS_URL= -e DB_SOCKET= \
     -e DB_CDR_ARCHIVE_HOST= -e DB_CDR_ARCHIVE_PORT= -e DB_CDR_ARCHIVE_USERNAME= \
-    app php -d memory_limit=1024M artisan test "${CONF[@]}" "$@"
+    app php -d memory_limit=1024M vendor/bin/phpunit "${CONF[@]}" "$@"

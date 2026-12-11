@@ -101,7 +101,7 @@ jobs:
       - run: echo "127.0.0.1 mysql redis" | sudo tee -a /etc/hosts
       - run: echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
       - run: touch .env
-      - run: php -d memory_limit=1024M artisan test --configuration=phpunit.concurrency.xml
+      - run: php -d memory_limit=1024M vendor/bin/phpunit --configuration=phpunit.concurrency.xml
 
   frontend:
     runs-on: ubuntu-latest
