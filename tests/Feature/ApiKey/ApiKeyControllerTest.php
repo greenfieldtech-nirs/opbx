@@ -131,4 +131,25 @@ class ApiKeyControllerTest extends TestCase
             ->assertStatus(200)
             ->assertJsonFragment(['business-hours']);
     }
+
+    public function test_grantable_resources_lists_the_external_origination_slug(): void
+    {
+        $owner = $this->owner();
+
+        $this->actingAs($owner)->getJson('/api/v1/api-keys/grantable-resources')
+            ->assertStatus(200)
+            ->assertJsonFragment(['call-originations-external']);
+    }
+
+    public function test_create_accepts_the_external_origination_permission(): void
+    {
+        $owner = $this->owner();
+
+        $this->actingAs($owner)->postJson('/api/v1/api-keys', [
+            'name' => 'Dialer',
+            'permissions' => [
+                ['resource' => 'call-originations-external', 'level' => 'write'],
+            ],
+        ])->assertStatus(201);
+    }
 }
