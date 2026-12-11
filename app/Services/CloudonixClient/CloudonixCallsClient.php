@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\CloudonixClient;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -372,6 +373,50 @@ class CloudonixCallsClient extends CloudonixBaseClient
             cacheKey: null, // No caching for write operations
             fallbackValue: null
         );
+    }
+
+    /**
+     * Place an application call and report what the provider did with it.
+     *
+     * accepted: 2xx (token from the response). refused: any other status, or the
+     * circuit breaker is open (no request sent). unknown: timeout or dropped
+     * connection, the provider may still have placed the call.
+     *
+     * @param  array<string, mixed>  $payload  callObject
+     * @param  int  $timeoutSeconds  Per-request timeout, replaces `cloudonix.api.timeout`
+     */
+    public function placeApplicationCall(array $payload, int $timeoutSeconds): ApplicationCallResult
+    {
+        $this->requireDomainUuid();
+
+        try {
+            return $this->withCircuitBreaker(
+                callback: function () use ($payload, $timeoutSeconds): ApplicationCallResult {
+                    $response = $this->client()
+                        ->timeout($timeoutSeconds)
+                        ->post("/calls/{$this->getDomainUuid()}/application", $payload);
+
+                    if ($response->successful()) {
+                        return ApplicationCallResult::accepted($response->json('token'));
+                    }
+
+                    // Status only: the body and the destination can carry caller data.
+                    Log::warning('CloudonixClient: Application call refused', [
+                        'status' => $response->status(),
+                    ]);
+
+                    return ApplicationCallResult::refused();
+                },
+                cacheKey: null,
+                fallbackValue: ApplicationCallResult::refused()
+            );
+        } catch (ConnectionException) {
+            Log::warning('CloudonixClient: Application call outcome unknown', [
+                'timeout_seconds' => $timeoutSeconds,
+            ]);
+
+            return ApplicationCallResult::unknown();
+        }
     }
 
     /**
