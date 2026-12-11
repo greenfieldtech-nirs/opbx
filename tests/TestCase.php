@@ -20,14 +20,21 @@ abstract class TestCase extends BaseTestCase
                 'bootstrap/cache/config.php exists: cached config ignores test env overrides. Run "php artisan config:clear" before testing.'
             );
         }
-        foreach ([
-            $_SERVER['DB_DATABASE'] ?? null, $_ENV['DB_DATABASE'] ?? null, getenv('DB_DATABASE') ?: null,
-            $_SERVER['DB_CDR_ARCHIVE_DATABASE'] ?? null, $_ENV['DB_CDR_ARCHIVE_DATABASE'] ?? null, getenv('DB_CDR_ARCHIVE_DATABASE') ?: null,
-        ] as $db) {
-            if ($db !== null && $db !== '' && $db !== 'opbx_test') {
-                throw new \RuntimeException("Refusing to run tests against non-test database [{$db}].");
+        foreach (['DB_DATABASE', 'DB_CDR_ARCHIVE_DATABASE'] as $name) {
+            foreach (self::envValues($name) as $db) {
+                if ($db !== null && $db !== '' && $db !== 'opbx_test') {
+                    throw new \RuntimeException("Refusing to run tests against non-test database [{$db}].");
+                }
             }
         }
+
+        $urls = [];
+        foreach (['DB_URL', 'REDIS_URL'] as $name) {
+            foreach (self::envValues($name) as $source => $value) {
+                $urls["{$name} ({$source})"] = $value;
+            }
+        }
+        self::refuseUrlOverrides($urls);
 
         parent::setUp();
 
@@ -59,6 +66,53 @@ abstract class TestCase extends BaseTestCase
             $db = config("database.connections.{$connection}.database");
             if ($db !== 'opbx_test') {
                 throw new \RuntimeException("Refusing to run tests: connection [{$connection}] points at [{$db}], not opbx_test.");
+            }
+        }
+
+        // Pin the test service: a real host or unix socket must never be reachable from a test.
+        foreach (['mysql', 'cdr_archive'] as $connection) {
+            $host = config("database.connections.{$connection}.host");
+            $socket = config("database.connections.{$connection}.unix_socket");
+            if ($host !== 'mysql' || ($socket !== null && $socket !== '')) {
+                throw new \RuntimeException("Refusing to run tests: connection [{$connection}] uses host [{$host}] / socket [{$socket}], not the mysql test service.");
+            }
+        }
+
+        // A connection URL is merged over host/database at connect time and would bypass the checks above.
+        $urls = [];
+        foreach (['mysql', 'cdr_archive'] as $connection) {
+            $urls["database.connections.{$connection}.url"] = config("database.connections.{$connection}.url");
+        }
+        foreach (array_keys(config('database.redis', [])) as $connection) {
+            if (is_array(config("database.redis.{$connection}"))) {
+                $urls["database.redis.{$connection}.url"] = config("database.redis.{$connection}.url");
+            }
+        }
+        self::refuseUrlOverrides($urls);
+    }
+
+    /**
+     * @return array<string, ?string> the value of an env var per place it can come from
+     */
+    private static function envValues(string $name): array
+    {
+        return [
+            '$_SERVER' => $_SERVER[$name] ?? null,
+            '$_ENV' => $_ENV[$name] ?? null,
+            'getenv' => getenv($name) ?: null,
+        ];
+    }
+
+    /**
+     * @internal exposed only so the unit test can drive it without booting the app.
+     *
+     * @param  array<string, mixed>  $urls  label => value; any non-empty value is refused.
+     */
+    public static function refuseUrlOverrides(array $urls): void
+    {
+        foreach ($urls as $label => $url) {
+            if ($url !== null && $url !== '') {
+                throw new \RuntimeException("Refusing to run tests: connection URL set via [{$label}]; it would override the test connection settings.");
             }
         }
     }
