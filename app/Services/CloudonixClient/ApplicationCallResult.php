@@ -7,6 +7,7 @@ namespace App\Services\CloudonixClient;
 /**
  * Outcome of a provider application-call request.
  *
+ * A 2xx without a token (empty or non-JSON body) is still `accepted`, with a null token.
  * `unknown` means the provider may have placed the call (timeout, dropped
  * connection): callers must not treat it as refused.
  */

@@ -13,6 +13,7 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PlaceApplicationCallTest extends TestCase
@@ -54,6 +55,42 @@ class PlaceApplicationCallTest extends TestCase
         $this->assertSame('tok-1', $result->token);
         Http::assertSent(fn (Request $r) => $r->url() === 'https://cx.test/calls/dom-1/application'
             && $r['destination'] === self::NUMBER);
+    }
+
+    /** @return array<string, array{0: int, 1: string}> */
+    public static function statusOutcomes(): array
+    {
+        return [
+            '201' => [201, ApplicationCallResult::ACCEPTED],
+            '202' => [202, ApplicationCallResult::ACCEPTED],
+        ];
+    }
+
+    #[DataProvider('statusOutcomes')]
+    public function test_other_statuses_map_to_their_outcome(int $status, string $expected): void
+    {
+        Http::fake(['cx.test/*' => Http::response(['token' => 't'], $status)]);
+
+        $result = $this->client()->placeApplicationCall($this->payload(), 5);
+
+        $this->assertSame($expected, $result->outcome);
+    }
+
+    /** @return array<string, array{0: mixed}> */
+    public static function tokenlessBodies(): array
+    {
+        return ['empty json object' => [[]], 'non-json body' => ['not json']];
+    }
+
+    #[DataProvider('tokenlessBodies')]
+    public function test_a_2xx_without_a_token_is_accepted_with_a_null_token(mixed $body): void
+    {
+        Http::fake(['cx.test/*' => Http::response($body, 200)]);
+
+        $result = $this->client()->placeApplicationCall($this->payload(), 5);
+
+        $this->assertSame(ApplicationCallResult::ACCEPTED, $result->outcome);
+        $this->assertNull($result->token);
     }
 
     public function test_a_4xx_is_refused(): void
