@@ -38,6 +38,12 @@ vi.mock('@/components/ui/select', () => {
 
 const RESOURCES = ['extensions', 'queues', 'call-originations', 'call-originations-external'];
 
+const ORIGINATION_SLUGS = ['call-originations', 'call-originations-external'];
+const BULK_BUTTONS = [
+  ['Grant Read-Only All', 'read'],
+  ['Grant Write All', 'write'],
+] as const;
+
 function setup(value: ApiKeyPermission[] = []) {
   const onChange = vi.fn();
   render(<ApiKeyPermissionBuilder resources={RESOURCES} value={value} onChange={onChange} />);
@@ -67,17 +73,21 @@ describe('ApiKeyPermissionBuilder set all', () => {
     ]);
   });
 
-  it('keeps an origination grant made earlier', () => {
-    const onChange = setup([{ resource: 'call-originations', level: 'write' }]);
+  // On purpose: an earlier explicit grant survives set-all; the backend refuses unknown slugs on save.
+  it.each(ORIGINATION_SLUGS.flatMap((slug) => BULK_BUTTONS.map((b) => [slug, ...b] as const)))(
+    'keeps an earlier explicit grant of %s on %s',
+    (slug, buttonName, level) => {
+      const onChange = setup([{ resource: slug, level: 'write' }]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Grant Read-Only All' }));
+      fireEvent.click(screen.getByRole('button', { name: buttonName }));
 
-    expect(onChange).toHaveBeenCalledWith([
-      { resource: 'extensions', level: 'read' },
-      { resource: 'queues', level: 'read' },
-      { resource: 'call-originations', level: 'write' },
-    ]);
-  });
+      expect(onChange).toHaveBeenCalledWith([
+        { resource: 'extensions', level },
+        { resource: 'queues', level },
+        { resource: slug, level: 'write' },
+      ]);
+    },
+  );
 
   it('clears every slug on disable all', () => {
     const onChange = setup([{ resource: 'call-originations-external', level: 'read' }]);
@@ -87,13 +97,14 @@ describe('ApiKeyPermissionBuilder set all', () => {
     expect(onChange).toHaveBeenCalledWith([]);
   });
 
-  it('grants one origination slug on its own through its select', () => {
+  it.each([
+    ['call-originations', 'Call Originations access level'],
+    ['call-originations-external', 'Call Originations External access level'],
+  ])('grants %s on its own through its select', (slug, label) => {
     const onChange = setup();
 
-    fireEvent.change(screen.getByLabelText('Call Originations External access level'), {
-      target: { value: 'write' },
-    });
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'write' } });
 
-    expect(onChange).toHaveBeenCalledWith([{ resource: 'call-originations-external', level: 'write' }]);
+    expect(onChange).toHaveBeenCalledWith([{ resource: slug, level: 'write' }]);
   });
 });

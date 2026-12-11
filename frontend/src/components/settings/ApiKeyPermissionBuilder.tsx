@@ -28,7 +28,7 @@ type Selection = 'none' | ApiKeyPermissionLevel;
 /** Resources the bulk buttons never grant; each is granted only through its own select. */
 const EXPLICIT_GRANT_ONLY = new Set(['call-originations', 'call-originations-external']);
 
-const ACRONYMS =new Set(['ai', 'ivr']);
+const ACRONYMS = new Set(['ai', 'ivr']);
 
 /** "business-hours" -> "Business Hours", "ivr-menus" -> "IVR Menus" */
 function humanize(slug: string): string {
