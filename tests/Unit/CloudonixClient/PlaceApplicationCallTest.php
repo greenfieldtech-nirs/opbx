@@ -63,6 +63,7 @@ class PlaceApplicationCallTest extends TestCase
         return [
             '201' => [201, ApplicationCallResult::ACCEPTED],
             '202' => [202, ApplicationCallResult::ACCEPTED],
+            '302' => [302, ApplicationCallResult::REFUSED],
         ];
     }
 
