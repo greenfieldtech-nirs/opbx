@@ -29,6 +29,8 @@
           before $_ENV, and PHPUnit only populates one per tag. DB_PASSWORD is intentionally
           NOT forced so run-tests.sh can inject it. REDIS_DB/REDIS_CACHE_DB move every
           Redis read/write (incl. the prefix-free dialer connection) off the live db0/db1.
+          DB_URL and REDIS_URL are forced empty: a connection URL is merged over the per-key
+          host/database settings above and would silently redirect the connection.
         -->
         <env name="APP_ENV" value="testing" force="true"/>
         <env name="BCRYPT_ROUNDS" value="4" force="true"/>
@@ -39,6 +41,8 @@
         <env name="DB_DATABASE" value="opbx_test" force="true"/>
         <env name="DB_USERNAME" value="opbx" force="true"/>
         <env name="DB_CDR_ARCHIVE_DATABASE" value="opbx_test" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
+        <env name="REDIS_URL" value="" force="true"/>
         <env name="DB_PASSWORD" value=""/>
         <env name="MAIL_MAILER" value="array" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
@@ -57,6 +61,8 @@
         <server name="DB_DATABASE" value="opbx_test" force="true"/>
         <server name="DB_USERNAME" value="opbx" force="true"/>
         <server name="DB_CDR_ARCHIVE_DATABASE" value="opbx_test" force="true"/>
+        <server name="DB_URL" value="" force="true"/>
+        <server name="REDIS_URL" value="" force="true"/>
         <server name="MAIL_MAILER" value="array" force="true"/>
         <server name="QUEUE_CONNECTION" value="sync" force="true"/>
         <server name="SESSION_DRIVER" value="array" force="true"/>

@@ -29,6 +29,14 @@ abstract class TestCase extends BaseTestCase
             }
         }
 
+        $urls = [];
+        foreach (['DB_URL', 'REDIS_URL'] as $name) {
+            foreach ([$_SERVER[$name] ?? null, $_ENV[$name] ?? null, getenv($name) ?: null] as $i => $value) {
+                $urls["{$name} (env source {$i})"] = $value;
+            }
+        }
+        self::assertNoUrlOverrides($urls);
+
         parent::setUp();
 
         // No test may reach a real host: unfaked HTTP calls fail loudly instead of
@@ -59,6 +67,30 @@ abstract class TestCase extends BaseTestCase
             $db = config("database.connections.{$connection}.database");
             if ($db !== 'opbx_test') {
                 throw new \RuntimeException("Refusing to run tests: connection [{$connection}] points at [{$db}], not opbx_test.");
+            }
+        }
+
+        // A connection URL is merged over host/database at connect time and would bypass the check above.
+        $urls = [];
+        foreach (['mysql', 'cdr_archive'] as $connection) {
+            $urls["database.connections.{$connection}.url"] = config("database.connections.{$connection}.url");
+        }
+        foreach (array_keys(config('database.redis', [])) as $connection) {
+            if (is_array(config("database.redis.{$connection}"))) {
+                $urls["database.redis.{$connection}.url"] = config("database.redis.{$connection}.url");
+            }
+        }
+        self::assertNoUrlOverrides($urls);
+    }
+
+    /**
+     * @param  array<string, mixed>  $urls  label => value; any non-empty value is refused.
+     */
+    public static function assertNoUrlOverrides(array $urls): void
+    {
+        foreach ($urls as $label => $url) {
+            if ($url !== null && $url !== '') {
+                throw new \RuntimeException("Refusing to run tests: connection URL set via [{$label}]; it would override the test connection settings.");
             }
         }
     }
