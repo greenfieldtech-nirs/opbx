@@ -42,6 +42,7 @@ The `/.my_agent/` directory is the agent's workspace and is gitignored:
 ./run-tests.sh                             # All tests (runs inside Docker)
 ./run-tests.sh --filter=TestClassName      # Single test class
 ./run-tests.sh --filter=test_method_name   # Single test method
+scripts/run-tests-isolated.sh <abs worktree path> [--filter=Foo]  # In a git worktree: throwaway MySQL/Redis, never the dev stack (run-tests.sh tests the main checkout)
 
 vendor/bin/pint                            # Lint/fix all PHP (PSR-12)
 vendor/bin/pint --dirty                    # Fix only changed files
