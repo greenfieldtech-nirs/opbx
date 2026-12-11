@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+         cacheDirectory=".phpunit.cache"
+         testdox="true">
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+        <testsuite name="Integration">
+            <directory>tests/Integration</directory>
+        </testsuite>
+    </testsuites>
+    <groups>
+        <include>
+            <group>concurrency</group>
+        </include>
+    </groups>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <!--
+          force="true" is MANDATORY: without it, real container env vars (e.g. DB_DATABASE=opbx)
+          silently win over these values, and RefreshDatabase will migrate:fresh the PRODUCTION
+          database. Both <env> AND <server> are required because Laravel's env() reads $_SERVER
+          before $_ENV, and PHPUnit only populates one per tag. DB_PASSWORD is intentionally
+          NOT forced so run-tests.sh can inject it. REDIS_DB/REDIS_CACHE_DB move every
+          Redis read/write (incl. the prefix-free dialer connection) off the live db0/db1.
+          DB_URL and REDIS_URL are forced empty: a connection URL is merged over the per-key
+          host/database settings above and would silently redirect the connection.
+          DB_SOCKET and DB_CDR_ARCHIVE_HOST/PORT/USERNAME are forced empty for the same reason;
+          the archive settings then fall back to the forced main DB_* values. The *_PASSWORD
+          values stay unforced (injected at run time).
+        -->
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <env name="CACHE_STORE" value="redis" force="true"/>
+        <env name="DB_CONNECTION" value="mysql" force="true"/>
+        <env name="DB_HOST" value="mysql" force="true"/>
+        <env name="DB_PORT" value="3306" force="true"/>
+        <env name="DB_DATABASE" value="opbx_test" force="true"/>
+        <env name="DB_USERNAME" value="opbx" force="true"/>
+        <env name="DB_CDR_ARCHIVE_DATABASE" value="opbx_test" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
+        <env name="REDIS_URL" value="" force="true"/>
+        <env name="DB_SOCKET" value="" force="true"/>
+        <env name="DB_CDR_ARCHIVE_HOST" value="" force="true"/>
+        <env name="DB_CDR_ARCHIVE_PORT" value="" force="true"/>
+        <env name="DB_CDR_ARCHIVE_USERNAME" value="" force="true"/>
+        <env name="DB_PASSWORD" value=""/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <env name="TELESCOPE_ENABLED" value="false" force="true"/>
+        <env name="REDIS_DB" value="15" force="true"/>
+        <env name="REDIS_CACHE_DB" value="14" force="true"/>
+        <env name="REDIS_PREFIX" value="opbx-test-" force="true"/>
+        <env name="BROADCAST_CONNECTION" value="null" force="true"/>
+        <server name="APP_ENV" value="testing" force="true"/>
+        <server name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <server name="CACHE_STORE" value="redis" force="true"/>
+        <server name="DB_CONNECTION" value="mysql" force="true"/>
+        <server name="DB_HOST" value="mysql" force="true"/>
+        <server name="DB_PORT" value="3306" force="true"/>
+        <server name="DB_DATABASE" value="opbx_test" force="true"/>
+        <server name="DB_USERNAME" value="opbx" force="true"/>
+        <server name="DB_CDR_ARCHIVE_DATABASE" value="opbx_test" force="true"/>
+        <server name="DB_URL" value="" force="true"/>
+        <server name="REDIS_URL" value="" force="true"/>
+        <server name="DB_SOCKET" value="" force="true"/>
+        <server name="DB_CDR_ARCHIVE_HOST" value="" force="true"/>
+        <server name="DB_CDR_ARCHIVE_PORT" value="" force="true"/>
+        <server name="DB_CDR_ARCHIVE_USERNAME" value="" force="true"/>
+        <server name="MAIL_MAILER" value="array" force="true"/>
+        <server name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <server name="SESSION_DRIVER" value="array" force="true"/>
+        <server name="TELESCOPE_ENABLED" value="false" force="true"/>
+        <server name="REDIS_DB" value="15" force="true"/>
+        <server name="REDIS_CACHE_DB" value="14" force="true"/>
+        <server name="REDIS_PREFIX" value="opbx-test-" force="true"/>
+        <server name="BROADCAST_CONNECTION" value="null" force="true"/>
+    </php>
+</phpunit>
