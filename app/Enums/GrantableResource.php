@@ -41,6 +41,16 @@ enum GrantableResource: string
     case CALL_NOTIFICATIONS = 'call-notifications';
     case DASHBOARD = 'dashboard';
     case TRUNKS = 'trunks';
+    /** Permission to originate from, or to, a number outside the organization. Gates a request field, not a route. */
+    case CALL_ORIGINATIONS_EXTERNAL = 'call-originations-external';
+
+    /**
+     * Slugs that no route name maps to. They are excluded from routePrefixes(),
+     * so fromRouteName() can never return them and route coverage skips them.
+     *
+     * @var array<int, string>
+     */
+    public const NON_ROUTE_SLUGS = ['call-originations-external'];
 
     /**
      * Route-name prefixes that map to a resource whose slug differs from the
@@ -86,6 +96,9 @@ enum GrantableResource: string
     {
         $map = [];
         foreach (self::cases() as $case) {
+            if (in_array($case->value, self::NON_ROUTE_SLUGS, true)) {
+                continue;
+            }
             $map[$case->value] = [$case->value];
         }
         foreach (self::ROUTE_PREFIX_ALIASES as $prefix => $resource) {
