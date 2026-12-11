@@ -180,7 +180,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // caller. (A middleware cannot do this: the router converts controller exceptions to responses
         // before middleware sees them.) Auth/validation/HTTP errors keep their own status.
         $exceptions->render(function (Throwable $e, $request) {
-            if (! $request->is('api/voice/route', 'api/voice/ivr-input', 'api/callbacks/voice/*')
+            if (! $request->is('api/voice/route', 'api/voice/ivr-input', 'api/voice/call-origination/connect', 'api/callbacks/voice/*')
                 || $e instanceof HttpExceptionInterface
                 || $e instanceof AuthenticationException
                 || $e instanceof AuthorizationException

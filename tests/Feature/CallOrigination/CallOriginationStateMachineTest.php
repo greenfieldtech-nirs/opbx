@@ -1,0 +1,184 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\CallOrigination;
+
+use App\Enums\CallOriginationOutcome;
+use App\Enums\CallOriginationStatus;
+use App\Services\CallOrigination\CallOriginationTransitions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\CallOrigination\Support\BuildsOriginationCallbacks;
+use Tests\TestCase;
+
+class CallOriginationStateMachineTest extends TestCase
+{
+    use BuildsOriginationCallbacks;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->org = $this->createOrganizationWithExtensions();
+    }
+
+    public function test_connecting_twice_serves_the_destination_dial_exactly_once(): void
+    {
+        $call = $this->placingCall();
+
+        $first = $this->postConnect($call)->getContent();
+        $second = $this->postConnect($call)->getContent();
+
+        $this->assertStringContainsString('<Dial', $first);
+        $this->assertStringContainsString('<Hangup', $second);
+        $this->assertStringNotContainsString('<Dial', $second);
+    }
+
+    public function test_the_guarded_connect_update_succeeds_for_one_caller_only(): void
+    {
+        $call = $this->placingCall();
+        $transitions = app(CallOriginationTransitions::class);
+
+        $this->assertTrue($transitions->connect($call->id));
+        $this->assertFalse($transitions->connect($call->id));
+    }
+
+    public function test_connect_on_a_terminal_row_hangs_up_and_changes_nothing(): void
+    {
+        foreach (['ended', 'failed'] as $state) {
+            $call = $this->placingCall(null, $state);
+            $before = $call->fresh()->toArray();
+
+            $response = $this->postConnect($call);
+
+            $this->assertStringContainsString('<Hangup', $response->getContent());
+            $this->assertStringNotContainsString('<Dial', $response->getContent());
+            $this->assertSame($before, $call->fresh()->toArray());
+        }
+    }
+
+    public function test_a_late_api_write_after_an_early_ended_status_changes_nothing(): void
+    {
+        $call = $this->placingCall();
+
+        $this->postStatus($call, ['status' => 'busy'])->assertNoContent();
+        $apiWrote = app(CallOriginationTransitions::class)->markOriginRinging($call->id);
+
+        $call->refresh();
+        $this->assertFalse($apiWrote);
+        $this->assertSame(CallOriginationStatus::ENDED, $call->status);
+        $this->assertSame(CallOriginationOutcome::BUSY, $call->outcome);
+    }
+
+    public function test_a_status_after_ended_answers_204_and_changes_nothing(): void
+    {
+        $call = $this->placingCall(null, 'ended');
+        $before = $call->fresh()->toArray();
+
+        $this->postStatus($call, ['status' => 'busy', 'token' => $call->session_token])->assertNoContent();
+        $this->postStatus($call, ['status' => 'ringing', 'token' => $call->session_token])->assertNoContent();
+
+        $this->assertSame($before, $call->fresh()->toArray());
+    }
+
+    public function test_a_status_with_another_session_token_is_refused_and_logged(): void
+    {
+        Log::spy();
+        $call = $this->placingCall(null, 'originRinging');
+
+        $this->postStatus($call, ['status' => 'busy', 'token' => 'someone-else'])->assertForbidden();
+
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->fresh()->status);
+        Log::shouldHaveReceived('warning')->atLeast()->once();
+    }
+
+    public function test_a_connect_with_another_session_token_is_refused_and_does_not_connect(): void
+    {
+        $call = $this->placingCall(null, 'originRinging');
+
+        $this->postConnect($call, ['Session' => 'someone-else'])->assertForbidden();
+
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->fresh()->status);
+    }
+
+    public function test_the_first_status_callback_stores_the_token_on_a_tokenless_row_and_a_later_other_token_is_refused(): void
+    {
+        $call = $this->placingCall();
+
+        $this->postStatus($call, ['status' => 'ringing', 'token' => 'tok-1'])->assertNoContent();
+        $this->postStatus($call, ['status' => 'busy', 'token' => 'tok-2'])->assertForbidden();
+
+        $call->refresh();
+        $this->assertSame('tok-1', $call->session_token);
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->status);
+    }
+
+    public function test_the_connect_callback_stores_the_token_from_its_request_on_a_tokenless_row(): void
+    {
+        $call = $this->placingCall();
+
+        $this->postConnect($call, ['Session' => 'tok-1']);
+
+        $call->refresh();
+        $this->assertSame('tok-1', $call->session_token);
+        $this->assertSame(CallOriginationStatus::CONNECTED, $call->status);
+    }
+
+    public function test_the_status_callback_never_sets_failed(): void
+    {
+        $call = $this->placingCall();
+
+        $this->postStatus($call, ['status' => 'failed'])->assertNoContent();
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::ENDED, $call->status);
+        $this->assertSame(CallOriginationOutcome::FAILED, $call->outcome);
+    }
+
+    /**
+     * Provider status values come from CloudonixWebhookController::sessionUpdate's allowed list
+     * ('busy', 'cancel'/'cancelled'/'canceled', 'failed', 'congestion') and from
+     * ExtensionPresenceTracker::TERMINAL_STATUSES ('completed').
+     *
+     * @return array<string, array{string, string, CallOriginationOutcome}>
+     */
+    public static function endingStatuses(): array
+    {
+        return [
+            'cancel while ringing is no answer' => ['originRinging', 'cancel', CallOriginationOutcome::NO_ANSWER],
+            'cancelled while ringing is no answer' => ['originRinging', 'cancelled', CallOriginationOutcome::NO_ANSWER],
+            'canceled while placing is no answer' => ['placing', 'canceled', CallOriginationOutcome::NO_ANSWER],
+            'busy is busy' => ['originRinging', 'busy', CallOriginationOutcome::BUSY],
+            'completed after connect is answered' => ['connected', 'completed', CallOriginationOutcome::ANSWERED],
+            'completed before connect is no answer' => ['originRinging', 'completed', CallOriginationOutcome::NO_ANSWER],
+            'congestion is failed' => ['originRinging', 'congestion', CallOriginationOutcome::FAILED],
+        ];
+    }
+
+    #[DataProvider('endingStatuses')]
+    public function test_a_terminal_provider_status_ends_the_row_with_its_outcome(string $state, string $providerStatus, CallOriginationOutcome $expected): void
+    {
+        $call = $this->placingCall(null, $state);
+
+        $this->postStatus($call, ['status' => strtoupper($providerStatus), 'token' => $call->session_token])->assertNoContent();
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::ENDED, $call->status);
+        $this->assertSame($expected, $call->outcome);
+        $this->assertNotNull($call->ended_at);
+    }
+
+    public function test_a_ringing_status_moves_a_placing_row_forward_but_never_backwards(): void
+    {
+        $placing = $this->placingCall();
+        $connected = $this->placingCall(null, 'connected');
+
+        $this->postStatus($placing, ['status' => 'ringing'])->assertNoContent();
+        $this->postStatus($connected, ['status' => 'ringing', 'token' => $connected->session_token])->assertNoContent();
+
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $placing->fresh()->status);
+        $this->assertSame(CallOriginationStatus::CONNECTED, $connected->fresh()->status);
+    }
+}
