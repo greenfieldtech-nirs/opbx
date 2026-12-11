@@ -50,7 +50,7 @@ enum GrantableResource: string
      *
      * @var array<int, string>
      */
-    public const NON_ROUTE_SLUGS = ['call-originations-external'];
+    public const NON_ROUTE_SLUGS = [self::CALL_ORIGINATIONS_EXTERNAL->value];
 
     /**
      * Route-name prefixes that map to a resource whose slug differs from the

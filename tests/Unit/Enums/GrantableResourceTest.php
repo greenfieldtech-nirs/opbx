@@ -78,7 +78,7 @@ class GrantableResourceTest extends TestCase
     {
         $slug = GrantableResource::CALL_ORIGINATIONS_EXTERNAL->value;
 
-        $this->assertContains($slug, GrantableResource::NON_ROUTE_SLUGS);
+        $this->assertSame(['call-originations-external'], GrantableResource::NON_ROUTE_SLUGS);
         $this->assertArrayNotHasKey($slug, GrantableResource::routePrefixes());
         $this->assertNull(GrantableResource::fromRouteName($slug));
         $this->assertNull(GrantableResource::fromRouteName($slug.'.store'));

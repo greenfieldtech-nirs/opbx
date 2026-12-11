@@ -30,7 +30,7 @@ return new class extends Migration
             $table->timestamp('ended_at')->nullable();
             $table->timestamps();
 
-            $table->index(['organization_id', 'status', 'created_at']);
+            $table->index(['organization_id', 'created_at', 'status']);
         });
     }
 

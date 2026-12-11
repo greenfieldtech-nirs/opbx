@@ -70,6 +70,33 @@ class CallOriginationModelTest extends TestCase
         $this->assertNull(CallOrigination::where('uuid', $call->uuid)->first());
     }
 
+    public function test_server_owned_fields_are_not_mass_assignable(): void
+    {
+        $call = new CallOrigination([
+            'origin' => '101',
+            'status' => CallOriginationStatus::CONNECTED->value,
+            'outcome' => CallOriginationOutcome::ANSWERED->value,
+            'session_token' => 'tok',
+            'answered_at' => now(),
+            'ended_at' => now(),
+        ]);
+
+        $this->assertSame('101', $call->origin);
+        $this->assertNull($call->status);
+        $this->assertNull($call->outcome);
+        $this->assertNull($call->session_token);
+        $this->assertNull($call->answered_at);
+        $this->assertNull($call->ended_at);
+    }
+
+    public function test_session_token_is_hidden_from_serialization(): void
+    {
+        $call = CallOrigination::factory()->originRinging()->create();
+
+        $this->assertNotNull($call->session_token);
+        $this->assertArrayNotHasKey('session_token', $call->toArray());
+    }
+
     public function test_the_migration_down_drops_the_table_and_up_restores_it(): void
     {
         $migration = require base_path('database/migrations/2026_12_10_000000_create_call_originations_table.php');

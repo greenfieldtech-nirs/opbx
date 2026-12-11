@@ -26,13 +26,13 @@ class CallOrigination extends Model
         'destination_type',
         'origin',
         'destination',
-        'status',
-        'outcome',
         'call_cap_seconds',
-        'session_token',
-        'answered_at',
-        'ended_at',
     ];
+
+    // Server-owned fields (status, outcome, session_token, answered_at, ended_at) are not
+    // fillable: the state machine sets them through guarded updates.
+
+    protected $hidden = ['session_token'];
 
     protected static function booted(): void
     {
