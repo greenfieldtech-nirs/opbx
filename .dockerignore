@@ -38,6 +38,9 @@ frontend/.env.local
 .env
 .env.backup
 .env.production
+.env.*
+!.env.example
+bootstrap/cache/*.php
 .phpunit.result.cache
 Homestead.json
 Homestead.yaml

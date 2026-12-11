@@ -42,7 +42,8 @@ The `/.my_agent/` directory is the agent's workspace and is gitignored:
 ./run-tests.sh                             # All tests (runs inside Docker)
 ./run-tests.sh --filter=TestClassName      # Single test class
 ./run-tests.sh --filter=test_method_name   # Single test method
-scripts/run-tests-isolated.sh <abs worktree path> [--filter=Foo]  # In a git worktree: throwaway MySQL/Redis, never the dev stack (run-tests.sh tests the main checkout)
+scripts/run-tests-isolated.sh "$PWD" [--filter=Foo]  # In a git worktree, THE test command (not ./run-tests.sh, which tests the main checkout)
+#   throwaway MySQL 8.4 + Redis 7, never the dev stack; needs docker or podman + openssl + git; first run builds an image (minutes)
 
 vendor/bin/pint                            # Lint/fix all PHP (PSR-12)
 vendor/bin/pint --dirty                    # Fix only changed files
@@ -189,7 +190,7 @@ docker compose exec app php artisan migrate # Run migrations
 ```bash
 vendor/bin/pint --dirty                          # PHP lint
 cd frontend && npm run lint && npm run type-check # Frontend lint + types
-./run-tests.sh                                   # All tests
+./run-tests.sh                                   # All tests (in a worktree: scripts/run-tests-isolated.sh "$PWD")
 ```
 
 ## Environment Variables
