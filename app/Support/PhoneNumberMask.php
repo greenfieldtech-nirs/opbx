@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support;
+
+/**
+ * Masks phone numbers for log output (SR-12): only the last 4 digits survive.
+ */
+final class PhoneNumberMask
+{
+    private const VISIBLE_DIGITS = 4;
+
+    private const MASK = '***';
+
+    private const REDACTED = '[redacted]';
+
+    // Optional +, then at least 7 digits with spaces, dashes, dots or parentheses between them.
+    private const NUMBER_PATTERN = '/\+?\(?\d(?:[\s().-]*\d){6,}/u';
+
+    public static function mask(mixed $number): ?string
+    {
+        if ($number === null || $number === '') {
+            return $number;
+        }
+
+        if (! is_scalar($number)) {
+            return self::REDACTED;
+        }
+
+        $digits = preg_replace('/\D/', '', (string) $number) ?? '';
+
+        return strlen($digits) <= self::VISIBLE_DIGITS
+            ? self::MASK
+            : self::MASK.substr($digits, -self::VISIBLE_DIGITS);
+    }
+
+    /**
+     * Masks every phone number (7+ digits, separators allowed) inside free text such as CXML or a provider body.
+     */
+    public static function maskInText(string $text): string
+    {
+        return preg_replace_callback(self::NUMBER_PATTERN, fn (array $m) => self::mask($m[0]), $text) ?? self::REDACTED;
+    }
+
+    /**
+     * @return array<int, string> the masked numbers found in the text, in order
+     */
+    public static function maskedNumbersIn(string $text, int $limit): array
+    {
+        preg_match_all(self::NUMBER_PATTERN, $text, $matches);
+
+        return array_map(fn (string $number) => self::mask($number), array_slice($matches[0], 0, $limit));
+    }
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use libphonenumber\NumberParseException;
@@ -53,7 +54,7 @@ class PhoneNumberService
             return '+'.$countryCode;
         } catch (NumberParseException $e) {
             Log::warning('Failed to parse phone number for calling code extraction', [
-                'phone_number' => $phoneNumber,
+                'phone_number' => PhoneNumberMask::mask($phoneNumber),
                 'error' => $e->getMessage(),
             ]);
 
@@ -131,7 +132,7 @@ class PhoneNumberService
                     ];
                 } catch (NumberParseException $e) {
                     Log::warning('Failed to validate phone number', [
-                        'phone_number' => $phoneNumber,
+                        'phone_number' => PhoneNumberMask::mask($phoneNumber),
                         'default_region' => $defaultRegion,
                         'error' => $e->getMessage(),
                     ]);

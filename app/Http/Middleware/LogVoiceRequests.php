@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Support\PhoneNumberMask;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -19,7 +20,16 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class LogVoiceRequests
 {
-    private const TRUNCATE_AT = 8192;
+    private const MAX_LOGGED_NUMBERS = 20;
+
+    /** Normalised (lowercase, no _ or -) payload keys that always hold a phone number. */
+    private const PHONE_KEYS = [
+        'from', 'to', 'caller', 'called', 'forwardedfrom', 'destination', 'callerid',
+        'callernumber', 'callednumber', 'fromnumber', 'tonumber', 'dialednumber', 'origin',
+    ];
+
+    /** Normalised keys the audit trail is searched by; never masked. */
+    private const CORRELATION_KEYS = ['sessiontoken', 'callsid', 'callid', 'sessionid'];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -32,29 +42,66 @@ class LogVoiceRequests
             // path() not fullUrl(): queue-dial URLs carry an HMAC signature in the query string.
             'path' => $request->path(),
             // sd/sig are the credentials of signed callback URLs (SR-12).
-            'payload' => $request->except(['sd', 'sig']),
+            'payload' => $this->maskNumbers($request->except(['sd', 'sig'])),
         ]);
 
         $response = $next($request);
 
         $body = $response->getContent();
 
+        // The CXML itself is not logged (SR-12): it carries dialed numbers. Length and masked numbers only.
         Log::info('Voice app response sent', [
             'type' => 'HTTP_RESPONSE',
             'route' => $route,
             'status' => $response->getStatusCode(),
             'content_type' => $response->headers->get('Content-Type'),
-            'body' => is_string($body) ? $this->truncate($body) : null,
+            'body_length' => is_string($body) ? strlen($body) : null,
+            'numbers' => is_string($body) ? $this->maskedNumbersIn($body) : [],
         ]);
 
         return $response;
     }
 
-    private function truncate(string $value): string
+    /**
+     * Known phone keys are masked whole, whatever the value looks like; correlation keys are
+     * left alone (the audit trail is searched by them); other strings have numbers masked in place.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @return array<array-key, mixed>
+     */
+    private function maskNumbers(array $values): array
     {
-        // ponytail: hard cap so a pathological payload/CXML can't bloat Loki; raise if 8KB ever proves too small
-        return strlen($value) > self::TRUNCATE_AT
-            ? substr($value, 0, self::TRUNCATE_AT).'…[truncated]'
-            : $value;
+        $masked = [];
+        foreach ($values as $key => $value) {
+            $name = strtolower(str_replace(['_', '-'], '', (string) $key));
+
+            $masked[$key] = match (true) {
+                in_array($name, self::CORRELATION_KEYS, true) => $value,
+                in_array($name, self::PHONE_KEYS, true) && ! is_array($value) => PhoneNumberMask::mask($value),
+                is_array($value) => $this->maskNumbers($value),
+                is_string($value) => PhoneNumberMask::maskInText($value),
+                is_int($value) || is_float($value) => $this->maskNumericScalar($value),
+                default => $value,
+            };
+        }
+
+        return $masked;
+    }
+
+    /** Keeps the numeric type when nothing in the value looks like a phone number. */
+    private function maskNumericScalar(int|float $value): int|float|string
+    {
+        $text = (string) $value;
+        $masked = PhoneNumberMask::maskInText($text);
+
+        return $masked === $text ? $value : $masked;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function maskedNumbersIn(string $text): array
+    {
+        return PhoneNumberMask::maskedNumbersIn($text, self::MAX_LOGGED_NUMBERS);
     }
 }
