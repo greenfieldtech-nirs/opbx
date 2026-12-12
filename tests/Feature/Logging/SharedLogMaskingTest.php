@@ -9,11 +9,13 @@ use App\Models\CloudonixSettings;
 use App\Models\Organization;
 use App\Models\QueueCall;
 use App\Services\CloudonixClient\CloudonixCallsClient;
+use App\Services\PhoneNumberService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -31,6 +33,9 @@ class SharedLogMaskingTest extends TestCase
     /** @var array<int, string> */
     private array $captured = [];
 
+    /** @var array<string, array<string, mixed>> last context per message */
+    private array $contexts = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -38,6 +43,7 @@ class SharedLogMaskingTest extends TestCase
         Cache::flush();
         Event::listen(MessageLogged::class, function (MessageLogged $event): void {
             $this->captured[] = $event->message.' '.json_encode($event->context);
+            $this->contexts[$event->message] = $event->context;
         });
     }
 
@@ -113,8 +119,86 @@ class SharedLogMaskingTest extends TestCase
         $this->assertStringContainsString('"From":"***0123"', $log);
         $this->assertStringContainsString('"Caller":"***"', $log);
         $this->assertStringContainsString('"Ext":"8000"', $log);
-        $this->assertStringContainsString('"session_token":"tok-1234567890"', $log);
-        $this->assertStringContainsString('"CallSid":"sid-98765432100"', $log);
+        $payload = $this->requestEntryPayload();
+        $this->assertSame('tok-1234567890', $payload['session_token']);
+        $this->assertSame('sid-98765432100', $payload['CallSid']);
+    }
+
+    public function test_numeric_scalar_under_an_unknown_key_is_masked(): void
+    {
+        $this->postJson('/api/voice/route', ['Reference' => 15550100123, 'Count' => 42]);
+
+        $this->assertNoFullNumberLogged();
+        $payload = $this->requestEntryPayload();
+        $this->assertSame('***0123', $payload['Reference']);
+        $this->assertSame(42, $payload['Count']);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function phoneKeys(): array
+    {
+        $keys = ['From', 'To', 'Caller', 'Called', 'ForwardedFrom', 'Destination', 'CallerId', 'caller_number', 'called-number', 'from_number', 'to_number', 'dialed_number', 'Origin'];
+
+        return array_combine($keys, array_map(fn (string $key) => [$key], $keys));
+    }
+
+    #[DataProvider('phoneKeys')]
+    public function test_every_phone_key_is_masked_whole(string $key): void
+    {
+        $this->postJson('/api/voice/route', [$key => 'anonymous']);
+
+        $this->assertSame('***', $this->requestEntryPayload()[$key]);
+    }
+
+    public function test_voice_auth_failure_logs_no_number(): void
+    {
+        $org = Organization::factory()->create(['status' => 'active']);
+        CloudonixSettings::factory()->create([
+            'organization_id' => $org->id,
+            'domain_name' => 'a.example.com',
+            'domain_requests_api_key' => 'tokenA',
+        ]);
+
+        $this->postJson('/api/voice/route', ['Domain' => 'a.example.com', 'To' => self::NUMBER], ['Authorization' => 'Bearer wrong'])
+            ->assertStatus(401);
+
+        $this->assertLogged('Voice webhook authentication failed');
+        $this->assertNoFullNumberLogged();
+    }
+
+    public function test_voice_auth_unknown_domain_logs_no_number(): void
+    {
+        $this->postJson('/api/voice/route', ['Domain' => 'nope.example.com', 'To' => self::NUMBER], ['Authorization' => 'Bearer x'])
+            ->assertStatus(401);
+
+        $this->assertLogged('Voice webhook: Organization not found for domain');
+        $this->assertNoFullNumberLogged();
+    }
+
+    public function test_unparseable_number_in_phone_service_logs_no_number(): void
+    {
+        $tooLong = self::NUMBER.'4567890123';
+        $service = app(PhoneNumberService::class);
+
+        $this->assertNull($service->extractCallingCode($tooLong));
+        $this->assertNull($service->validateAndFormatPhoneNumber($tooLong));
+
+        $this->assertLogged('Failed to parse phone number for calling code extraction');
+        $this->assertLogged('Failed to validate phone number');
+        $this->assertNoFullNumberLogged();
+    }
+
+    private function assertLogged(string $message): void
+    {
+        $this->assertArrayHasKey($message, $this->contexts, "expected a '{$message}' log entry");
+    }
+
+    /** @return array<string, mixed> */
+    private function requestEntryPayload(): array
+    {
+        $this->assertLogged('Voice app request received');
+
+        return $this->contexts['Voice app request received']['payload'];
     }
 
     public function test_batch_origination_failure_logs_no_number(): void

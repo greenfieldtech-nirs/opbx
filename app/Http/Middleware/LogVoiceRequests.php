@@ -80,11 +80,21 @@ class LogVoiceRequests
                 in_array($name, self::PHONE_KEYS, true) && ! is_array($value) => PhoneNumberMask::mask($value),
                 is_array($value) => $this->maskNumbers($value),
                 is_string($value) => PhoneNumberMask::maskInText($value),
+                is_int($value) || is_float($value) => $this->maskNumericScalar($value),
                 default => $value,
             };
         }
 
         return $masked;
+    }
+
+    /** Keeps the numeric type when nothing in the value looks like a phone number. */
+    private function maskNumericScalar(int|float $value): int|float|string
+    {
+        $text = (string) $value;
+        $masked = PhoneNumberMask::maskInText($text);
+
+        return $masked === $text ? $value : $masked;
     }
 
     /**
