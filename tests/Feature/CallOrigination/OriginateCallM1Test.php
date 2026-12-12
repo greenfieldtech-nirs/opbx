@@ -177,7 +177,8 @@ final class OriginateCallM1Test extends TestCase
 
         $this->originate($this->grantedToken())
             ->assertStatus(422)
-            ->assertJsonPath('error.code', 'voice_not_configured');
+            ->assertJsonPath('error.code', 'voice_not_configured')
+            ->assertJsonPath('error.details.field', 'origin');
 
         $this->assertSame(0, CallOrigination::count());
         $this->assertNoProviderRequest();
@@ -189,7 +190,8 @@ final class OriginateCallM1Test extends TestCase
 
         $this->originate($this->grantedToken(), ['origin' => '１０１', 'destination' => '102'])
             ->assertStatus(422)
-            ->assertJsonValidationErrors('origin');
+            ->assertJsonPath('error.code', 'invalid_number')
+            ->assertJsonPath('error.details.field', 'origin');
 
         $this->assertNoProviderRequest();
         $this->assertSame(0, CallOrigination::count());
@@ -233,7 +235,7 @@ final class OriginateCallM1Test extends TestCase
 
         $this->originate($this->grantedToken())
             ->assertStatus(422)
-            ->assertJsonPath('error.code', 'unknown_extension')
+            ->assertJsonPath('error.code', 'extension_inactive')
             ->assertJsonPath('error.details.field', 'destination');
         $this->assertNoProviderRequest();
         $this->assertSame(0, CallOrigination::count());

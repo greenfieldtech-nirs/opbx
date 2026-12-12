@@ -34,12 +34,48 @@ final class CallOriginationException extends RuntimeException
 
     public static function unknownExtension(string $field): self
     {
-        return new self(CallOriginationErrorCode::UNKNOWN_EXTENSION, 'No active extension has this number.', 422, ['field' => $field]);
+        return self::unprocessable(CallOriginationErrorCode::UNKNOWN_EXTENSION, 'No extension has this number.', $field);
     }
 
+    public static function invalidNumber(string $field): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::INVALID_NUMBER, 'The value is neither an extension number nor a valid E.164 number.', $field);
+    }
+
+    public static function extensionInactive(string $field): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::EXTENSION_INACTIVE, 'The extension is not active.', $field);
+    }
+
+    public static function extensionTypeCannotOriginate(string $field): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::EXTENSION_TYPE_CANNOT_ORIGINATE, 'Only a user extension can originate a call.', $field);
+    }
+
+    public static function sameOriginAndDestination(): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::SAME_ORIGIN_AND_DESTINATION, 'Origin and destination are the same.', 'destination');
+    }
+
+    public static function originNotAllowed(): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::ORIGIN_NOT_ALLOWED, 'This origin is not allowed.', 'origin');
+    }
+
+    public static function destinationNotAllowed(): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::DESTINATION_NOT_ALLOWED, 'No active outbound rule allows this destination.', 'destination');
+    }
+
+    /** The origin leg is the first one placed through the provider, so it is the field that cannot be served. */
     public static function voiceNotConfigured(): self
     {
-        return new self(CallOriginationErrorCode::VOICE_NOT_CONFIGURED, 'The organization has no voice provider configured.', 422);
+        return self::unprocessable(CallOriginationErrorCode::VOICE_NOT_CONFIGURED, 'The organization has no voice provider configured.', 'origin');
+    }
+
+    private static function unprocessable(CallOriginationErrorCode $code, string $message, string $field): self
+    {
+        return new self($code, $message, 422, ['field' => $field]);
     }
 
     public static function providerUnavailable(): self
