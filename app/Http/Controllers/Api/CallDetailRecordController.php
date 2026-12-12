@@ -82,7 +82,7 @@ class CallDetailRecordController extends AbstractApiCrudController
 
     protected function buildIndexQuery(Builder $query, Request $request): void
     {
-        $query->with(['extension.user:id,name']);
+        $query->with(['extension.user:id,name', 'callOrigination']);
 
         // Sorting by the assigned user's name requires joining through to a table
         // that isn't directly on call_detail_records. The joined subquery
@@ -111,7 +111,7 @@ class CallDetailRecordController extends AbstractApiCrudController
 
     protected function afterShow(Model $model, Request $request): void
     {
-        $model->loadMissing(['extension.user:id,name']);
+        $model->loadMissing(['extension.user:id,name', 'callOrigination']);
     }
 
     protected function applyCustomFilters(Builder $query, Request $request): void

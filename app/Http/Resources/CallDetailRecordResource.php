@@ -84,6 +84,18 @@ class CallDetailRecordResource extends JsonResource
                 $this->raw_cdr
             ),
 
+            // API-originated call (T-020); null for a normal CDR
+            'call_origination' => $this->when(
+                $this->resource->relationLoaded('callOrigination'),
+                fn () => $this->callOrigination === null ? null : [
+                    'id' => $this->callOrigination->uuid,
+                    'api_key_id' => $this->callOrigination->api_key_id,
+                    'origin' => ['type' => $this->callOrigination->origin_type->value, 'number' => $this->callOrigination->origin],
+                    'destination' => ['type' => $this->callOrigination->destination_type->value, 'number' => $this->callOrigination->destination],
+                    'outcome' => $this->callOrigination->outcome?->value,
+                ]
+            ),
+
             // Timestamps
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
