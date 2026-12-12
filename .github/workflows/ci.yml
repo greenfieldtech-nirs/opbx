@@ -63,6 +63,12 @@ jobs:
       # Empty .env: dotenv's suppressed read of a missing file is reported as a warning on every test.
       - run: touch .env
       - run: php -d memory_limit=1024M artisan test
+      # T-030 concurrency lane: the group the default run excludes, on the same MySQL/Redis services.
+      # Runs even when the default suite fails, so one push shows both results.
+      - name: Concurrency lane
+        if: success() || failure()
+        timeout-minutes: 5
+        run: php -d memory_limit=1024M artisan test --group=concurrency
 
   frontend:
     runs-on: ubuntu-latest
