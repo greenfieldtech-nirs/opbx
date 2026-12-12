@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\CallOrigination\ShowCallOriginationRequest;
 use App\Http\Requests\CallOrigination\StoreCallOriginationRequest;
 use App\Http\Resources\CallOriginationResource;
 use App\Models\ApiKey;
+use App\Models\CallOrigination;
 use App\Services\CallOrigination\CallOriginationService;
 use Illuminate\Http\JsonResponse;
 
@@ -23,5 +25,11 @@ class CallOriginationController extends Controller
         $call = $this->originations->originate($key, $request->validated('origin'), $request->validated('destination'));
 
         return (new CallOriginationResource($call))->response()->setStatusCode(202);
+    }
+
+    /** Another organization's id, an unknown id and a malformed id all fail the scoped binding the same way. */
+    public function show(ShowCallOriginationRequest $request, CallOrigination $callOrigination): CallOriginationResource
+    {
+        return new CallOriginationResource($callOrigination);
     }
 }

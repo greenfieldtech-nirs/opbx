@@ -329,6 +329,8 @@ Route::prefix('v1')->group(function (): void {
 
         Route::post('call-originations', [CallOriginationController::class, 'store'])
             ->name('call-originations.store');
+        Route::get('call-originations/{callOrigination}', [CallOriginationController::class, 'show'])
+            ->name('call-originations.show');
 
         // Users
         Route::apiResource('users', UsersController::class);
