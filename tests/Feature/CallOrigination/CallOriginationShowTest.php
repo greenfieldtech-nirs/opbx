@@ -10,6 +10,7 @@ use App\Models\CallOrigination;
 use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
@@ -62,7 +63,7 @@ final class CallOriginationShowTest extends TestCase
             ->assertJsonMissingPath('data.session_token');
     }
 
-    public function test_foreign_unknown_and_malformed_ids_answer_identical_404_bodies(): void
+    public function test_foreign_unknown_and_non_uuid_ids_answer_identical_404_bodies(): void
     {
         $foreign = CallOrigination::factory()->create(['organization_id' => Organization::factory()]);
         $token = $this->readToken();
@@ -77,12 +78,29 @@ final class CallOriginationShowTest extends TestCase
         $this->assertStringNotContainsString($foreign->uuid, $bodies[0]);
     }
 
+    public function test_a_write_key_reads_the_record(): void
+    {
+        $call = CallOrigination::factory()->connected()->create(['organization_id' => $this->org->id]);
+
+        $this->show($this->grantedToken(), $call->uuid)->assertOk()->assertJsonPath('data.id', $call->uuid);
+    }
+
     public function test_a_key_without_the_grant_is_refused(): void
     {
+        $this->assertShowRouteGrantsCallOriginations();
         $call = CallOrigination::factory()->create(['organization_id' => $this->org->id]);
         $token = $this->keyWith([['resource' => 'business-hours', 'level' => 'write']])[1];
 
         $this->show($token, $call->uuid)->assertForbidden();
+    }
+
+    /** Reads the registered route, so renaming it breaks the grant tests instead of leaving them green. */
+    private function assertShowRouteGrantsCallOriginations(): void
+    {
+        $route = Route::getRoutes()->getByName('call-originations.show');
+
+        $this->assertNotNull($route, 'route call-originations.show is not registered');
+        $this->assertSame(GrantableResource::CALL_ORIGINATIONS, GrantableResource::fromRouteName($route->getName()));
     }
 
     public function test_a_user_token_is_refused_with_api_key_required(): void
@@ -104,6 +122,6 @@ final class CallOriginationShowTest extends TestCase
 
     public function test_the_show_route_maps_to_the_call_originations_resource(): void
     {
-        $this->assertSame(GrantableResource::CALL_ORIGINATIONS, GrantableResource::fromRouteName('call-originations.show'));
+        $this->assertShowRouteGrantsCallOriginations();
     }
 }
