@@ -24,7 +24,6 @@ jobs:
           coverage: none
       - run: composer install --no-interaction --no-progress --prefer-dist
       - run: vendor/bin/pint --test
-      - run: scripts/tests/phpunit-parity-test.sh
 
   php-tests:
     runs-on: ubuntu-latest
@@ -64,44 +63,12 @@ jobs:
       # Empty .env: dotenv's suppressed read of a missing file is reported as a warning on every test.
       - run: touch .env
       - run: php -d memory_limit=1024M artisan test
-
-  # T-030: the `concurrency` group (excluded from php-tests) on real Redis with real child processes.
-  php-concurrency:
-    runs-on: ubuntu-latest
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: ci-root
-          MYSQL_DATABASE: opbx_test
-          MYSQL_USER: opbx
-          MYSQL_PASSWORD: ci-test-password
-        ports: ["3306:3306"]
-        options: >-
-          --health-cmd="mysqladmin ping -h localhost"
-          --health-interval=5s --health-timeout=5s --health-retries=20
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd="redis-cli ping"
-          --health-interval=5s --health-timeout=5s --health-retries=20
-    env:
-      DB_PASSWORD: ci-test-password
-    steps:
-      - uses: actions/checkout@v7
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: "8.5"
-          tools: composer:2
-          extensions: pdo_mysql, mbstring, zip, exif, pcntl, bcmath, intl, redis
-          coverage: none
-      - run: composer install --no-interaction --no-progress --prefer-dist
-      # phpunit.concurrency.xml pins DB_HOST=mysql and the Redis host to the compose service names.
-      - run: echo "127.0.0.1 mysql redis" | sudo tee -a /etc/hosts
-      - run: echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
-      - run: touch .env
-      - run: php -d memory_limit=1024M vendor/bin/phpunit --configuration=phpunit.concurrency.xml
+      # T-030 concurrency lane: the group the default run excludes, on the same MySQL/Redis services.
+      # Runs even when the default suite fails, so one push shows both results.
+      - name: Concurrency lane
+        if: success() || failure()
+        timeout-minutes: 5
+        run: php -d memory_limit=1024M artisan test --group=concurrency
 
   frontend:
     runs-on: ubuntu-latest

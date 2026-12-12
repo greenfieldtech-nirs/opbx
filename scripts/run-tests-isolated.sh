@@ -176,14 +176,7 @@ if [ ! -d "$WT/vendor" ] || [ "$WT/composer.lock" -nt "$WT/vendor/composer/insta
         composer install --no-interaction --no-progress --prefer-dist || die "composer install failed"
 fi
 
-# OPBX_RUNNER=phpunit runs vendor/bin/phpunit directly (a custom -c config without artisan test's
-# prepended --configuration, which makes PHPUnit warn); default is artisan test.
-if [ "${OPBX_RUNNER:-artisan}" = phpunit ]; then
-    RUNNER=(vendor/bin/phpunit)
-else
-    RUNNER=(artisan test)
-fi
 docker run --rm --name "$TEST_C" "${RUN_ARGS[@]}" "${ENV_ARGS[@]}" "$IMAGE" \
-    php -d memory_limit=1024M "${RUNNER[@]}" "$@"
+    php -d memory_limit=1024M artisan test "$@"
 rc=$?
 exit "$rc"
