@@ -41,6 +41,7 @@ enum GrantableResource: string
     case CALL_NOTIFICATIONS = 'call-notifications';
     case DASHBOARD = 'dashboard';
     case TRUNKS = 'trunks';
+    case CALL_ORIGINATIONS = 'call-originations';
     /** Permission to originate from, or to, a number outside the organization. Gates a request field, not a route. */
     case CALL_ORIGINATIONS_EXTERNAL = 'call-originations-external';
 

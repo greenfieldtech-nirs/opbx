@@ -1,0 +1,182 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\CallOrigination;
+
+use App\Models\CallOrigination;
+use App\Services\CallOrigination\OriginationUrlSigner;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
+use Tests\TestCase;
+
+final class OriginateCallM1Test extends TestCase
+{
+    use FakesCloudonixOrigination;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpOrigination();
+    }
+
+    /** @return array<string, mixed> */
+    private function sentPayload(): array
+    {
+        $requests = $this->providerRequests();
+        $this->assertCount(1, $requests);
+        $this->assertStringEndsWith('/application', $requests[0]->url());
+
+        return $requests[0]->data();
+    }
+
+    private function purposeOf(string $url): ?array
+    {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return app(OriginationUrlSigner::class)->verify(
+            str_contains($url, 'status') ? OriginationUrlSigner::PURPOSE_STATUS : OriginationUrlSigner::PURPOSE_CONNECT,
+            $query['sd'] ?? null,
+            $query['sig'] ?? null,
+        );
+    }
+
+    public function test_a_granted_key_gets_202_and_the_origin_leg_is_placed(): void
+    {
+        $this->fakeProviderAccepts();
+
+        $response = $this->originate($this->grantedToken());
+
+        $response->assertStatus(202)->assertJsonPath('data.status', 'origin_ringing');
+        $this->assertTrue(Str::isUuid($response->json('data.id')));
+        $payload = $this->sentPayload();
+        $this->assertSame('101', $payload['destination']);
+        $this->assertSame('102', $payload['caller-id']);
+        $this->assertSame(30, $payload['timeout']);
+        $this->assertSame(14400, $payload['timeLimit']);
+        $this->assertSame('connected', $payload['execute']);
+        $this->assertArrayNotHasKey('trunk', $payload);
+        $this->assertArrayNotHasKey('cxml', $payload);
+        $call = CallOrigination::where('uuid', $response->json('data.id'))->firstOrFail();
+        $this->assertSame(['call_origination_id' => $call->id, 'organization_id' => $this->org->id], $this->purposeOf($payload['url']));
+        $this->assertSame(['call_origination_id' => $call->id, 'organization_id' => $this->org->id], $this->purposeOf($payload['callback']));
+        $this->assertSame(self::PROVIDER_TOKEN, $call->session_token);
+    }
+
+    public function test_the_row_is_built_from_server_values_only(): void
+    {
+        $this->fakeProviderAccepts();
+        [$key, $token] = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']]);
+
+        $this->originate($token, [
+            'origin' => '101', 'destination' => '102',
+            'status' => 'ended', 'outcome' => 'answered', 'session_token' => 'forged',
+            'answered_at' => '2020-01-01 00:00:00', 'ended_at' => '2020-01-01 00:00:01',
+            'organization_id' => 999999, 'api_key_id' => 999999, 'call_cap_seconds' => 99999,
+        ])->assertStatus(202);
+
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame($this->org->id, $call->organization_id);
+        $this->assertSame($key->id, $call->api_key_id);
+        $this->assertSame('origin_ringing', $call->status->value);
+        $this->assertNull($call->outcome);
+        $this->assertSame(self::PROVIDER_TOKEN, $call->session_token);
+        $this->assertNull($call->answered_at);
+        $this->assertNull($call->ended_at);
+        $this->assertSame(14400, $call->call_cap_seconds);
+    }
+
+    public function test_a_zero_empty_or_non_numeric_config_never_produces_a_zero_limit(): void
+    {
+        $this->fakeProviderAccepts();
+        config([
+            'call_origination.max_call_seconds' => 0,
+            'call_origination.ring_timeout' => '',
+            'call_origination.provider_timeout' => 'abc',
+        ]);
+
+        $this->originate($this->grantedToken())->assertStatus(202);
+
+        $payload = $this->sentPayload();
+        $this->assertSame(1, $payload['timeLimit']);
+        $this->assertSame(1, $payload['timeout']);
+        $this->assertSame(1, CallOrigination::firstOrFail()->call_cap_seconds);
+    }
+
+    public function test_missing_fields_are_a_validation_error_with_no_provider_request(): void
+    {
+        $this->fakeProviderAccepts();
+
+        $this->originate($this->grantedToken(), ['origin' => '101'])->assertStatus(422)->assertJsonValidationErrors('destination');
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_a_provider_refusal_fails_the_row_and_answers_503(): void
+    {
+        Http::fake(['*/calls/*/application' => Http::response(['error' => 'no'], 500)]);
+
+        $this->originate($this->grantedToken())
+            ->assertStatus(503)
+            ->assertJsonPath('error.code', 'voice_provider_unavailable');
+
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('failed', $call->status->value);
+        $this->assertSame('failed', $call->outcome->value);
+    }
+
+    public function test_a_connection_timeout_leaves_the_row_placing_and_names_it_in_the_error(): void
+    {
+        Http::fake(['*/calls/*/application' => function (): never {
+            usleep(200_000);
+            throw new ConnectionException('timed out');
+        }]);
+        $started = microtime(true);
+
+        $response = $this->originate($this->grantedToken());
+
+        $this->assertLessThan(6.0, microtime(true) - $started);
+        $call = CallOrigination::firstOrFail();
+        $response->assertStatus(503)
+            ->assertJsonPath('error.code', 'voice_provider_timeout')
+            ->assertJsonPath('error.details.call_origination_id', $call->uuid);
+        $this->assertSame('placing', $call->status->value);
+    }
+
+    public function test_any_other_throwable_is_unknown_and_logged_with_context_only(): void
+    {
+        Http::fake(['*/calls/*/application' => fn () => throw new RuntimeException('boom 101 +15550100123')]);
+        Log::spy();
+
+        $this->originate($this->grantedToken())
+            ->assertStatus(503)
+            ->assertJsonPath('error.code', 'voice_provider_timeout');
+
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('placing', $call->status->value);
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $context === [
+            'organization_id' => $this->org->id,
+            'call_origination_id' => $call->id,
+            'exception' => RuntimeException::class,
+        ])->once();
+    }
+
+    public function test_an_inactive_destination_extension_is_refused_with_no_provider_request(): void
+    {
+        $this->fakeProviderAccepts();
+        $this->org->extensions()->where('extension_number', '102')->update(['status' => 'inactive']);
+
+        $this->originate($this->grantedToken())
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'unknown_extension')
+            ->assertJsonPath('error.details.field', 'destination');
+        $this->assertNoProviderRequest();
+        $this->assertSame(0, CallOrigination::count());
+    }
+}

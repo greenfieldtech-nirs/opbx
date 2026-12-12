@@ -84,6 +84,11 @@ class GrantableResourceTest extends TestCase
         $this->assertNull(GrantableResource::fromRouteName($slug.'.store'));
     }
 
+    public function test_call_originations_store_route_maps_to_its_resource(): void
+    {
+        $this->assertSame(GrantableResource::CALL_ORIGINATIONS, GrantableResource::fromRouteName('call-originations.store'));
+    }
+
     public function test_every_grantable_slug_has_a_registered_route(): void
     {
         // ponytail: catches enum/route drift — the one thing that silently breaks scoping
