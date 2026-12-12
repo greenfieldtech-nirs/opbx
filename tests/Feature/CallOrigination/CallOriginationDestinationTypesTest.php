@@ -87,7 +87,7 @@ class CallOriginationDestinationTypesTest extends TestCase
         $this->{$destinationType}();
         $call = $this->originationTo();
         $before = $this->postConnect($call, ['Session' => $call->session_token])->getContent();
-        $this->createClosedBusinessHoursRule();
+        $this->assertRuleServesClosedHoursAction($this->createClosedBusinessHoursRule());
         $second = $this->originationTo();
 
         $after = $this->postConnect($second, ['Session' => $second->session_token])->getContent();
@@ -109,9 +109,14 @@ class CallOriginationDestinationTypesTest extends TestCase
     }
 
     /** Tenant scoping hides extensions when no user is signed in, so look it up unscoped. */
+    private function extensionNumbered(string $number): Extension
+    {
+        return Extension::withoutGlobalScopes()->where('organization_id', $this->org->id)->where('extension_number', $number)->firstOrFail();
+    }
+
     private function extension102(): Extension
     {
-        return Extension::withoutGlobalScopes()->where('organization_id', $this->org->id)->where('extension_number', '102')->firstOrFail();
+        return $this->extensionNumbered('102');
     }
 
     private function originationTo(): CallOrigination
@@ -221,6 +226,7 @@ class CallOriginationDestinationTypesTest extends TestCase
 
     private function customLogic(): void
     {
+        // Custom logic has no model or routing strategy: this case only proves connect and route agree on the missing-record fallback.
         $this->extensionOf(ExtensionType::CUSTOM_LOGIC, ['custom_logic_id' => 1]);
     }
 
@@ -229,11 +235,33 @@ class CallOriginationDestinationTypesTest extends TestCase
         $this->extensionOf(ExtensionType::FORWARD, ['forward_to' => '+15550100123']);
     }
 
-    /** A schedule whose weekday hours are over, on a DID that routes to it. */
-    private function createClosedBusinessHoursRule(): void
+    /** A schedule that is closed now (Sunday), open hours dialing 101 and closed hours dialing 102, on a DID routing to it. */
+    private function createClosedBusinessHoursRule(): DidNumber
     {
         Carbon::setTestNow(Carbon::parse('next sunday 03:00', 'UTC'));
-        $schedule = BusinessHoursSchedule::factory()->create(['organization_id' => $this->org->id]);
-        DidNumber::factory()->routeToBusinessHours($schedule)->create(['organization_id' => $this->org->id]);
+        $schedule = BusinessHoursSchedule::factory()->create([
+            'organization_id' => $this->org->id,
+            'open_hours_action' => ['target_id' => 'ext-'.$this->extensionNumbered('101')->id],
+            'closed_hours_action' => ['target_id' => 'ext-'.$this->extensionNumbered('102')->id],
+        ]);
+
+        return DidNumber::factory()->routeToBusinessHours($schedule)->create(['organization_id' => $this->org->id]);
+    }
+
+    /** Control: the rule is live. An inbound call to its DID gets the closed-hours action now and the open-hours action on a weekday. */
+    private function assertRuleServesClosedHoursAction(DidNumber $did): void
+    {
+        $inboundToDid = fn () => $this->postJson('/api/voice/route', [
+            'CallSid' => 'CAcontrol'.uniqid(), 'From' => '+15550100777', 'To' => $did->phone_number, 'Domain' => self::DOMAIN, 'Direction' => 'inbound',
+        ], ['Authorization' => 'Bearer '.self::KEY])->getContent();
+
+        $closed = $inboundToDid();
+        Carbon::setTestNow(Carbon::parse('next monday 12:00', 'UTC'));
+        $open = $inboundToDid();
+        Carbon::setTestNow(Carbon::parse('next sunday 03:00', 'UTC'));
+
+        $this->assertStringContainsString($this->extensionNumbered('102')->getSipUri(), $closed);
+        $this->assertStringContainsString($this->extensionNumbered('101')->getSipUri(), $open);
+        $this->assertNotSame($open, $closed);
     }
 }
