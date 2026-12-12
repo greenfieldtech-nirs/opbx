@@ -94,6 +94,16 @@ final class CallOriginationException extends RuntimeException
         );
     }
 
+    public static function idempotencyKeyReused(): self
+    {
+        return new self(CallOriginationErrorCode::IDEMPOTENCY_KEY_REUSED, 'This Idempotency-Key was already used with a different request body.', 409);
+    }
+
+    public static function serviceBusy(): self
+    {
+        return new self(CallOriginationErrorCode::SERVICE_BUSY, 'The service is busy. Retry shortly.', 503, [], 1);
+    }
+
     /** Laravel calls this to turn the exception into the response. */
     public function render(): JsonResponse
     {
