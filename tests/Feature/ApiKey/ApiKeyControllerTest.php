@@ -132,6 +132,13 @@ class ApiKeyControllerTest extends TestCase
             ->assertJsonFragment(['business-hours']);
     }
 
+    public function test_grantable_resources_lists_call_originations(): void
+    {
+        $this->actingAs($this->owner())->getJson('/api/v1/api-keys/grantable-resources')
+            ->assertStatus(200)
+            ->assertJsonFragment(['call-originations']);
+    }
+
     public function test_grantable_resources_lists_the_external_origination_slug(): void
     {
         $owner = $this->owner();

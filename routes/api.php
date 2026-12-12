@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BusinessHoursController;
 use App\Http\Controllers\Api\CallDetailRecordController;
 use App\Http\Controllers\Api\CallNotificationsSettingsController;
+use App\Http\Controllers\Api\CallOriginationController;
 use App\Http\Controllers\Api\CallQueueAgentController;
 use App\Http\Controllers\Api\CallQueueController;
 use App\Http\Controllers\Api\CallTrackingAdPlatformIntegrationController;
@@ -325,6 +326,9 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('throttle:sensitive')
                 ->name('profile.organization');
         });
+
+        Route::post('call-originations', [CallOriginationController::class, 'store'])
+            ->name('call-originations.store');
 
         // Users
         Route::apiResource('users', UsersController::class);
