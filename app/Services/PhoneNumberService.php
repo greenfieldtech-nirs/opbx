@@ -63,9 +63,29 @@ class PhoneNumberService
     }
 
     /**
+     * ISO region of the number itself (e.g. "CA" for +1 604..., "KZ" for +7 7...).
+     *
+     * Unlike callingCodeToCountryCode(), shared calling codes (+1, +7) resolve to the
+     * number's own region. Null when the number is unparseable or belongs to no region.
+     */
+    public function regionOfNumber(string $e164): ?string
+    {
+        try {
+            $region = $this->phoneUtil->getRegionCodeForNumber($this->phoneUtil->parse($e164, 'US'));
+        } catch (NumberParseException) {
+            return null;
+        }
+
+        // ZZ = unknown; 001 = non-geographic (+800, +870, +88x), which no country rule may match.
+        return in_array($region, ['ZZ', '001'], true) ? null : $region;
+    }
+
+    /**
      * Convert calling code to country code.
      * Uses libphonenumber for accurate country code mapping.
      * Results are cached for performance.
+     *
+     * First listed region only; never use for whitelist matching (see regionOfNumber()).
      *
      * @return string|null The ISO country code or null if not found
      */
