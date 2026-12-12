@@ -8,4 +8,5 @@ enum CallOriginationPartyType: string
 {
     case EXTENSION = 'extension';
     case EXTERNAL = 'external';
+    case OWN_DID = 'own_did';
 }

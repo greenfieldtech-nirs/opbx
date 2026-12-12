@@ -8,10 +8,13 @@ use App\Enums\InboundBlacklistRejectionStrategy;
 use App\Enums\InboundBlacklistStatus;
 use App\Models\BlockedCallLog;
 use App\Models\InboundBlacklist;
+use App\Scopes\OrganizationScope;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
+use libphonenumber\NumberParseException;
+use libphonenumber\PhoneNumberUtil;
 
 class InboundBlacklistService
 {
@@ -39,6 +42,37 @@ class InboundBlacklistService
         }
 
         return null;
+    }
+
+    /**
+     * Find any active entry of the organization, global or DID-scoped, that matches the number in any stored
+     * form: with "+", digits only, or national (SR-08). Unlike isBlacklisted, it counts nothing as blocked.
+     */
+    public function findAnyActiveMatch(string $number, int $organizationId): ?InboundBlacklist
+    {
+        $forms = $this->normalizedForms($number);
+
+        return InboundBlacklist::withoutGlobalScope(OrganizationScope::class)
+            ->where('organization_id', $organizationId)
+            ->where('status', InboundBlacklistStatus::ACTIVE)
+            ->get()
+            ->first(fn (InboundBlacklist $entry) => collect($forms)->contains(fn (string $form) => $entry->matches($form)));
+    }
+
+    /** @return list<string> */
+    private function normalizedForms(string $number): array
+    {
+        $digits = ltrim($number, '+');
+        $forms = ['+'.$digits, $digits];
+
+        try {
+            $util = PhoneNumberUtil::getInstance();
+            $forms[] = $util->getNationalSignificantNumber($util->parse('+'.$digits, null));
+        } catch (NumberParseException) {
+            // No national form for a number the library cannot parse; the other two still apply.
+        }
+
+        return array_values(array_unique($forms));
     }
 
     /**

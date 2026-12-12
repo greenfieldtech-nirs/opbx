@@ -30,6 +30,7 @@ class CallOriginationService
         private readonly CallOriginationTransitions $transitions,
         private readonly OriginationClassifier $classifier,
         private readonly OriginationIdempotency $idempotency,
+        private readonly OutsideLegPolicy $outsideLegPolicy,
     ) {}
 
     /**
@@ -51,22 +52,17 @@ class CallOriginationService
         }
 
         $originExtension = $this->originExtension($organizationId, $classifiedOrigin);
-        $destinationExtension = $this->destinationExtension($organizationId, $classifiedDestination);
-
-        // These types dial outward by configuration, so they carry the external grant too (owner decision, T-013 F-1).
-        if (in_array($destinationExtension->type, self::OUTWARD_DESTINATION_TYPES, true)) {
-            $this->requireExternalGrant($key);
-        }
+        [$destinationNumber, $destinationType] = $this->destinationLeg($key, $classifiedDestination);
 
         // Ahead of every limit (T-019): a replay must not be refused by, or counted against, a limit.
-        $placeNew = fn (): CallOrigination => $this->placeNew($key, $originExtension, $destinationExtension);
+        $placeNew = fn (): CallOrigination => $this->placeNew($key, $originExtension, $destinationNumber, $destinationType);
 
         return $idempotencyKey === null
             ? [$placeNew(), false]
             : $this->idempotency->replayOrPlace($key, $idempotencyKey, $classifiedOrigin, $classifiedDestination, $placeNew);
     }
 
-    private function placeNew(ApiKey $key, Extension $originExtension, Extension $destinationExtension): CallOrigination
+    private function placeNew(ApiKey $key, Extension $originExtension, string $destinationNumber, CallOriginationPartyType $destinationType): CallOrigination
     {
         // Before the row exists: a refusal here must leave nothing behind.
         $client = $this->clientFor($key->organization_id);
@@ -76,9 +72,9 @@ class CallOriginationService
             'organization_id' => $key->organization_id,
             'api_key_id' => $key->id,
             'origin_type' => CallOriginationPartyType::EXTENSION,
-            'destination_type' => CallOriginationPartyType::EXTENSION,
+            'destination_type' => $destinationType,
             'origin' => $originExtension->extension_number,
-            'destination' => $destinationExtension->extension_number,
+            'destination' => $destinationNumber,
             'call_cap_seconds' => $this->atLeastOne(config('call_origination.max_call_seconds')),
         ]);
 
@@ -164,16 +160,43 @@ class CallOriginationService
         };
     }
 
-    private function destinationExtension(int $organizationId, ClassifiedValue $destination): Extension
+    /**
+     * Checks the destination and returns the number to store and its party type.
+     * An own active DID needs no whitelist rule: the connect step routes it like an inbound call to that DID.
+     *
+     * @return array{0: string, 1: CallOriginationPartyType}
+     */
+    private function destinationLeg(ApiKey $key, ClassifiedValue $destination): array
     {
-        // shortcut: no external or own-DID destination until T-015 adds the whitelist and blacklist; refused like "no rule".
-        if ($destination->kind !== OriginationValueKind::EXTENSION) {
-            throw CallOriginationException::destinationNotAllowed();
+        return match ($destination->kind) {
+            OriginationValueKind::EXTENSION => [$this->destinationExtension($key, $destination)->extension_number, CallOriginationPartyType::EXTENSION],
+            OriginationValueKind::EXTERNAL => $this->externalDestination($key->organization_id, $destination),
+            default => [$destination->number, CallOriginationPartyType::OWN_DID],
+        };
+    }
+
+    /** @return array{0: string, 1: CallOriginationPartyType} */
+    private function externalDestination(int $organizationId, ClassifiedValue $destination): array
+    {
+        $this->outsideLegPolicy->checkDestination($organizationId, $destination->number);
+
+        return [$destination->number, CallOriginationPartyType::EXTERNAL];
+    }
+
+    private function destinationExtension(ApiKey $key, ClassifiedValue $destination): Extension
+    {
+        $extension = $this->extensionOf($key->organization_id, $destination, 'destination');
+
+        if (! $extension->isActive()) {
+            throw CallOriginationException::extensionInactive('destination');
         }
 
-        $extension = $this->extensionOf($organizationId, $destination, 'destination');
+        // These types dial outward by configuration, so they carry the external grant too (owner decision, T-013 F-1).
+        if (in_array($extension->type, self::OUTWARD_DESTINATION_TYPES, true)) {
+            $this->requireExternalGrant($key);
+        }
 
-        return $extension->isActive() ? $extension : throw CallOriginationException::extensionInactive('destination');
+        return $extension;
     }
 
     /** Scoped to the organization: another organization's extension answers exactly like one that exists nowhere. */
