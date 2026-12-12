@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\CloudonixClient;
 
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
@@ -292,8 +293,8 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     }
 
                     Log::info('Initiating outbound call via Cloudonix', [
-                        'from' => $from,
-                        'to' => substr($to, 0, 8).'...', // Mask for privacy
+                        'from' => PhoneNumberMask::mask($from),
+                        'to' => PhoneNumberMask::mask($to),
                         'trunk' => $trunk,
                         'has_amd' => isset($options['machineDetection']),
                         'has_recording' => isset($options['recording']),
@@ -306,8 +307,8 @@ class CloudonixCallsClient extends CloudonixBaseClient
                         $data = $response->json();
 
                         Log::info('Successfully initiated outbound call', [
-                            'from' => $from,
-                            'to' => substr($to, 0, 8).'...',
+                            'from' => PhoneNumberMask::mask($from),
+                            'to' => PhoneNumberMask::mask($to),
                             'call_id' => $data['callId'] ?? null,
                             'session_token' => $data['sessionToken'] ?? null,
                         ]);
@@ -316,18 +317,18 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     }
 
                     Log::warning('Failed to initiate outbound call', [
-                        'from' => $from,
-                        'to' => substr($to, 0, 8).'...',
+                        'from' => PhoneNumberMask::mask($from),
+                        'to' => PhoneNumberMask::mask($to),
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
                 } catch (\Exception $e) {
                     Log::error('Exception while initiating outbound call', [
-                        'from' => $from,
-                        'to' => substr($to, 0, 8).'...',
-                        'exception' => $e->getMessage(),
+                        'from' => PhoneNumberMask::mask($from),
+                        'to' => PhoneNumberMask::mask($to),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -363,9 +364,8 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 }
 
                 Log::warning('CloudonixClient: Failed to originate application call', [
-                    'destination' => $payload['destination'] ?? null,
+                    'destination' => PhoneNumberMask::mask($payload['destination'] ?? null),
                     'status' => $response->status(),
-                    'body' => $response->body(),
                 ]);
 
                 return null;
@@ -460,7 +460,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     }
 
                     Log::warning('CloudonixClient: Failed to originate application call', [
-                        'destination' => $payload['destination'] ?? null,
+                        'destination' => PhoneNumberMask::mask($payload['destination'] ?? null),
                         'status' => $response instanceof Response ? $response->status() : null,
                     ]);
                     $results[$key] = null;
