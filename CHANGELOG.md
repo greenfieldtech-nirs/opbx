@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-12 (Outbound whitelist: country rules match the number's own country)
+
+- **Behavior change (toll-fraud control).** A whitelist rule for a country (for example `US`) now matches only numbers of that country. A rule for the US no longer allows other +1 countries (Canada, the Caribbean), and a rule for `RU` no longer allows `KZ`. Add a rule for each country you call (for example `CA`), or a `+1` / `7` calling-code rule to keep matching the whole calling code. This applies to dialed calls as well as API calls. Rules for countries that share a calling code (for example `CA`, `JM`, `KZ`) now take effect on their own numbers, where before they never matched.
+
 ### Added - 2026-12-09 (Web Phone attended transfer)
 
 - **Attended** during a Web Phone call: the user calls the transfer target while the first party waits on hold in the browser (as for a conference), talks to them, then **Transfer** connects the two and ends both of the user's calls. OPBX forks the consult call off the Web Phone to a signed callback where the target waits (`Pause` + `Redirect`, up to 15 s), then moves the first party the way a blind transfer would (switch, fork or conference) to a second callback; both meet in a two-party Cloudonix room (`endConferenceOnExit`), recorded from the start under the organization's call recording mode. The first outcome wins (Redis `SET NX`): joined, failed or abandoned. If the target stops waiting before the first party arrives, the first party is sent to the target as a blind transfer. If the target cannot be moved, nothing changes; if the first party cannot be moved, the target is told and hung up and the first party stays with the user. `POST /v1/webphone/transfer/attended` and `POST /v1/embed/transfer/attended` (`allow_transfer`); callbacks `/callbacks/voice/attended-transfer-consult` and `/callbacks/voice/attended-transfer-caller`. A transferred queue call is finalized as for a blind transfer.

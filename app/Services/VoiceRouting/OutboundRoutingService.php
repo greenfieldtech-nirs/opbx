@@ -193,7 +193,8 @@ class OutboundRoutingService
 
         // Extract country calling code from destination number
         $callingCode = $normalizedNumber ? $this->phoneNumberService->extractCallingCode($normalizedNumber) : null;
-        $countryCode = $callingCode ? $this->phoneNumberService->callingCodeToCountryCode($callingCode) : null;
+        // The number's own region: a US rule never covers CA/Caribbean +1, nor RU covers KZ (SR-07, T-024).
+        $countryCode = $normalizedNumber ? $this->phoneNumberService->regionOfNumber($normalizedNumber) : null;
 
         Log::debug('OutboundRoutingService: Extracted calling code and country code', [
             'destination_number' => $destinationNumber,
