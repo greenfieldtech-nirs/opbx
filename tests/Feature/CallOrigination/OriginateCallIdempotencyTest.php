@@ -7,11 +7,16 @@ namespace Tests\Feature\CallOrigination;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
+use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\CallOriginationService;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
 
@@ -33,6 +38,36 @@ final class OriginateCallIdempotencyTest extends TestCase
     private function withKey(string $token, string $idempotencyKey, array $body = ['origin' => '101', 'destination' => '102']): TestResponse
     {
         return $this->withToken($token)->withHeader('Idempotency-Key', $idempotencyKey)->postJson('/api/v1/call-originations', $body);
+    }
+
+    /** An in-memory store that throws like a dead Redis on one operation: 'lock', 'get' or 'put'. */
+    private function useCacheThatFailsOn(string $operation): void
+    {
+        Cache::extend('failing', fn () => Cache::repository(new class($operation) extends ArrayStore
+        {
+            public function __construct(private readonly string $failing)
+            {
+                parent::__construct();
+            }
+
+            // Only the idempotency keys fail: the route's rate limiter uses the same store.
+            public function get($key)
+            {
+                return $this->failing === 'get' && str_starts_with($key, 'idem:') ? throw new RuntimeException('redis down') : parent::get($key);
+            }
+
+            public function put($key, $value, $seconds)
+            {
+                return $this->failing === 'put' && str_starts_with($key, 'idem:') ? throw new RuntimeException('redis down') : parent::put($key, $value, $seconds);
+            }
+
+            public function lock($name, $seconds = 0, $owner = null)
+            {
+                return $this->failing === 'lock' ? throw new RuntimeException('redis down') : parent::lock($name, $seconds, $owner);
+            }
+        }));
+        config(['cache.stores.failing' => ['driver' => 'failing'], 'cache.default' => 'failing']);
+        Cache::forgetDriver('failing');
     }
 
     private function fakeProviderTimesOut(): void
@@ -65,6 +100,85 @@ final class OriginateCallIdempotencyTest extends TestCase
 
         $second->assertStatus(202)->assertHeader('Idempotent-Replayed', 'true');
         $this->assertSame($first->json('data.id'), $second->json('data.id'));
+    }
+
+    public function test_the_body_hash_uses_the_classifier_output_not_the_trimmed_string(): void
+    {
+        $this->fakeProviderAccepts();
+        [$apiKey] = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']]);
+        $service = app(CallOriginationService::class);
+        // Called directly, so the request's own trim cannot do the work: the classifier's output must be what is hashed.
+        // (Only the trim is reachable through HTTP today: external numbers are not placeable before T-015/T-016.)
+        [$first] = OrganizationScope::bypass(fn () => $service->originate($apiKey, " 101\n", '102', 'k1'));
+
+        [$second, $replayed] = OrganizationScope::bypass(fn () => $service->originate($apiKey, '101', "\t102", 'k1'));
+
+        $this->assertTrue($replayed);
+        $this->assertSame($first->uuid, $second->uuid);
+    }
+
+    public function test_an_empty_or_whitespace_key_header_means_no_idempotency(): void
+    {
+        $this->fakeProviderAccepts();
+        $token = $this->grantedToken();
+
+        $this->withKey($token, '')->assertStatus(202);
+        $this->withKey($token, '   ')->assertStatus(202)->assertHeaderMissing('Idempotent-Replayed');
+
+        $this->assertCount(2, $this->providerRequests());
+    }
+
+    public function test_a_stored_key_whose_row_is_gone_places_a_new_call(): void
+    {
+        $this->fakeProviderAccepts();
+        $token = $this->grantedToken();
+        $first = $this->withKey($token, 'k1');
+        CallOrigination::where('uuid', $first->json('data.id'))->delete();
+
+        $second = $this->withKey($token, 'k1');
+
+        $second->assertStatus(202)->assertHeaderMissing('Idempotent-Replayed');
+        $this->assertNotSame($first->json('data.id'), $second->json('data.id'));
+    }
+
+    public function test_a_cache_error_on_the_lock_answers_503_service_busy_and_places_nothing(): void
+    {
+        $this->fakeProviderAccepts();
+        $token = $this->grantedToken();
+        $this->useCacheThatFailsOn('lock');
+
+        $this->withKey($token, 'k1')
+            ->assertStatus(503)
+            ->assertHeader('Retry-After', '1')
+            ->assertJsonPath('error.code', 'service_busy');
+
+        $this->assertNoProviderRequest();
+        $this->assertSame(0, CallOrigination::count());
+    }
+
+    public function test_a_cache_error_on_the_lookup_answers_503_service_busy_and_places_nothing(): void
+    {
+        $this->fakeProviderAccepts();
+        $token = $this->grantedToken();
+        $this->useCacheThatFailsOn('get');
+
+        $this->withKey($token, 'k1')->assertStatus(503)->assertJsonPath('error.code', 'service_busy');
+
+        $this->assertNoProviderRequest();
+        $this->assertSame(0, CallOrigination::count());
+    }
+
+    public function test_a_failed_store_after_the_call_was_placed_still_answers_202_and_logs_a_warning(): void
+    {
+        $this->fakeProviderAccepts();
+        $token = $this->grantedToken();
+        $this->useCacheThatFailsOn('put');
+        Log::spy();
+
+        $this->withKey($token, 'k1')->assertStatus(202);
+
+        $this->assertSame(1, CallOrigination::count());
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $context === ['exception' => RuntimeException::class])->once();
     }
 
     public function test_the_same_key_with_a_different_body_answers_409_and_places_nothing(): void

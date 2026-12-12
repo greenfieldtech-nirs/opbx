@@ -8,8 +8,11 @@ use App\Enums\CallOriginationErrorCode;
 use App\Models\ApiKey;
 use App\Models\CallOrigination;
 use Closure;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Makes a retried origination place one call (ADR-0003 decisions 5 and 7, SR-18).
@@ -17,7 +20,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class OriginationIdempotency
 {
-    private const LOCK_SECONDS = 10;
+    private const LOCK_SECONDS = 15;
 
     /**
      * @param  Closure(): CallOrigination  $place  Places the call; runs at most once per key within the TTL.
@@ -25,25 +28,48 @@ class OriginationIdempotency
      *
      * @throws CallOriginationException
      */
-    public function run(ApiKey $apiKey, string $idempotencyKey, ClassifiedValue $origin, ClassifiedValue $destination, Closure $place): array
+    public function replayOrPlace(ApiKey $apiKey, string $idempotencyKey, ClassifiedValue $origin, ClassifiedValue $destination, Closure $place): array
     {
         $scope = $apiKey->organization_id.':'.$apiKey->id.':'.hash('sha256', $idempotencyKey);
         $bodyHash = hash('sha256', json_encode([$origin->number, $destination->number], JSON_THROW_ON_ERROR));
 
+        $lock = $this->acquire("call-origination:idem:{$scope}");
+
         try {
-            return Cache::lock("call-origination:idem:{$scope}", self::LOCK_SECONDS)->block(
-                max(0, (int) config('call_origination.lock_wait_seconds')),
-                fn () => $this->locked("idem:call-origination:{$scope}", $bodyHash, $apiKey, $place),
-            );
+            return $this->replayOrPlaceLocked("idem:call-origination:{$scope}", $bodyHash, $apiKey, $place);
+        } finally {
+            $this->release($lock);
+        }
+    }
+
+    /** ADR-0003 decision 7: no lock in time, or a cache error, fails closed. */
+    private function acquire(string $lockKey): Lock
+    {
+        try {
+            $lock = Cache::lock($lockKey, self::LOCK_SECONDS);
+            $lock->block(max(0, (int) config('call_origination.lock_wait_seconds')));
+
+            return $lock;
         } catch (LockTimeoutException) {
             throw CallOriginationException::serviceBusy();
+        } catch (Throwable $e) {
+            throw $this->cacheFailure($e);
+        }
+    }
+
+    private function release(Lock $lock): void
+    {
+        try {
+            $lock->release();
+        } catch (Throwable $e) {
+            $this->logCacheFailure($e); // the lock expires on its own; the answer is already decided
         }
     }
 
     /** @return array{0: CallOrigination, 1: bool} */
-    private function locked(string $storeKey, string $bodyHash, ApiKey $apiKey, Closure $place): array
+    private function replayOrPlaceLocked(string $storeKey, string $bodyHash, ApiKey $apiKey, Closure $place): array
     {
-        $stored = Cache::get($storeKey);
+        $stored = $this->lookup($storeKey);
         if ($stored !== null) {
             if ($stored['body_hash'] !== $bodyHash) {
                 throw CallOriginationException::idempotencyKeyReused();
@@ -56,6 +82,7 @@ class OriginationIdempotency
             if ($call !== null) {
                 return [$call, true];
             }
+            // Only a placed call and a timeout are stored, so a missing row was deleted: nothing is left to replay.
         }
 
         try {
@@ -72,12 +99,39 @@ class OriginationIdempotency
         return [$call, false];
     }
 
+    /** @return array{body_hash: string, call_origination_id: string}|null */
+    private function lookup(string $storeKey): ?array
+    {
+        try {
+            return Cache::get($storeKey);
+        } catch (Throwable $e) {
+            throw $this->cacheFailure($e);
+        }
+    }
+
+    /** The call already exists when this runs, so a failed write is logged and the answer stays 202 (or the timeout). */
     private function remember(string $storeKey, string $bodyHash, string $callOriginationId): void
     {
-        Cache::put(
-            $storeKey,
-            ['body_hash' => $bodyHash, 'call_origination_id' => $callOriginationId],
-            max(1, (int) config('call_origination.idempotency_ttl')),
-        );
+        try {
+            Cache::put(
+                $storeKey,
+                ['body_hash' => $bodyHash, 'call_origination_id' => $callOriginationId],
+                max(1, (int) config('call_origination.idempotency_ttl')),
+            );
+        } catch (Throwable $e) {
+            $this->logCacheFailure($e);
+        }
+    }
+
+    private function cacheFailure(Throwable $e): CallOriginationException
+    {
+        $this->logCacheFailure($e);
+
+        return CallOriginationException::serviceBusy();
+    }
+
+    private function logCacheFailure(Throwable $e): void
+    {
+        Log::warning('OriginationIdempotency: cache failure', ['exception' => $e::class]);
     }
 }

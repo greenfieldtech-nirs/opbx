@@ -30,7 +30,9 @@ class StoreCallOriginationRequest extends FormRequest
         }
 
         // The header joins the validated input so its length rule answers like every other field.
-        $this->merge(['idempotency_key' => $this->header('Idempotency-Key')]);
+        // An empty or whitespace header is no key at all.
+        $idempotencyKey = trim((string) $this->header('Idempotency-Key'));
+        $this->merge(['idempotency_key' => $idempotencyKey === '' ? null : $idempotencyKey]);
     }
 
     /** @return array<string, array<int, string>> */

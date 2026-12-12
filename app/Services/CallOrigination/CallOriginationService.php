@@ -63,7 +63,7 @@ class CallOriginationService
 
         return $idempotencyKey === null
             ? [$placeNew(), false]
-            : $this->idempotency->run($key, $idempotencyKey, $classifiedOrigin, $classifiedDestination, $placeNew);
+            : $this->idempotency->replayOrPlace($key, $idempotencyKey, $classifiedOrigin, $classifiedDestination, $placeNew);
     }
 
     private function placeNew(ApiKey $key, Extension $originExtension, Extension $destinationExtension): CallOrigination
