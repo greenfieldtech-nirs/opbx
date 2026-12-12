@@ -7,6 +7,8 @@ declare(strict_types=1);
 // try:  attempt the lock once without waiting, print ACQUIRED or BLOCKED, then the configured API base URL.
 // The same safety guard as Tests\TestCase runs right after the app boots: a child that would reach a
 // non-test database or Redis refuses to start (exit 255).
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\Cache;
 use Tests\Support\TestEnvironmentGuard;
 
 require __DIR__.'/../../vendor/autoload.php';
@@ -22,7 +24,7 @@ if (($argv[1] ?? '') !== 'hold' && ($argv[1] ?? '') !== 'try' || ($argv[2] ?? ''
 try {
     TestEnvironmentGuard::assertEnvironment();
     $app = require __DIR__.'/../../bootstrap/app.php';
-    $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+    $app->make(Kernel::class)->bootstrap();
     TestEnvironmentGuard::assertConnections();
     TestEnvironmentGuard::assertRedis();
 } catch (Throwable $e) {
@@ -30,7 +32,7 @@ try {
     exit(1);
 }
 
-$lock = Illuminate\Support\Facades\Cache::lock($name, 30);
+$lock = Cache::lock($name, 30);
 $got = $lock->get();
 
 if ($mode === 'hold') {
