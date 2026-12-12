@@ -256,6 +256,7 @@ export default function Settings() {
             toast.warning('Settings saved; webhooks moved to this installation', {
               description: savedSettings.endpoint_notice,
               duration: 20000,
+              closeButton: true,
             });
           } else {
             toast.success('Settings validated and saved successfully', {
