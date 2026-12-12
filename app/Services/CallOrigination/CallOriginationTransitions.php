@@ -51,6 +51,7 @@ final class CallOriginationTransitions
             CallOriginationStatus::ORIGIN_RINGING,
             CallOriginationStatus::CONNECTED,
         ])->update([
+            // `outcome` must stay before `status`: MySQL assigns SET columns left to right, so the CASE reads the old status.
             'outcome' => $outcome,
             'status' => CallOriginationStatus::ENDED->value,
             'ended_at' => now(),
@@ -58,19 +59,30 @@ final class CallOriginationTransitions
     }
 
     /**
-     * The session token is set once, by the first callback (or the API answer) that carries it.
-     *
-     * @return bool true when the row's token now equals $token
+     * ADR-0003 decision 6 (token set once). A row with no stored token accepts a callback with no
+     * token, and the first token a callback carries is stored. Once a token is stored, a missing,
+     * empty or non-string token, or a different one, is a mismatch.
      */
-    public function claimSessionToken(CallOrigination $call, string $token): bool
+    public function acceptsSessionToken(CallOrigination $call, mixed $token): bool
     {
-        if ($call->session_token !== null) {
-            return hash_equals($call->session_token, $token);
+        if ($token === null || $token === '') {
+            return $call->session_token === null;
         }
 
-        $claimed = $this->query($call->id)->whereNull('session_token')->update(['session_token' => $token]) === 1;
+        return is_string($token) && $this->claimSessionToken($call, $token);
+    }
 
-        return $claimed || $this->query($call->id)->where('session_token', $token)->exists();
+    private function claimSessionToken(CallOrigination $call, string $token): bool
+    {
+        $stored = $call->session_token;
+
+        if ($stored === null) {
+            $this->query($call->id)->whereNull('session_token')->update(['session_token' => $token]);
+            // Read back and compare in PHP: the column collation ignores case and trailing spaces.
+            $stored = $this->query($call->id)->value('session_token');
+        }
+
+        return is_string($stored) && hash_equals($stored, $token);
     }
 
     /** @param  list<CallOriginationStatus>  $from */

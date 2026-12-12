@@ -45,8 +45,13 @@ final class OriginationUrlSigner
      *
      * @return array{call_origination_id: int, organization_id: int}|null null when invalid, expired or for another purpose
      */
-    public function verify(string $purpose, string $encodedPayload, string $signature): ?array
+    public function verify(string $purpose, mixed $encodedPayload, mixed $signature): ?array
     {
+        // The values come straight from the query string, so an array (?sd[]=x) must be refused, not cast.
+        if (! is_string($encodedPayload) || ! is_string($signature)) {
+            return null;
+        }
+
         $payload = base64_decode($encodedPayload, true);
 
         if (! is_string($payload) || ! hash_equals($this->signature($payload), $signature)) {

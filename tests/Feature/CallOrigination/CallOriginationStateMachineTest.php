@@ -123,10 +123,9 @@ class CallOriginationStateMachineTest extends TestCase
         Log::spy();
         $statusRow = $this->placingCall(null, 'originRinging');
         $connectRow = $this->placingCall(null, 'originRinging');
-        $body = $token === null ? [] : ['token' => $token];
 
-        $this->postStatus($statusRow, ['status' => 'busy'] + $body)->assertForbidden();
-        $connect = $this->postConnect($connectRow, $body);
+        $this->postStatus($statusRow, ['status' => 'busy'] + ($token === null ? [] : ['token' => $token]))->assertForbidden();
+        $connect = $this->postConnect($connectRow, $token === null ? [] : ['Session' => $token]);
 
         $this->assertStringNotContainsString('<Dial', $connect->getContent());
         $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $statusRow->fresh()->status);
@@ -169,7 +168,7 @@ class CallOriginationStateMachineTest extends TestCase
         $this->assertSame(CallOriginationStatus::CONNECTED, $call->status);
     }
 
-    public function test_the_status_callback_never_sets_failed(): void
+    public function test_a_failed_provider_status_ends_the_row_with_outcome_failed_and_never_sets_the_failed_status(): void
     {
         $call = $this->placingCall();
 
@@ -197,15 +196,50 @@ class CallOriginationStateMachineTest extends TestCase
             'completed after connect is answered' => ['connected', 'completed', CallOriginationOutcome::ANSWERED],
             'completed before connect is no answer' => ['originRinging', 'completed', CallOriginationOutcome::NO_ANSWER],
             'congestion is failed' => ['originRinging', 'congestion', CallOriginationOutcome::FAILED],
+            'congested is failed' => ['originRinging', 'congested', CallOriginationOutcome::FAILED],
+            'fail is failed' => ['originRinging', 'fail', CallOriginationOutcome::FAILED],
+            'error is failed' => ['placing', 'error', CallOriginationOutcome::FAILED],
+            'a deleted session before connect is no answer' => ['originRinging', 'connected', CallOriginationOutcome::NO_ANSWER, 'deleted'],
+            'a deleted session after connect is answered' => ['connected', 'connected', CallOriginationOutcome::ANSWERED, 'deleted'],
         ];
     }
 
+    /** @return array<string, array{string}> */
+    public static function ringingStatuses(): array
+    {
+        return ['ringing' => ['ringing'], 'ring' => ['ring'], 'progress' => ['progress']];
+    }
+
+    #[DataProvider('ringingStatuses')]
+    public function test_each_ringing_status_moves_a_placing_row_to_origin_ringing(string $providerStatus): void
+    {
+        $call = $this->placingCall();
+
+        $this->postStatus($call, ['status' => $providerStatus])->assertNoContent();
+
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->fresh()->status);
+    }
+
+    public function test_a_race_lost_token_claim_that_differs_only_in_case_is_refused(): void
+    {
+        $call = $this->placingCall();
+        $staleCopy = $call->replicate();
+        $staleCopy->id = $call->id;
+        $call->forceFill(['session_token' => 'AbC'])->save();
+        $transitions = app(CallOriginationTransitions::class);
+
+        $this->assertFalse($transitions->acceptsSessionToken($staleCopy, 'abc'));
+        $this->assertFalse($transitions->acceptsSessionToken($staleCopy, 'AbC '));
+        $this->assertTrue($transitions->acceptsSessionToken($staleCopy, 'AbC'));
+        $this->assertSame('AbC', $call->fresh()->session_token);
+    }
+
     #[DataProvider('endingStatuses')]
-    public function test_a_terminal_provider_status_ends_the_row_with_its_outcome(string $state, string $providerStatus, CallOriginationOutcome $expected): void
+    public function test_a_terminal_provider_status_ends_the_row_with_its_outcome(string $state, string $providerStatus, CallOriginationOutcome $expected, ?string $action = null): void
     {
         $call = $this->placingCall(null, $state);
 
-        $this->postStatus($call, ['status' => strtoupper($providerStatus), 'token' => $call->session_token])->assertNoContent();
+        $this->postStatus($call, ['status' => strtoupper($providerStatus), 'action' => $action, 'token' => $call->session_token])->assertNoContent();
 
         $call->refresh();
         $this->assertSame(CallOriginationStatus::ENDED, $call->status);

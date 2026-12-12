@@ -11,9 +11,11 @@ use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\QueueCall;
 use App\Services\CallQueue\ConferenceOfferService;
+use App\Services\VoiceRouting\VoiceRoutingManager;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Redis;
 use Mockery;
 use Tests\Feature\CallOrigination\Support\BuildsOriginationCallbacks;
 use Tests\TestCase;
@@ -60,6 +62,66 @@ class CallOriginationCallbackTest extends TestCase
         $tampered = $this->postConnect($this->placingCall(), ['From' => '105', 'To' => '105', '_organization_id' => $other->id, 'Direction' => 'inbound']);
 
         $this->assertSame($baseline, $tampered->getContent());
+    }
+
+    public function test_only_the_verified_session_token_reaches_routing_whatever_else_the_request_carries(): void
+    {
+        $stored = 'tok-'.uniqid();
+        $call = $this->placingCall(null, 'originRinging');
+        $call->forceFill(['session_token' => $stored])->save();
+        $baseline = $this->postConnect($this->placingCall())->getContent();
+        $hostileCallSid = 'evil-'.uniqid();
+        $url = $this->signer()->connectUrl($call).'&CallSid='.$hostileCallSid.'&rr_start=3';
+
+        $response = $this->postJson($url, [
+            'Session' => $stored,
+            'CallSid' => $hostileCallSid,
+            'SessionData' => ['attempt_number' => 7, 'callback_type' => 'x'],
+            'rr_start' => 5,
+            'Domain' => self::DOMAIN,
+        ]);
+
+        $this->assertSame($baseline, $response->getContent());
+        $this->assertTrue((bool) Redis::exists("cdr:answerer:{$this->org->id}:{$stored}"));
+        $this->assertFalse((bool) Redis::exists("cdr:answerer:{$this->org->id}:{$hostileCallSid}"));
+    }
+
+    public function test_an_array_valued_signature_parameter_is_refused_not_a_server_error(): void
+    {
+        $call = $this->placingCall();
+        $query = (string) parse_url($this->signer()->connectUrl($call), PHP_URL_QUERY);
+        parse_str($query, $parts);
+
+        $connect = $this->postJson(route('voice.call-origination-connect', ['sd' => [$parts['sd']], 'sig' => [$parts['sig']]], false), []);
+        $status = $this->postJson(route('voice.call-origination-status', ['sd' => $parts['sd'], 'sig' => [$parts['sig']]], false), []);
+
+        $connect->assertOk();
+        $this->assertStringContainsString('unavailable', strtolower($connect->getContent()));
+        $status->assertForbidden();
+    }
+
+    public function test_a_validly_signed_url_for_an_unknown_call_is_refused_on_both_routes(): void
+    {
+        $call = $this->placingCall();
+        $ghost = $call->replicate();
+        $ghost->id = $call->id + 1000;
+
+        $connect = $this->postJson($this->signer()->connectUrl($ghost), ['Domain' => self::DOMAIN]);
+        $status = $this->postJson($this->signer()->statusUrl($ghost), ['status' => 'busy']);
+
+        $this->assertStringContainsString('unavailable', strtolower($connect->getContent()));
+        $status->assertForbidden();
+    }
+
+    public function test_an_exception_inside_connect_still_answers_cxml(): void
+    {
+        $this->mock(VoiceRoutingManager::class, fn ($mock) => $mock->shouldReceive('handleInbound')->andThrow(new \RuntimeException('routing exploded')));
+
+        $response = $this->postConnect($this->placingCall());
+
+        $response->assertOk();
+        $this->assertStringContainsString('application/xml', $response->headers->get('Content-Type'));
+        $this->assertStringContainsString('<Hangup', $response->getContent());
     }
 
     public function test_a_payload_re_signed_with_another_organization_for_this_row_is_refused(): void
@@ -173,7 +235,8 @@ class CallOriginationCallbackTest extends TestCase
 
     private function tamper(string $url): string
     {
-        return preg_replace('/sig=[0-9a-f]{4}/', 'sig=0000', $url);
+        // Flip the first signature character, so the result always differs from the real signature.
+        return preg_replace_callback('/sig=([0-9a-f])/', fn (array $m) => 'sig='.($m[1] === '0' ? '1' : '0'), $url);
     }
 
     private function assertConnectRefusedStatusUntouched(CallOrigination $call): void

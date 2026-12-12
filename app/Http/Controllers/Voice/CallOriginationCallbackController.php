@@ -10,6 +10,7 @@ use App\Models\CallOrigination;
 use App\Scopes\OrganizationScope;
 use App\Services\CallOrigination\CallOriginationTransitions;
 use App\Services\CallOrigination\OriginationUrlSigner;
+use App\Services\CallQueue\ExtensionPresenceTracker;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Http\Request;
@@ -23,15 +24,13 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  */
 class CallOriginationCallbackController extends Controller
 {
-    // Provider session statuses, as recognized by CloudonixWebhookController::sessionUpdate and
-    // ExtensionPresenceTracker::TERMINAL_STATUSES.
+    // Non-terminal and outcome-specific provider statuses; "is the session over" is decided by
+    // ExtensionPresenceTracker::endsSession, the one terminal-status list.
     private const RINGING_STATUSES = ['ringing', 'ring', 'progress'];
 
     private const BUSY_STATUSES = ['busy'];
 
     private const FAILED_STATUSES = ['failed', 'fail', 'error', 'congestion', 'congested'];
-
-    private const UNANSWERED_STATUSES = ['cancel', 'cancelled', 'canceled', 'completed', 'hangup', 'bye'];
 
     public function __construct(
         private readonly OriginationUrlSigner $signer,
@@ -48,7 +47,10 @@ class CallOriginationCallbackController extends Controller
             return $this->cxml(CxmlBuilder::unavailable());
         }
 
-        if (! $this->sessionTokenMatches($call, $request)) {
+        // A voice fetch carries the session token as `Session`.
+        $token = $request->input('Session');
+
+        if (! $this->sessionTokenMatches($call, $token)) {
             return $this->cxml(CxmlBuilder::unavailable());
         }
 
@@ -58,13 +60,17 @@ class CallOriginationCallbackController extends Controller
             return $this->cxml(CxmlBuilder::simpleHangup());
         }
 
-        // The row, not the request body, decides who calls whom and for which tenant.
-        $request->merge([
+        // The row decides who calls whom and for which tenant; the verified token is the only
+        // request value routing sees (as Session and CallSid). Everything else in the body or query is dropped.
+        $request->query->replace([]);
+        $request->replace(array_filter([
             'Direction' => 'subscriber',
             'From' => $call->origin,
             'To' => $call->destination,
             '_organization_id' => $call->organization_id,
-        ]);
+            'Session' => $token,
+            'CallSid' => $token,
+        ], fn ($value) => $value !== null && $value !== ''));
 
         return OrganizationScope::bypass(fn () => $this->routing->handleInbound($request));
     }
@@ -74,35 +80,39 @@ class CallOriginationCallbackController extends Controller
     {
         $call = $this->authorizedCall($request, OriginationUrlSigner::PURPOSE_STATUS);
 
-        if ($call === null || ! $this->sessionTokenMatches($call, $request)) {
+        // A session update carries the session token as `token` (as CloudonixWebhookController::sessionUpdate reads it).
+        if ($call === null || ! $this->sessionTokenMatches($call, $request->input('token'))) {
             return response('', 403);
         }
 
         $status = strtolower((string) $request->input('status'));
+        $action = $request->input('action');
+        $action = is_string($action) ? $action : null;
+        $outcome = $this->endingOutcome($status, $action);
 
         if (in_array($status, self::RINGING_STATUSES, true)) {
             $this->transitions->markOriginRinging($call->id);
-        } elseif ($outcome = $this->endingOutcome($status, $request->input('action'))) {
+        } elseif ($outcome !== null) {
             $this->transitions->end($call->id, $outcome);
         }
 
         return response('', 204);
     }
 
-    private function endingOutcome(string $status, mixed $action): ?CallOriginationOutcome
+    private function endingOutcome(string $status, ?string $action): ?CallOriginationOutcome
     {
         return match (true) {
+            ! ExtensionPresenceTracker::endsSession($status, $action) => null,
             in_array($status, self::BUSY_STATUSES, true) => CallOriginationOutcome::BUSY,
             in_array($status, self::FAILED_STATUSES, true) => CallOriginationOutcome::FAILED,
-            in_array($status, self::UNANSWERED_STATUSES, true), $action === 'deleted' => CallOriginationOutcome::NO_ANSWER,
-            default => null,
+            default => CallOriginationOutcome::NO_ANSWER,
         };
     }
 
     /** The row the signed URL names, in the signed organization; null (and a warning) when anything is off. */
     private function authorizedCall(Request $request, string $purpose): ?CallOrigination
     {
-        $claims = $this->signer->verify($purpose, (string) $request->query('sd', ''), (string) $request->query('sig', ''));
+        $claims = $this->signer->verify($purpose, $request->query('sd'), $request->query('sig'));
 
         $call = $claims === null ? null : OrganizationScope::bypass(
             fn () => CallOrigination::query()
@@ -118,17 +128,9 @@ class CallOriginationCallbackController extends Controller
         return $call;
     }
 
-    private function sessionTokenMatches(CallOrigination $call, Request $request): bool
+    private function sessionTokenMatches(CallOrigination $call, mixed $token): bool
     {
-        $token = $request->input('token') ?? $request->input('Session');
-
-        // ADR-0003 decision 6: only a row with no stored token may accept a callback without one.
-        // Once a token is stored, a missing, empty or non-string token is a mismatch.
-        $matches = ($token === null || $token === '')
-            ? $call->session_token === null
-            : is_string($token) && $this->transitions->claimSessionToken($call, $token);
-
-        if ($matches) {
+        if ($this->transitions->acceptsSessionToken($call, $token)) {
             return true;
         }
 
