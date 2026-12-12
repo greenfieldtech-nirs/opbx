@@ -15,6 +15,7 @@ use App\Models\CloudonixSettings;
 use App\Models\Organization;
 use App\Models\User;
 use App\Scopes\OrganizationScope;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -56,7 +57,7 @@ final class CallOriginationCdrLinkTest extends TestCase
     /** @return array<string, mixed> */
     private function fixture(string $name, string $domain, string $token, string $callId): array
     {
-        $payload = json_decode((string) file_get_contents(base_path("tests/Fixtures/CallOrigination/{$name}.json")), true, flags: JSON_THROW_ON_ERROR);
+        $payload = json_decode((string) file_get_contents(base_path("tests/fixtures/CallOrigination/{$name}.json")), true, flags: JSON_THROW_ON_ERROR);
         $payload['domain'] = $domain;
         $payload['call_id'] = $callId;
         $payload['session']['token'] = $token;
@@ -185,6 +186,18 @@ final class CallOriginationCdrLinkTest extends TestCase
 
         $this->assertNull(CallDetailRecord::withoutGlobalScopes()->with('callOrigination')->find($cdr->id)->callOrigination);
         $this->assertNull(CallDetailRecord::withoutGlobalScopes()->find($cdr->id)->callOrigination);
+    }
+
+    public function test_match_never_links_a_null_token_cdr_to_a_null_token_row(): void
+    {
+        $row = new CallOrigination(['organization_id' => $this->orgA->id]);
+        $row->setAttribute('session_token', null);
+        $row->setAttribute('organization_id', $this->orgA->id);
+        $cdr = new CallDetailRecord(['organization_id' => $this->orgA->id]);
+
+        $matched = $cdr->callOrigination()->match([$cdr], new EloquentCollection([$row]), 'callOrigination');
+
+        $this->assertNull($matched[0]->callOrigination);
     }
 
     public function test_the_list_query_count_does_not_grow_with_the_number_of_cdrs(): void

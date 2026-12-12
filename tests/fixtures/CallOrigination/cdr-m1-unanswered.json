@@ -1,0 +1,12 @@
+{
+  "_note": "Built from the CDR webhook test payload in tests/Feature/Webhooks/CloudonixWebhookControllerTest.php with fictional numbers. Replace with the payload captured in the T-012 manual device check.",
+  "timestamp": 1790000000,
+  "domain": "replaced-by-test.cloudonix.net",
+  "from": "101",
+  "to": "102",
+  "disposition": "NOANSWER",
+  "duration": 30,
+  "billsec": 0,
+  "call_id": "replaced-by-test",
+  "session": {"token": "replaced-by-test", "id": 4243}
+}
