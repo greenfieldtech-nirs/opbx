@@ -54,6 +54,7 @@ Route::prefix('webhooks/cloudonix')->middleware('log.callflow')->group(function 
 use App\Http\Controllers\Voice\AlbsFollowThroughController;
 use App\Http\Controllers\Voice\AmdActionController;
 use App\Http\Controllers\Voice\AttendedTransferController;
+use App\Http\Controllers\Voice\CallOriginationCallbackController;
 use App\Http\Controllers\Voice\CallTransferController;
 use App\Http\Controllers\Voice\CampaignRouteController;
 use App\Http\Controllers\Voice\QueueConferenceController;
@@ -73,6 +74,12 @@ Route::prefix('voice')->middleware(['log.callflow', 'log.voice'])->group(functio
     Route::post('/ivr-input', [VoiceRoutingController::class, 'handleIvrInput'])
         ->middleware(['voice.webhook.auth'])
         ->name('voice.ivr-input');
+
+    // API-originated calls: authenticated by a purpose-bound HMAC signed URL, not the voice bearer token
+    Route::post('/call-origination/connect', [CallOriginationCallbackController::class, 'connect'])
+        ->name('voice.call-origination-connect');
+    Route::post('/call-origination/status', [CallOriginationCallbackController::class, 'status'])
+        ->name('voice.call-origination-status');
 
     // Voice routing health check
     Route::get('/health', [VoiceRoutingController::class, 'health'])

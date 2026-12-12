@@ -31,7 +31,8 @@ class LogVoiceRequests
             'method' => $request->method(),
             // path() not fullUrl(): queue-dial URLs carry an HMAC signature in the query string.
             'path' => $request->path(),
-            'payload' => $request->all(),
+            // sd/sig are the credentials of signed callback URLs (SR-12).
+            'payload' => $request->except(['sd', 'sig']),
         ]);
 
         $response = $next($request);
