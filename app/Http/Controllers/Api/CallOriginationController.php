@@ -22,9 +22,16 @@ class CallOriginationController extends Controller
         /** @var ApiKey $key authorize() admits nothing else */
         $key = $request->user();
 
-        $call = $this->originations->originate($key, $request->validated('origin'), $request->validated('destination'));
+        [$call, $replayed] = $this->originations->originate(
+            $key,
+            $request->validated('origin'),
+            $request->validated('destination'),
+            $request->validated('idempotency_key'),
+        );
 
-        return (new CallOriginationResource($call))->response()->setStatusCode(202);
+        $response = (new CallOriginationResource($call))->response()->setStatusCode(202);
+
+        return $replayed ? $response->header('Idempotent-Replayed', 'true') : $response;
     }
 
     /** Another organization's id, an unknown id and a malformed id all fail the scoped binding the same way. */

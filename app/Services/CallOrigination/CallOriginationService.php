@@ -29,10 +29,15 @@ class CallOriginationService
         private readonly OriginationUrlSigner $signer,
         private readonly CallOriginationTransitions $transitions,
         private readonly OriginationClassifier $classifier,
+        private readonly OriginationIdempotency $idempotency,
     ) {}
 
-    /** @throws CallOriginationException */
-    public function originate(ApiKey $key, string $origin, string $destination): CallOrigination
+    /**
+     * @return array{0: CallOrigination, 1: bool} the call and whether it is an idempotent replay
+     *
+     * @throws CallOriginationException
+     */
+    public function originate(ApiKey $key, string $origin, string $destination, ?string $idempotencyKey = null): array
     {
         $organizationId = $key->organization_id;
         $classifiedOrigin = $this->classify($organizationId, $origin, 'origin');
@@ -53,6 +58,16 @@ class CallOriginationService
             $this->requireExternalGrant($key);
         }
 
+        // Ahead of every limit (T-019): a replay must not be refused by, or counted against, a limit.
+        $placeNew = fn (): CallOrigination => $this->placeNew($key, $originExtension, $destinationExtension);
+
+        return $idempotencyKey === null
+            ? [$placeNew(), false]
+            : $this->idempotency->replayOrPlace($key, $idempotencyKey, $classifiedOrigin, $classifiedDestination, $placeNew);
+    }
+
+    private function placeNew(ApiKey $key, Extension $originExtension, Extension $destinationExtension): CallOrigination
+    {
         // Before the row exists: a refusal here must leave nothing behind.
         $client = $this->clientFor($key->organization_id);
 
