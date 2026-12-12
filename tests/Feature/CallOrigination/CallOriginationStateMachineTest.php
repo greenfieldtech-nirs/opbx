@@ -106,6 +106,22 @@ class CallOriginationStateMachineTest extends TestCase
         $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->fresh()->status);
     }
 
+    public function test_a_connect_reads_the_session_token_only_from_session_not_from_token(): void
+    {
+        $call = $this->placingCall(null, 'originRinging');
+
+        // `token` is the status callback's field; at connect it must not stand in for a missing or different Session.
+        foreach ([['token' => $call->session_token], ['token' => $call->session_token, 'Session' => 'someone-else']] as $body) {
+            $response = $this->postConnect($call, $body);
+
+            $response->assertOk();
+            $this->assertStringContainsString('unavailable', strtolower($response->getContent()));
+            $this->assertStringNotContainsString('<Dial', $response->getContent());
+            $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->fresh()->status);
+            $this->assertNull($call->fresh()->answered_at);
+        }
+    }
+
     /** @return array<string, array{mixed}> */
     public static function unusableTokens(): array
     {
@@ -232,6 +248,18 @@ class CallOriginationStateMachineTest extends TestCase
         $this->assertFalse($transitions->acceptsSessionToken($staleCopy, 'AbC '));
         $this->assertTrue($transitions->acceptsSessionToken($staleCopy, 'AbC'));
         $this->assertSame('AbC', $call->fresh()->session_token);
+    }
+
+    public function test_a_race_lost_token_claim_is_compared_exactly_not_as_a_number(): void
+    {
+        $call = $this->placingCall();
+        $staleCopy = $call->replicate();
+        $staleCopy->id = $call->id;
+        $call->forceFill(['session_token' => '0e1'])->save();
+
+        // "0e1" == "0e2" is true in PHP (both read as the number 0), so only an exact compare refuses it.
+        $this->assertFalse(app(CallOriginationTransitions::class)->acceptsSessionToken($staleCopy, '0e2'));
+        $this->assertSame('0e1', $call->fresh()->session_token);
     }
 
     #[DataProvider('endingStatuses')]

@@ -86,6 +86,38 @@ class CallOriginationCallbackTest extends TestCase
         $this->assertFalse((bool) Redis::exists("cdr:answerer:{$this->org->id}:{$hostileCallSid}"));
     }
 
+    public function test_routing_receives_only_the_row_values_and_the_verified_token(): void
+    {
+        $call = $this->placingCall(null, 'originRinging');
+        $captured = new \ArrayObject;
+        $this->mock(VoiceRoutingManager::class, fn ($mock) => $mock->shouldReceive('handleInbound')->once()
+            ->andReturnUsing(function ($request) use ($captured) {
+                $captured['request'] = $request;
+
+                return response('<Response/>');
+            }));
+
+        $this->postJson($this->signer()->connectUrl($call).'&SessionData[attempt_number]=7&rr_start=3&CallSid=evil', [
+            'Session' => $call->session_token,
+            'CallSid' => 'evil',
+            'SessionData' => ['attempt_number' => 7],
+            'rr_start' => 5,
+            'Domain' => self::DOMAIN,
+            'From' => '105',
+        ]);
+        $seen = $captured['request'] ?? null;
+        $this->assertNotNull($seen);
+        $expected = [
+            'Direction' => 'subscriber', 'From' => '101', 'To' => '102', '_organization_id' => $this->org->id,
+            'Session' => $call->session_token, 'CallSid' => $call->session_token,
+        ];
+        $received = $seen->all();
+        ksort($expected);
+        ksort($received);
+        $this->assertSame($expected, $received);
+        $this->assertSame([], $seen->query->all());
+    }
+
     public function test_an_array_valued_signature_parameter_is_refused_not_a_server_error(): void
     {
         $call = $this->placingCall();
