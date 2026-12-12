@@ -42,6 +42,8 @@ final class OriginationClassifierTest extends TestCase
             'short digits are an extension, not an external number' => ['5550100', OriginationValueKind::EXTENSION, '5550100'],
             'leading zero digits' => ['0501234', OriginationValueKind::EXTENSION, '0501234'],
             'valid E.164' => [self::VALID_E164, OriginationValueKind::EXTERNAL, self::VALID_E164],
+            'trailing newline is trimmed, not rejected' => ["101\n", OriginationValueKind::EXTENSION, '101'],
+            'trunk 0 after the country code is canonicalized' => ['+4402071838750', OriginationValueKind::EXTERNAL, '+442071838750'],
             'padded E.164 is trimmed' => [' +12025550123 ', OriginationValueKind::EXTERNAL, self::VALID_E164],
             'letters' => ['abc', OriginationValueKind::INVALID, 'abc'],
             'star code' => ['*101#', OriginationValueKind::INVALID, '*101#'],

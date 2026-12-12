@@ -11,6 +11,7 @@ use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\Organization;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
@@ -105,9 +106,13 @@ final class OriginateCallValidationTest extends TestCase
 
         $elsewhere = $this->originate($token, ['origin' => '777', 'destination' => '102']);
         $nowhere = $this->originate($token, ['origin' => '778', 'destination' => '102']);
+        $elsewhereAsDestination = $this->originate($token, ['origin' => '101', 'destination' => '777']);
+        $nowhereAsDestination = $this->originate($token, ['origin' => '101', 'destination' => '778']);
 
         $elsewhere->assertStatus(422)->assertJsonPath('error.code', 'unknown_extension');
         $this->assertSame($elsewhere->getContent(), $nowhere->getContent());
+        $elsewhereAsDestination->assertStatus(422)->assertJsonPath('error.details.field', 'destination');
+        $this->assertSame($elsewhereAsDestination->getContent(), $nowhereAsDestination->getContent());
         $this->assertNoProviderRequest();
         $this->assertSame(0, CallOrigination::count());
     }
@@ -145,11 +150,8 @@ final class OriginateCallValidationTest extends TestCase
         $this->refused(['origin' => '+12025550123', 'destination' => ' +12025550123 '], 'same_origin_and_destination', 'destination');
     }
 
-    public function test_a_whitespace_padded_external_value_still_needs_the_external_grant(): void
+    public function test_a_whitespace_padded_external_origin_still_needs_the_external_grant(): void
     {
-        $this->originate($this->grantedToken(), ['origin' => '101', 'destination' => ' +12025550123 '])
-            ->assertForbidden()
-            ->assertJsonPath('error.code', 'external_origin_not_permitted');
         $this->originate($this->grantedToken(), ['origin' => "\t+12025550123", 'destination' => '101'])
             ->assertForbidden()
             ->assertJsonPath('error.code', 'external_origin_not_permitted');
@@ -162,14 +164,72 @@ final class OriginateCallValidationTest extends TestCase
         $this->refused(['origin' => '101', 'destination' => '0012025550123x'], 'invalid_number', 'destination', $this->grantedToken());
     }
 
-    public function test_a_granted_external_destination_is_not_placeable_before_the_whitelist_exists(): void
+    public function test_an_external_destination_needs_no_grant_and_is_not_placeable_before_the_whitelist_exists(): void
     {
-        $this->refused(['origin' => '101', 'destination' => self::EXTERNAL], 'destination_not_allowed', 'destination');
+        $this->refused(['origin' => '101', 'destination' => ' +12025550123 '], 'destination_not_allowed', 'destination', $this->grantedToken());
     }
 
     public function test_a_granted_external_origin_is_not_placeable_before_the_whitelist_exists(): void
     {
         $this->refused(['origin' => self::EXTERNAL, 'destination' => '101'], 'origin_not_allowed', 'origin');
+    }
+
+    public function test_an_own_did_origin_needs_the_grant_and_is_not_placeable_yet(): void
+    {
+        DidNumber::factory()->create(['organization_id' => $this->org->id, 'phone_number' => self::EXTERNAL, 'status' => 'active']);
+
+        $this->originate($this->grantedToken(), ['origin' => self::EXTERNAL, 'destination' => '101'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'external_origin_not_permitted');
+        $this->refused(['origin' => self::EXTERNAL, 'destination' => '101'], 'origin_not_allowed', 'origin');
+    }
+
+    public function test_a_well_formed_number_libphonenumber_rejects_is_invalid(): void
+    {
+        $this->refused(['origin' => '101', 'destination' => '+15550100123'], 'invalid_number', 'destination', $this->grantedToken());
+    }
+
+    /** @return array<string, array{ExtensionType}> */
+    public static function outwardDestinationTypes(): array
+    {
+        return [
+            'forward' => [ExtensionType::FORWARD],
+            'custom_logic' => [ExtensionType::CUSTOM_LOGIC],
+        ];
+    }
+
+    #[DataProvider('outwardDestinationTypes')]
+    public function test_an_outward_dialing_destination_type_needs_the_external_grant(ExtensionType $type): void
+    {
+        $this->extension('401', ['type' => $type->value, 'user_id' => null]);
+        $body = ['origin' => '101', 'destination' => '401'];
+
+        $this->originate($this->grantedToken(), $body)
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'external_origin_not_permitted');
+        $this->assertNoProviderRequest();
+        $this->assertSame(0, CallOrigination::count());
+
+        $this->originate($this->externalToken(), $body)->assertStatus(202);
+        $this->assertSame('401', CallOrigination::firstOrFail()->destination);
+    }
+
+    public function test_look_alike_digits_are_refused_without_a_database_query(): void
+    {
+        $token = $this->grantedToken();
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = $query->sql;
+        });
+
+        foreach (['１０１', '١٠١'] as $value) {
+            $this->originate($token, ['origin' => $value, 'destination' => '102'])
+                ->assertStatus(422)->assertJsonPath('error.code', 'invalid_number')->assertJsonPath('error.details.field', 'origin');
+        }
+
+        $lookups = array_filter($queries, fn (string $sql) => str_contains($sql, 'extensions') || str_contains($sql, 'did_numbers'));
+        $this->assertSame([], array_values($lookups));
+        $this->assertNoProviderRequest();
     }
 
     public function test_an_own_did_destination_is_not_placeable_in_this_task(): void

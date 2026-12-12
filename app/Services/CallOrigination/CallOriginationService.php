@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\CallOrigination;
 
 use App\Enums\CallOriginationPartyType;
+use App\Enums\ExtensionType;
 use App\Enums\GrantableResource;
 use App\Enums\OriginationValueKind;
 use App\Models\ApiKey;
@@ -22,6 +23,8 @@ class CallOriginationService
 {
     private const MAX_PROVIDER_TIMEOUT_SECONDS = 5;
 
+    private const OUTWARD_DESTINATION_TYPES = [ExtensionType::FORWARD, ExtensionType::CUSTOM_LOGIC];
+
     public function __construct(
         private readonly OriginationUrlSigner $signer,
         private readonly CallOriginationTransitions $transitions,
@@ -34,7 +37,9 @@ class CallOriginationService
         $organizationId = $key->organization_id;
         $classifiedOrigin = $this->classify($organizationId, $origin, 'origin');
         $classifiedDestination = $this->classify($organizationId, $destination, 'destination');
-        $this->requireExternalGrantWhenNeeded($key, $classifiedOrigin, $classifiedDestination);
+        if ($classifiedOrigin->isPhoneNumber()) {
+            $this->requireExternalGrant($key);
+        }
 
         if ($classifiedOrigin->number === $classifiedDestination->number) {
             throw CallOriginationException::sameOriginAndDestination();
@@ -42,6 +47,11 @@ class CallOriginationService
 
         $originExtension = $this->originExtension($organizationId, $classifiedOrigin);
         $destinationExtension = $this->destinationExtension($organizationId, $classifiedDestination);
+
+        // These types dial outward by configuration, so they carry the external grant too (owner decision, T-013 F-1).
+        if (in_array($destinationExtension->type, self::OUTWARD_DESTINATION_TYPES, true)) {
+            $this->requireExternalGrant($key);
+        }
 
         // Before the row exists: a refusal here must leave nothing behind.
         $client = $this->clientFor($key->organization_id);
@@ -107,12 +117,9 @@ class CallOriginationService
         }
     }
 
-    /** The grant follows the classified kind, never the spelling: an external number as origin or destination needs it. */
-    private function requireExternalGrantWhenNeeded(ApiKey $key, ClassifiedValue $origin, ClassifiedValue $destination): void
+    private function requireExternalGrant(ApiKey $key): void
     {
-        $external = $origin->isPhoneNumber() || $destination->kind === OriginationValueKind::EXTERNAL;
-
-        if ($external && $key->levelForResource(GrantableResource::CALL_ORIGINATIONS_EXTERNAL)?->permitsMethod('POST') !== true) {
+        if ($key->levelForResource(GrantableResource::CALL_ORIGINATIONS_EXTERNAL)?->permitsMethod('POST') !== true) {
             throw CallOriginationException::externalOriginNotPermitted();
         }
     }

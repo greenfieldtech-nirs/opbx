@@ -8,11 +8,13 @@ use App\Enums\OriginationValueKind;
 use App\Models\DidNumber;
 use App\Scopes\OrganizationScope;
 use libphonenumber\NumberParseException;
+use libphonenumber\PhoneNumberFormat;
 use libphonenumber\PhoneNumberUtil;
 
 /**
  * Classifies an origin or destination value as an extension, an own DID, an external number or invalid.
  * Only ASCII digits are accepted, so look-alike digits never reach a database lookup (SR-22).
+ * An external number is returned in canonical E.164, whatever its spelling.
  */
 class OriginationClassifier
 {
@@ -29,37 +31,41 @@ class OriginationClassifier
             return new ClassifiedValue(OriginationValueKind::EXTENSION, $value);
         }
 
-        if (! $this->isValidExternalNumber($value)) {
+        $canonical = $this->canonicalExternalNumber($value);
+
+        if ($canonical === null) {
             return new ClassifiedValue(OriginationValueKind::INVALID, $value);
         }
 
         return new ClassifiedValue(
-            $this->isActiveDidOf($organizationId, $value) ? OriginationValueKind::OWN_DID : OriginationValueKind::EXTERNAL,
-            $value,
+            $this->isActiveDidOf($organizationId, $canonical) ? OriginationValueKind::OWN_DID : OriginationValueKind::EXTERNAL,
+            $canonical,
         );
     }
 
-    private function isValidExternalNumber(string $value): bool
+    private function canonicalExternalNumber(string $value): ?string
     {
         if (preg_match(self::E164_PATTERN, $value) !== 1) {
-            return false;
+            return null;
         }
 
         try {
             $util = PhoneNumberUtil::getInstance();
+            $parsed = $util->parse($value, null);
 
-            return $util->isValidNumber($util->parse($value, null));
+            return $util->isValidNumber($parsed) ? $util->format($parsed, PhoneNumberFormat::E164) : null;
         } catch (NumberParseException) {
-            return false;
+            return null;
         }
     }
 
     private function isActiveDidOf(int $organizationId, string $e164): bool
     {
-        return DidNumber::withoutGlobalScope(OrganizationScope::class)
+        $did = DidNumber::withoutGlobalScope(OrganizationScope::class)
             ->where('organization_id', $organizationId)
             ->where('phone_number', $e164)
-            ->where('status', 'active')
-            ->exists();
+            ->first();
+
+        return $did?->isActive() === true;
     }
 }
