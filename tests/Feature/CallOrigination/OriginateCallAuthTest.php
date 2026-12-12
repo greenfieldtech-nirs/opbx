@@ -62,7 +62,7 @@ final class OriginateCallAuthTest extends TestCase
 
     public function test_an_external_party_needs_the_external_write_grant(): void
     {
-        $body = ['origin' => '101', 'destination' => '+15550100123'];
+        $body = ['origin' => '+12025550123', 'destination' => '101'];
         $read = $this->keyWith([
             ['resource' => 'call-originations', 'level' => 'write'],
             ['resource' => 'call-originations-external', 'level' => 'read'],

@@ -7,6 +7,7 @@ namespace App\Services\CallOrigination;
 use App\Enums\CallOriginationPartyType;
 use App\Enums\ExtensionType;
 use App\Enums\GrantableResource;
+use App\Enums\OriginationValueKind;
 use App\Models\ApiKey;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
@@ -22,18 +23,35 @@ class CallOriginationService
 {
     private const MAX_PROVIDER_TIMEOUT_SECONDS = 5;
 
+    private const OUTWARD_DESTINATION_TYPES = [ExtensionType::FORWARD, ExtensionType::CUSTOM_LOGIC];
+
     public function __construct(
         private readonly OriginationUrlSigner $signer,
         private readonly CallOriginationTransitions $transitions,
+        private readonly OriginationClassifier $classifier,
     ) {}
 
     /** @throws CallOriginationException */
     public function originate(ApiKey $key, string $origin, string $destination): CallOrigination
     {
-        $this->requireExternalGrantWhenNeeded($key, [$origin, $destination]);
-        // M1 only: classification of the other party types is T-013.
-        $originExtension = $this->activeUserExtension($key->organization_id, $origin, 'origin');
-        $destinationExtension = $this->activeUserExtension($key->organization_id, $destination, 'destination');
+        $organizationId = $key->organization_id;
+        $classifiedOrigin = $this->classify($organizationId, $origin, 'origin');
+        $classifiedDestination = $this->classify($organizationId, $destination, 'destination');
+        if ($classifiedOrigin->isPhoneNumber()) {
+            $this->requireExternalGrant($key);
+        }
+
+        if ($classifiedOrigin->number === $classifiedDestination->number) {
+            throw CallOriginationException::sameOriginAndDestination();
+        }
+
+        $originExtension = $this->originExtension($organizationId, $classifiedOrigin);
+        $destinationExtension = $this->destinationExtension($organizationId, $classifiedDestination);
+
+        // These types dial outward by configuration, so they carry the external grant too (owner decision, T-013 F-1).
+        if (in_array($destinationExtension->type, self::OUTWARD_DESTINATION_TYPES, true)) {
+            $this->requireExternalGrant($key);
+        }
 
         // Before the row exists: a refusal here must leave nothing behind.
         $client = $this->clientFor($key->organization_id);
@@ -99,23 +117,55 @@ class CallOriginationService
         }
     }
 
-    /** @param  list<string>  $values */
-    private function requireExternalGrantWhenNeeded(ApiKey $key, array $values): void
+    private function requireExternalGrant(ApiKey $key): void
     {
-        // shortcut: prefix classification; T-013 replaces with the classifier
-        $external = array_filter($values, fn (string $value) => str_starts_with($value, '+'));
-
-        if ($external !== [] && $key->levelForResource(GrantableResource::CALL_ORIGINATIONS_EXTERNAL)?->permitsMethod('POST') !== true) {
+        if ($key->levelForResource(GrantableResource::CALL_ORIGINATIONS_EXTERNAL)?->permitsMethod('POST') !== true) {
             throw CallOriginationException::externalOriginNotPermitted();
         }
     }
 
-    private function activeUserExtension(int $organizationId, string $number, string $field): Extension
+    private function classify(int $organizationId, string $value, string $field): ClassifiedValue
+    {
+        $classified = $this->classifier->classify($value, $organizationId);
+
+        return $classified->kind === OriginationValueKind::INVALID
+            ? throw CallOriginationException::invalidNumber($field)
+            : $classified;
+    }
+
+    private function originExtension(int $organizationId, ClassifiedValue $origin): Extension
+    {
+        // shortcut: no external origin until T-016 adds the whitelist check; refused like "no rule".
+        if ($origin->kind !== OriginationValueKind::EXTENSION) {
+            throw CallOriginationException::originNotAllowed();
+        }
+
+        $extension = $this->extensionOf($organizationId, $origin, 'origin');
+
+        return match (true) {
+            ! $extension->isActive() => throw CallOriginationException::extensionInactive('origin'),
+            ! $extension->type->canMakeOutboundCalls() => throw CallOriginationException::extensionTypeCannotOriginate('origin'),
+            default => $extension,
+        };
+    }
+
+    private function destinationExtension(int $organizationId, ClassifiedValue $destination): Extension
+    {
+        // shortcut: no external or own-DID destination until T-015 adds the whitelist and blacklist; refused like "no rule".
+        if ($destination->kind !== OriginationValueKind::EXTENSION) {
+            throw CallOriginationException::destinationNotAllowed();
+        }
+
+        $extension = $this->extensionOf($organizationId, $destination, 'destination');
+
+        return $extension->isActive() ? $extension : throw CallOriginationException::extensionInactive('destination');
+    }
+
+    /** Scoped to the organization: another organization's extension answers exactly like one that exists nowhere. */
+    private function extensionOf(int $organizationId, ClassifiedValue $value, string $field): Extension
     {
         return Extension::where('organization_id', $organizationId)
-            ->where('extension_number', $number)
-            ->where('type', ExtensionType::USER->value)
-            ->active()
+            ->where('extension_number', $value->number)
             ->first() ?? throw CallOriginationException::unknownExtension($field);
     }
 
