@@ -34,8 +34,9 @@ class StoreCallOriginationRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'origin' => ['required', 'string', 'max:32'],
-            'destination' => ['required', 'string', 'max:32'],
+            // Plain ASCII digits with an optional leading +: the database collation would also match look-alike digits.
+            'origin' => ['required', 'string', 'max:32', 'regex:/^\+?[0-9]+$/'],
+            'destination' => ['required', 'string', 'max:32', 'regex:/^\+?[0-9]+$/'],
         ];
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\CallOrigination;
 
 use App\Models\CallOrigination;
+use App\Models\CloudonixSettings;
 use App\Models\Extension;
 use App\Services\CallOrigination\OriginationUrlSigner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -165,6 +166,63 @@ final class OriginateCallM1Test extends TestCase
             'call_origination_id' => $call->id,
             'exception' => RuntimeException::class,
         ])->once();
+    }
+
+    public function test_settings_without_credentials_are_voice_not_configured_with_no_row_and_no_request(): void
+    {
+        $this->fakeProviderAccepts();
+        $settings = CloudonixSettings::forOrganization($this->org->id);
+        $settings->domain_api_key = null;
+        $settings->save();
+
+        $this->originate($this->grantedToken())
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'voice_not_configured');
+
+        $this->assertSame(0, CallOrigination::count());
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_full_width_digits_are_refused_with_no_provider_request(): void
+    {
+        $this->fakeProviderAccepts();
+
+        $this->originate($this->grantedToken(), ['origin' => '１０１', 'destination' => '102'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('origin');
+
+        $this->assertNoProviderRequest();
+        $this->assertSame(0, CallOrigination::count());
+    }
+
+    public function test_stored_and_sent_numbers_are_the_extensions_own(): void
+    {
+        $this->fakeProviderAccepts();
+
+        $this->originate($this->grantedToken())->assertStatus(202);
+
+        $call = CallOrigination::firstOrFail();
+        $extensions = Extension::withoutGlobalScopes()->where('organization_id', $this->org->id)->pluck('extension_number');
+        $this->assertTrue($extensions->contains($call->origin));
+        $this->assertTrue($extensions->contains($call->destination));
+        $payload = $this->sentPayload();
+        $this->assertSame($call->origin, $payload['destination']);
+        $this->assertSame($call->destination, $payload['caller-id']);
+    }
+
+    public function test_a_configured_provider_timeout_above_five_still_sends_five(): void
+    {
+        $sent = null;
+        Http::fake(['*/calls/*/application' => function ($request, array $options) use (&$sent) {
+            $sent = $options['timeout'] ?? null;
+
+            return Http::response(['token' => self::PROVIDER_TOKEN], 200);
+        }]);
+        config(['call_origination.provider_timeout' => 30]);
+
+        $this->originate($this->grantedToken())->assertStatus(202);
+
+        $this->assertEquals(5, $sent);
     }
 
     public function test_an_inactive_destination_extension_is_refused_with_no_provider_request(): void

@@ -14,11 +14,14 @@ use App\Models\Extension;
 use App\Services\CloudonixClient\ApplicationCallResult;
 use App\Services\CloudonixClient\CloudonixCallsClient;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Throwable;
 
 /** Places the origin leg of a call origination and records what the provider answered (ADR-0001, ADR-0003). */
 class CallOriginationService
 {
+    private const MAX_PROVIDER_TIMEOUT_SECONDS = 5;
+
     public function __construct(
         private readonly OriginationUrlSigner $signer,
         private readonly CallOriginationTransitions $transitions,
@@ -29,23 +32,24 @@ class CallOriginationService
     {
         $this->requireExternalGrantWhenNeeded($key, [$origin, $destination]);
         // M1 only: classification of the other party types is T-013.
-        $this->requireActiveUserExtension($key->organization_id, $origin, 'origin');
-        $this->requireActiveUserExtension($key->organization_id, $destination, 'destination');
+        $originExtension = $this->activeUserExtension($key->organization_id, $origin, 'origin');
+        $destinationExtension = $this->activeUserExtension($key->organization_id, $destination, 'destination');
 
-        $settings = CloudonixSettings::forOrganization($key->organization_id)
-            ?? throw CallOriginationException::voiceNotConfigured();
+        // Before the row exists: a refusal here must leave nothing behind.
+        $client = $this->clientFor($key->organization_id);
 
+        // The extension's own numbers, not the request strings: the lookup collation is not byte-exact (SR-22).
         $call = CallOrigination::create([
             'organization_id' => $key->organization_id,
             'api_key_id' => $key->id,
             'origin_type' => CallOriginationPartyType::EXTENSION,
             'destination_type' => CallOriginationPartyType::EXTENSION,
-            'origin' => $origin,
-            'destination' => $destination,
+            'origin' => $originExtension->extension_number,
+            'destination' => $destinationExtension->extension_number,
             'call_cap_seconds' => $this->atLeastOne(config('call_origination.max_call_seconds')),
         ]);
 
-        $result = $this->place($settings, $call);
+        $result = $this->place($client, $call);
 
         return match ($result->outcome) {
             ApplicationCallResult::ACCEPTED => $this->accepted($call, $result),
@@ -64,16 +68,18 @@ class CallOriginationService
 
     private function refused(CallOrigination $call): never
     {
-        $this->transitions->markFailed($call->id);
+        if (! $this->transitions->markFailed($call->id)) {
+            Log::warning('CallOriginationService: refused row was no longer placing', ['call_origination_id' => $call->id]);
+        }
 
         throw CallOriginationException::providerUnavailable();
     }
 
     /** Any failure of the provider call leaves the outcome unknown: the call may have been placed. */
-    private function place(CloudonixSettings $settings, CallOrigination $call): ApplicationCallResult
+    private function place(CloudonixCallsClient $client, CallOrigination $call): ApplicationCallResult
     {
         try {
-            return (new CloudonixCallsClient($settings))->placeApplicationCall([
+            return $client->placeApplicationCall([
                 'destination' => $call->origin,
                 'caller-id' => $call->destination,
                 'timeout' => $this->atLeastOne(config('call_origination.ring_timeout')),
@@ -81,7 +87,7 @@ class CallOriginationService
                 'execute' => 'connected',
                 'url' => $this->signer->connectUrl($call),
                 'callback' => $this->signer->statusUrl($call),
-            ], $this->atLeastOne(config('call_origination.provider_timeout')));
+            ], $this->providerTimeout());
         } catch (Throwable $e) {
             Log::warning('CallOriginationService: provider call failed, outcome unknown', [
                 'organization_id' => $call->organization_id,
@@ -96,6 +102,7 @@ class CallOriginationService
     /** @param  list<string>  $values */
     private function requireExternalGrantWhenNeeded(ApiKey $key, array $values): void
     {
+        // shortcut: prefix classification; T-013 replaces with the classifier
         $external = array_filter($values, fn (string $value) => str_starts_with($value, '+'));
 
         if ($external !== [] && $key->levelForResource(GrantableResource::CALL_ORIGINATIONS_EXTERNAL)?->permitsMethod('POST') !== true) {
@@ -103,15 +110,35 @@ class CallOriginationService
         }
     }
 
-    private function requireActiveUserExtension(int $organizationId, string $number, string $field): void
+    private function activeUserExtension(int $organizationId, string $number, string $field): Extension
     {
-        $found = Extension::where('organization_id', $organizationId)
+        return Extension::where('organization_id', $organizationId)
             ->where('extension_number', $number)
             ->where('type', ExtensionType::USER->value)
             ->active()
-            ->exists();
+            ->first() ?? throw CallOriginationException::unknownExtension($field);
+    }
 
-        $found || throw CallOriginationException::unknownExtension($field);
+    /** The client throws on missing credentials; that is a configuration refusal, not a provider outcome. */
+    private function clientFor(int $organizationId): CloudonixCallsClient
+    {
+        $settings = CloudonixSettings::forOrganization($organizationId);
+
+        if ($settings === null || ! $settings->isConfigured()) {
+            throw CallOriginationException::voiceNotConfigured();
+        }
+
+        try {
+            return new CloudonixCallsClient($settings);
+        } catch (RuntimeException) {
+            throw CallOriginationException::voiceNotConfigured();
+        }
+    }
+
+    /** Within 1..5 s so the contract's "answered within 5 s" holds whatever the config says. */
+    private function providerTimeout(): int
+    {
+        return min(self::MAX_PROVIDER_TIMEOUT_SECONDS, $this->atLeastOne(config('call_origination.provider_timeout')));
     }
 
     /** A zero, empty or non-numeric config value must never reach the provider as 0. */
