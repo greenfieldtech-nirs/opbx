@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Tests\Feature\CallOrigination;
 
 use App\Models\CallOrigination;
+use App\Models\Extension;
 use App\Services\CallOrigination\OriginationUrlSigner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -170,7 +170,8 @@ final class OriginateCallM1Test extends TestCase
     public function test_an_inactive_destination_extension_is_refused_with_no_provider_request(): void
     {
         $this->fakeProviderAccepts();
-        $this->org->extensions()->where('extension_number', '102')->update(['status' => 'inactive']);
+        $this->assertSame(1, Extension::withoutGlobalScopes()
+            ->where('organization_id', $this->org->id)->where('extension_number', '102')->update(['status' => 'inactive']));
 
         $this->originate($this->grantedToken())
             ->assertStatus(422)

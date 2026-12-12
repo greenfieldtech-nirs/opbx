@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallOrigination;
 
+use App\Enums\GrantableResource;
 use App\Enums\UserRole;
 use App\Models\CallOrigination;
 use App\Models\Organization;
@@ -52,7 +53,7 @@ final class OriginateCallAuthTest extends TestCase
     {
         $others = array_map(
             fn (string $slug) => ['resource' => $slug, 'level' => 'write'],
-            array_diff(\App\Enums\GrantableResource::slugs(), ['call-originations', 'call-originations-external']),
+            array_diff(GrantableResource::slugs(), ['call-originations', 'call-originations-external']),
         );
 
         $this->originate($this->keyWith(array_values($others))[1])->assertForbidden();
