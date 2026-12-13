@@ -16,10 +16,12 @@ use App\Models\AutoDialerDestination;
 use App\Models\AutoDialerList;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
+use App\Models\OutboundWhitelist;
 use App\Scopes\OrganizationScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Mockery;
 use Tests\TestCase;
@@ -350,6 +352,7 @@ class DialerWorkerApiTest extends TestCase
         ]);
 
         config(['cloudonix.api.base_url' => 'https://api.cloudonix.io']);
+        $this->allowDestinationsWithPrefix('+1');
 
         Http::fake([
             'api.cloudonix.io/*' => Http::response(['id' => 'call-test-123', 'token' => 'sess-test-123'], 200),
@@ -419,8 +422,94 @@ class DialerWorkerApiTest extends TestCase
 
         CloudonixSettings::factory()->create(['organization_id' => $this->organization->id]);
         config(['cloudonix.api.base_url' => 'https://api.cloudonix.io']);
+        $this->allowDestinationsWithPrefix('+1');
 
         return [$campaign, $destinations[0]];
+    }
+
+    private function allowDestinationsWithPrefix(string $prefix, ?string $trunk = 'trunk-a'): OutboundWhitelist
+    {
+        return OutboundWhitelist::factory()->create([
+            'organization_id' => $this->organization->id,
+            'destination_country' => $prefix, // a calling-code rule such as '+1'
+            'destination_prefix' => null,
+            'outbound_trunk_name' => $trunk,
+            'status' => 'active',
+        ]);
+    }
+
+    public function test_unmatched_destination_is_not_dialed_and_is_marked_invalid(): void
+    {
+        [$campaign, $destination] = $this->initiateFixture();
+        OrganizationScope::bypass(fn () => OutboundWhitelist::query()->delete());
+        $this->allowDestinationsWithPrefix('+44');
+        Http::fake();
+
+        $response = $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $destination));
+
+        $response->assertStatus(409)->assertJsonPath('reason', 'not_whitelisted');
+        Http::assertNothingSent();
+        $fresh = OrganizationScope::bypass(fn () => AutoDialerDestination::find($destination->id));
+        $this->assertSame(DestinationStatus::INVALID, $fresh->status);
+        $this->assertSame('not_whitelisted', $fresh->last_error);
+        $this->workerRequest('GET', "/campaigns/{$campaign->id}/destinations/pending")->assertJsonCount(0, 'data');
+    }
+
+    public function test_matched_destination_is_dialed_on_the_rule_trunk(): void
+    {
+        [$campaign, $destination] = $this->initiateFixture();
+        Http::fake(['api.cloudonix.io/*' => Http::response(['id' => 'call-1', 'token' => 'sess-1'], 200)]);
+
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $destination))->assertCreated();
+
+        Http::assertSent(fn ($request) => ($request['trunk'] ?? null) === 'trunk-a');
+    }
+
+    public function test_rule_without_trunk_still_dials_on_default_routing(): void
+    {
+        [$campaign, $destination] = $this->initiateFixture();
+        OrganizationScope::bypass(fn () => OutboundWhitelist::query()->update(['outbound_trunk_name' => '']));
+        Http::fake(['api.cloudonix.io/*' => Http::response(['id' => 'call-1', 'token' => 'sess-1'], 200)]);
+
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $destination))->assertCreated();
+
+        Http::assertSent(fn ($request) => ! isset($request['trunk']));
+    }
+
+    public function test_rule_deactivated_between_destinations_stops_the_later_one(): void
+    {
+        [$campaign, $first] = $this->initiateFixture();
+        $second = AutoDialerDestination::factory()->create([
+            'organization_id' => $campaign->organization_id,
+            'list_id' => $first->list_id,
+            'status' => DestinationStatus::PENDING,
+            'phone_number' => '+12025550123',
+        ]);
+        Http::fake(['api.cloudonix.io/*' => Http::response(['id' => 'call-1', 'token' => 'sess-1'], 200)]);
+
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $first))->assertCreated();
+        OrganizationScope::bypass(fn () => OutboundWhitelist::query()->update(['status' => 'inactive']));
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $second))->assertStatus(409);
+
+        Http::assertSentCount(1);
+        $fresh = OrganizationScope::bypass(fn () => AutoDialerDestination::find($second->id));
+        $this->assertSame(DestinationStatus::INVALID, $fresh->status);
+    }
+
+    public function test_refusal_log_carries_no_full_number(): void
+    {
+        [$campaign, $destination] = $this->initiateFixture();
+        OrganizationScope::bypass(fn () => OutboundWhitelist::query()->delete());
+        Http::fake();
+        Log::spy();
+
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $destination));
+
+        Log::shouldHaveReceived('warning')->withArgs(
+            fn ($message, $context = []) => str_contains($message, 'refused')
+                && ! str_contains(json_encode($context), '1234567890')
+                && ($context['destination'] ?? null) === '***7890'
+        )->once();
     }
 
     private function initiatePayload(AutoDialerCampaign $campaign, AutoDialerDestination $destination): array

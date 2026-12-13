@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-12 (Auto-dialer dials only whitelisted numbers)
+
+- **Behavior change (toll-fraud control).** Campaigns now dial only numbers that an active outbound whitelist rule allows, using the rule's trunk (or Cloudonix default routing when the rule has no trunk). The check runs at dial time for each number, so a rule you deactivate or delete stops the remaining numbers of a running campaign. **Add outbound whitelist rules for the countries or prefixes your campaigns call before upgrading.** A refused number is shown in the campaign's destination list as **Invalid** with the reason `not_whitelisted`, is never retried, and no call is placed.
+
 ### Changed - 2026-12-12 (Outbound whitelist: country rules match the number's own country)
 
 - **Behavior change (toll-fraud control).** A whitelist rule for a country (for example `US`) now matches only numbers of that country. A rule for the US no longer allows other +1 countries (Canada, the Caribbean), and a rule for `RU` no longer allows `KZ`. Add a rule for each country you call (for example `CA`), or a `+1` / `7` calling-code rule to keep matching the whole calling code. This applies to dialed calls as well as API calls. Rules for countries that share a calling code (for example `CA`, `JM`, `KZ`) now take effect on their own numbers, where before they never matched.

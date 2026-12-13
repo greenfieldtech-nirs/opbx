@@ -6,11 +6,13 @@ namespace App\Http\Controllers;
 
 use App\Enums\AiCallAttemptSource;
 use App\Enums\DestinationStatus;
+use App\Exceptions\DestinationNotWhitelistedException;
 use App\Http\Resources\AutoDialerCampaignResource;
 use App\Http\Resources\ListDestinationResource;
 use App\Models\AutoDialerCallSession;
 use App\Models\AutoDialerCampaign;
 use App\Models\AutoDialerDestination;
+use App\Scopes\OrganizationScope;
 use App\Services\AiMonitor\AiCallRecorder;
 use App\Services\AutoDialer\AutoDialerCloudonixService;
 use App\Services\AutoDialer\CallSessionService;
@@ -211,6 +213,16 @@ class DialerWorkerController extends Controller
             $validated['caller_id'] ?? null,
             $validated['caller_did_id'] ?? null
         );
+
+        if (! $result['success'] && $result['error'] === DestinationNotWhitelistedException::REASON) {
+            // Final, never retried. The worker treats 409 as "skip", and an invalid destination is not fetched again.
+            OrganizationScope::bypass(fn () => $destination->markAsInvalid(DestinationNotWhitelistedException::REASON));
+
+            return response()->json([
+                'message' => 'Destination is not allowed by any outbound whitelist rule',
+                'reason' => DestinationNotWhitelistedException::REASON,
+            ], 409);
+        }
 
         if (! $result['success']) {
             if ($this->destinationService->releaseClaim($destination->id, (string) $result['error'])) {

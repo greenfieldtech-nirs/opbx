@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\AutoDialer;
 
 use App\Enums\RoutingDestinationType;
+use App\Exceptions\DestinationNotWhitelistedException;
 use App\Http\Controllers\Voice\CampaignRouteController;
 use App\Models\AiAssistant;
 use App\Models\AiAssistantLoadBalancer;
@@ -138,6 +139,20 @@ class AutoDialerCloudonixService
                 'ai_target' => $this->aiTarget,
             ];
 
+        } catch (DestinationNotWhitelistedException $e) {
+            Log::warning('AutoDialer: Destination refused, no active outbound whitelist rule allows it', [
+                'campaign_id' => $campaign->id,
+                'destination_id' => $destination->id,
+                'destination' => PhoneNumberMask::mask($destination->phone_number),
+                'organization_id' => $campaign->organization_id,
+            ]);
+
+            return [
+                'success' => false,
+                'call_id' => null,
+                'session_token' => null,
+                'error' => DestinationNotWhitelistedException::REASON,
+            ];
         } catch (\Exception $e) {
             Log::error('AutoDialer: Exception while initiating call', [
                 'campaign_id' => $campaign->id,
@@ -167,6 +182,9 @@ class AutoDialerCloudonixService
         string $webhookUrl,
         ?string $selectedCallerId = null
     ): array {
+        // Whitelist gate first: a refused destination must not reach any provider request.
+        $trunk = $this->determineOutboundTrunk($campaign, $destination);
+
         // Use selected Caller ID from pool if provided, otherwise fall back to campaign default
         $callerId = $selectedCallerId ?? $campaign->caller_id;
 
@@ -180,8 +198,6 @@ class AutoDialerCloudonixService
         $routingPayload = $this->buildRoutingPayload($campaign, $destination);
         $payload = array_merge($payload, $routingPayload);
 
-        // Optional: Trunk (from outbound whitelist rules)
-        $trunk = $this->determineOutboundTrunk($campaign, $destination);
         if ($trunk !== null) {
             $payload['trunk'] = $trunk;
         }
@@ -948,9 +964,11 @@ XML;
     }
 
     /**
-     * Determine outbound trunk based on whitelist rules.
+     * Determine the outbound trunk from the whitelist rule that allows this destination.
      *
-     * @return string|null Returns trunk name if whitelist rule found, null otherwise
+     * @return string|null The rule's trunk, or null when the rule has none (Cloudonix default routing)
+     *
+     * @throws DestinationNotWhitelistedException when no active rule allows the destination
      */
     private function determineOutboundTrunk(
         AutoDialerCampaign $campaign,
@@ -962,13 +980,7 @@ XML;
         );
 
         if ($whitelistEntry === null) {
-            Log::info('AutoDialer: No outbound whitelist rule matched, letting Cloudonix determine trunk', [
-                'campaign_id' => $campaign->id,
-                'destination' => PhoneNumberMask::mask($destination->phone_number),
-                'organization_id' => $campaign->organization_id,
-            ]);
-
-            return null;
+            throw new DestinationNotWhitelistedException;
         }
 
         if (empty($whitelistEntry->outbound_trunk_name)) {
