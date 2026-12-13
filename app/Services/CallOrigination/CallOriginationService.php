@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace App\Services\CallOrigination;
 
 use App\Enums\CallOriginationPartyType;
-use App\Enums\ExtensionType;
-use App\Enums\GrantableResource;
 use App\Enums\OriginationValueKind;
 use App\Models\ApiKey;
 use App\Models\CallOrigination;
@@ -21,15 +19,14 @@ use Throwable;
 /** Places the origin leg of a call origination and records what the provider answered (ADR-0001, ADR-0003). */
 class CallOriginationService
 {
-    private const OUTWARD_DESTINATION_TYPES = [ExtensionType::FORWARD, ExtensionType::CUSTOM_LOGIC];
-
     public function __construct(
-        private readonly OriginationUrlSigner $signer,
+        private readonly OriginLegRequest $originLegRequest,
         private readonly CallOriginationTransitions $transitions,
         private readonly OriginationClassifier $classifier,
         private readonly OriginationIdempotency $idempotency,
         private readonly OutsideLegPolicy $outsideLegPolicy,
         private readonly OriginationLimiter $limiter,
+        private readonly OriginationAuthorization $authorization,
     ) {}
 
     /**
@@ -108,15 +105,7 @@ class CallOriginationService
     private function place(CloudonixCallsClient $client, CallOrigination $call): ApplicationCallResult
     {
         try {
-            return $client->placeApplicationCall([
-                'destination' => $call->origin,
-                'caller-id' => $call->destination,
-                'timeout' => OriginationConfig::atLeastOne('ring_timeout'),
-                'timeLimit' => $call->call_cap_seconds,
-                'execute' => 'connected',
-                'url' => $this->signer->connectUrl($call),
-                'callback' => $this->signer->statusUrl($call),
-            ], OriginationConfig::providerTimeoutSeconds());
+            return $client->placeApplicationCall($this->originLegRequest->payload($call), OriginationConfig::providerTimeoutSeconds());
         } catch (Throwable $e) {
             Log::warning('CallOriginationService: provider call failed, outcome unknown', [
                 'organization_id' => $call->organization_id,
@@ -130,7 +119,7 @@ class CallOriginationService
 
     private function requireExternalGrant(ApiKey $key): void
     {
-        if ($key->levelForResource(GrantableResource::CALL_ORIGINATIONS_EXTERNAL)?->permitsMethod('POST') !== true) {
+        if (! $this->authorization->hasExternalGrant($key)) {
             throw CallOriginationException::externalOriginNotPermitted();
         }
     }
@@ -154,8 +143,8 @@ class CallOriginationService
         $extension = $this->extensionOf($organizationId, $origin, 'origin');
 
         return match (true) {
-            ! $extension->isActive() => throw CallOriginationException::extensionInactive('origin'),
-            ! $extension->type->canMakeOutboundCalls() => throw CallOriginationException::extensionTypeCannotOriginate('origin'),
+            ! $this->authorization->originExtensionIsActive($extension) => throw CallOriginationException::extensionInactive('origin'),
+            ! $this->authorization->originExtensionTypeCanCall($extension) => throw CallOriginationException::extensionTypeCannotOriginate('origin'),
             default => $extension,
         };
     }
@@ -193,7 +182,7 @@ class CallOriginationService
         }
 
         // These types dial outward by configuration, so they carry the external grant too (owner decision, T-013 F-1).
-        if (in_array($extension->type, self::OUTWARD_DESTINATION_TYPES, true)) {
+        if ($this->authorization->destinationDialsOutward($extension)) {
             $this->requireExternalGrant($key);
         }
 
@@ -203,9 +192,7 @@ class CallOriginationService
     /** Scoped to the organization: another organization's extension answers exactly like one that exists nowhere. */
     private function extensionOf(int $organizationId, ClassifiedValue $value, string $field): Extension
     {
-        return Extension::where('organization_id', $organizationId)
-            ->where('extension_number', $value->number)
-            ->first() ?? throw CallOriginationException::unknownExtension($field);
+        return $this->authorization->extensionNumbered($organizationId, $value->number) ?? throw CallOriginationException::unknownExtension($field);
     }
 
     /** The client throws on missing credentials; that is a configuration refusal, not a provider outcome. */
@@ -213,7 +200,7 @@ class CallOriginationService
     {
         $settings = CloudonixSettings::forOrganization($organizationId);
 
-        if ($settings === null || ! $settings->isConfigured()) {
+        if (! $this->authorization->voiceIsConfigured($settings)) {
             throw CallOriginationException::voiceNotConfigured();
         }
 
