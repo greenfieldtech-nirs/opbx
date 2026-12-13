@@ -8,6 +8,7 @@ use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationStatus;
 use App\Models\CallOrigination;
 use App\Scopes\OrganizationScope;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
 
@@ -33,6 +34,36 @@ final class CallOriginationTransitions
             'outcome' => CallOriginationOutcome::FAILED->value,
             'ended_at' => now(),
         ]) === 1;
+    }
+
+    /** A worker takes a queued call, unless it waited past the cutoff (computed in PHP by the caller). */
+    public function claim(int $id, CarbonInterface $cutoff): bool
+    {
+        return $this->guarded($id, [CallOriginationStatus::QUEUED])
+            ->where('created_at', '>=', $cutoff)
+            ->update(['status' => CallOriginationStatus::PLACING->value]) === 1;
+    }
+
+    /** A queued call that waited too long ends as failed / expired. */
+    public function expire(int $id): bool
+    {
+        return $this->guarded($id, [CallOriginationStatus::QUEUED])
+            ->update($this->failedAttributes(CallOriginationOutcome::EXPIRED)) === 1;
+    }
+
+    /** The sweep: every queued call, in every organization, created before the cutoff. Returns the count. */
+    public function expireOlderThan(CarbonInterface $cutoff): int
+    {
+        return CallOrigination::withoutGlobalScope(OrganizationScope::class)
+            ->where('status', CallOriginationStatus::QUEUED->value)
+            ->where('created_at', '<', $cutoff)
+            ->update($this->failedAttributes(CallOriginationOutcome::EXPIRED));
+    }
+
+    /** A call being placed ends as failed with the given outcome. */
+    public function fail(int $id, CallOriginationOutcome $outcome): bool
+    {
+        return $this->guarded($id, [CallOriginationStatus::PLACING])->update($this->failedAttributes($outcome)) === 1;
     }
 
     /** The origin answered. True for exactly one caller: the one whose update changed the row. */
@@ -93,6 +124,16 @@ final class CallOriginationTransitions
         }
 
         return is_string($stored) && hash_equals($stored, $token);
+    }
+
+    /** @return array<string, mixed> */
+    private function failedAttributes(CallOriginationOutcome $outcome): array
+    {
+        return [
+            'status' => CallOriginationStatus::FAILED->value,
+            'outcome' => $outcome->value,
+            'ended_at' => now(),
+        ];
     }
 
     /** @param  list<CallOriginationStatus>  $from */

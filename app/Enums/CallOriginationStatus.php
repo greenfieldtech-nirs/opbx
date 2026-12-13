@@ -6,6 +6,7 @@ namespace App\Enums;
 
 enum CallOriginationStatus: string
 {
+    case QUEUED = 'queued';
     case PLACING = 'placing';
     case ORIGIN_RINGING = 'origin_ringing';
     case CONNECTED = 'connected';

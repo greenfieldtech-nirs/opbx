@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\CallOrigination;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class CallOriginationConfigTest extends TestCase
@@ -16,6 +17,7 @@ class CallOriginationConfigTest extends TestCase
         'idempotency_ttl' => ['CALL_ORIGINATION_IDEMPOTENCY_TTL', 86400],
         'max_call_seconds' => ['CALL_ORIGINATION_MAX_CALL_SECONDS', 14400],
         'max_external_call_seconds' => ['CALL_ORIGINATION_MAX_EXTERNAL_CALL_SECONDS', 3600],
+        'max_queue_seconds' => ['CALL_ORIGINATION_MAX_QUEUE_SECONDS', 30],
         'provider_timeout' => ['CALL_ORIGINATION_PROVIDER_TIMEOUT', 5],
         'lock_wait_seconds' => ['CALL_ORIGINATION_LOCK_WAIT_SECONDS', 3],
     ];
@@ -30,7 +32,28 @@ class CallOriginationConfigTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_the_config_has_exactly_the_eight_keys(): void
+    /** @return array<string, array{string, int}> */
+    public static function queueSecondsCases(): array
+    {
+        return [
+            'zero clamps up to 1' => ['0', 1],
+            'above the ceiling clamps to 120' => ['500', 120],
+            'empty gives 30' => ['', 30],
+            'non-numeric gives 30' => ['soon', 30],
+            'in range is kept' => ['45', 45],
+        ];
+    }
+
+    #[DataProvider('queueSecondsCases')]
+    public function test_max_queue_seconds_is_clamped_in_the_config_file(string $env, int $expected): void
+    {
+        $_ENV['CALL_ORIGINATION_MAX_QUEUE_SECONDS'] = $_SERVER['CALL_ORIGINATION_MAX_QUEUE_SECONDS'] = $env;
+        putenv("CALL_ORIGINATION_MAX_QUEUE_SECONDS={$env}");
+
+        $this->assertSame($expected, $this->loadConfig()['max_queue_seconds']);
+    }
+
+    public function test_the_config_has_exactly_the_nine_keys(): void
     {
         $this->assertEqualsCanonicalizing(array_keys(self::KEYS), array_keys($this->loadConfig()));
     }
