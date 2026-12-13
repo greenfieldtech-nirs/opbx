@@ -92,12 +92,13 @@ class OriginationLimiter
     {
         $ring = OriginationConfig::atLeastOne('ring_timeout');
         $now = now();
-        $slotStatuses = [CallOriginationStatus::PLACING, CallOriginationStatus::ORIGIN_RINGING, CallOriginationStatus::CONNECTED];
-        $shortWindow = $ring + OriginationConfig::providerTimeoutSeconds() + 60;
+        $slackSeconds = OriginationConfig::atLeastOne('max_queue_seconds') + 60; // queue wait plus the 60 s margin (ADR-0005 decision 10)
+        $slotStatuses = [CallOriginationStatus::QUEUED, CallOriginationStatus::PLACING, CallOriginationStatus::ORIGIN_RINGING, CallOriginationStatus::CONNECTED];
+        $shortWindow = $ring + OriginationConfig::providerTimeoutSeconds() + $slackSeconds;
         // shortcut: the bound uses today's configured caps, so a row inserted under a larger cap and kept after the
         // config was lowered may fall outside it; upgrade if caps become per-organization.
         $longestCap = max(OriginationConfig::atLeastOne('max_call_seconds'), OriginationConfig::atLeastOne('max_external_call_seconds'));
-        $longestWindow = max($shortWindow, $longestCap + $ring + 60);
+        $longestWindow = max($shortWindow, $longestCap + $ring + $slackSeconds);
 
         return CallOrigination::where('organization_id', $organizationId)
             // Sargable lower bound for the (organization_id, created_at, status) index; the per-row window below stays exact.
@@ -106,17 +107,22 @@ class OriginationLimiter
             ->whereNotExists(fn ($cdr) => $cdr->from('call_detail_records')
                 ->whereColumn('call_detail_records.session_token', 'call_originations.session_token')
                 ->whereColumn('call_detail_records.organization_id', 'call_originations.organization_id'))
-            ->where(function (Builder $window) use ($ring, $now, $shortWindow): void {
-                // Only a placing row with no token (an `unknown` placement) uses the short window.
-                $window->where(fn (Builder $short) => $short
-                    ->where('status', CallOriginationStatus::PLACING->value)
-                    ->whereNull('session_token')
-                    ->where('created_at', '>=', $now->copy()->subSeconds($shortWindow)))
+            ->where(function (Builder $window) use ($ring, $now, $shortWindow, $slackSeconds): void {
+                // A queued row is not placed yet: it counts for the queue wait only.
+                $window->where(fn (Builder $queued) => $queued
+                    ->where('status', CallOriginationStatus::QUEUED->value)
+                    ->where('created_at', '>=', $now->copy()->subSeconds($slackSeconds)))
+                    // Only a placing row with no token (an `unknown` placement) uses the short window.
+                    ->orWhere(fn (Builder $short) => $short
+                        ->where('status', CallOriginationStatus::PLACING->value)
+                        ->whereNull('session_token')
+                        ->where('created_at', '>=', $now->copy()->subSeconds($shortWindow)))
                     ->orWhere(fn (Builder $long) => $long
+                        ->where('status', '<>', CallOriginationStatus::QUEUED->value)
                         ->where(fn (Builder $proof) => $proof
                             ->where('status', '<>', CallOriginationStatus::PLACING->value)
                             ->orWhereNotNull('session_token'))
-                        ->whereRaw('created_at >= DATE_SUB(?, INTERVAL (call_cap_seconds + ?) SECOND)', [$now->toDateTimeString(), $ring + 60]));
+                        ->whereRaw('created_at >= DATE_SUB(?, INTERVAL (call_cap_seconds + ?) SECOND)', [$now->toDateTimeString(), $ring + $slackSeconds]));
             });
     }
 
