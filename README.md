@@ -480,7 +480,7 @@ SafeLine first when the WAF is on, then the database, Redis, SeaweedFS and the a
 migrations run), then the rest, and waits until every service is up. It uses the compose files listed in `.env`
 (`COMPOSE_FILE`); `--prod` is only for a hand-made `.env` without it. `./scripts/upgrade.sh` runs the same thing.
 The first start after an upgrade can take several minutes (`UPGRADE_TIMEOUT`, default 1800 seconds).
-On an existing install run `./scripts/update-compose.sh` first: only it adds the new `queue-worker-origination` service (click-to-call) to your `docker-compose.yml`, and `./opbx.sh upgrade` warns when it is missing.
+On an existing install run `./scripts/update-compose.sh` first: only it adds the new `queue-worker-origination` service (click-to-call) to your `docker-compose.yml`, and `./opbx.sh upgrade` warns when it is missing. `queue:restart` lets each worker finish its current job first, so `queue-worker-long` can keep running old code for up to 2 hours, and "Upgrade complete" can print before the workers have reloaded; this matters after an upgrade whose migration changes job payloads.
 
 When you upgrade to the version with the guided installer:
 
