@@ -10,6 +10,7 @@ use App\Models\CallDetailRecord;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
+use App\Models\OutboundWhitelist;
 use App\Scopes\OrganizationScope;
 use App\Services\CallOrigination\OriginationLimiter;
 use Illuminate\Cache\ArrayStore;
@@ -256,6 +257,47 @@ final class OriginateCallLimitsTest extends TestCase
 
         $lock->release();
         $this->originate($this->token)->assertStatus(202);
+    }
+
+    public function test_external_destination_requests_count_toward_the_concurrent_limit(): void
+    {
+        $this->limits(concurrent: 2);
+        $this->allowUsDestinations();
+
+        $this->originate($this->token, ['origin' => '101', 'destination' => '+12025550123'])->assertStatus(202);
+        $this->originate($this->token, ['origin' => '102', 'destination' => '+12025550124'])->assertStatus(202);
+        $this->originate($this->token, ['origin' => '101', 'destination' => '+12025550125'])
+            ->assertStatus(429)
+            ->assertJsonPath('error.code', 'concurrent_call_limit');
+
+        $this->assertSame(2, CallOrigination::count());
+        $this->assertCount(2, $this->providerRequests());
+    }
+
+    public function test_external_destination_requests_count_toward_the_per_minute_limit(): void
+    {
+        $this->limits(concurrent: 50, perMinute: 2);
+        $this->allowUsDestinations();
+
+        $this->originate($this->token, ['origin' => '101', 'destination' => '+12025550123'])->assertStatus(202);
+        $this->originate($this->token, ['origin' => '101', 'destination' => '+12025550124'])->assertStatus(202);
+        $this->originate($this->token, ['origin' => '101', 'destination' => '+12025550125'])
+            ->assertStatus(429)
+            ->assertJsonPath('error.code', 'rate_limit');
+
+        $this->assertSame(2, CallOrigination::count());
+        $this->assertCount(2, $this->providerRequests());
+    }
+
+    private function allowUsDestinations(): void
+    {
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $this->org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => null,
+            'outbound_trunk_name' => 'carrier-a',
+            'status' => 'active',
+        ]);
     }
 
     public function test_a_cap_below_one_is_raised_to_one(): void
