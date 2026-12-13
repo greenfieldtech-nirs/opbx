@@ -566,7 +566,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 try {
                     $apiUrl = "/calls/{$this->getDomainUuid()}/sessions/{$sessionToken}/application";
                     // Signed callback URLs carry numbers and a live signature in the query: log scheme, host and path only.
-                    $loggedUrl = strtok($url, '?');
+                    $loggedUrl = explode('?', $url, 2)[0];
 
                     Log::info('CloudonixClient: Switching voice application', [
                         'session_token' => $sessionToken,

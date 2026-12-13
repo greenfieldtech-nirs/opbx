@@ -149,7 +149,7 @@ class AutoDialerCloudonixService
                 'success' => false,
                 'call_id' => null,
                 'session_token' => null,
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ];
         }
     }
@@ -964,7 +964,7 @@ XML;
         if ($whitelistEntry === null) {
             Log::info('AutoDialer: No outbound whitelist rule matched, letting Cloudonix determine trunk', [
                 'campaign_id' => $campaign->id,
-                'destination' => $destination->phone_number,
+                'destination' => PhoneNumberMask::mask($destination->phone_number),
                 'organization_id' => $campaign->organization_id,
             ]);
 
@@ -982,7 +982,7 @@ XML;
 
         Log::info('AutoDialer: Using outbound trunk from whitelist', [
             'campaign_id' => $campaign->id,
-            'destination' => $destination->phone_number,
+            'destination' => PhoneNumberMask::mask($destination->phone_number),
             'trunk' => $whitelistEntry->outbound_trunk_name,
             'whitelist_entry_id' => $whitelistEntry->id,
         ]);
@@ -1006,7 +1006,8 @@ XML;
 
         if ($data !== null) {
             Log::info('AutoDialer: Cloudonix API call successful', [
-                'response' => $data,
+                'call_id' => $data['id'] ?? $data['callId'] ?? null,
+                'session_token' => $data['token'] ?? null,
             ]);
         }
 
