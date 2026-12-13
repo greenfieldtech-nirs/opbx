@@ -8,6 +8,7 @@ use App\Enums\AiCallAttemptSource;
 use App\Enums\CampaignStatus;
 use App\Enums\DestinationStatus;
 use App\Enums\ListStatus;
+use App\Enums\UserRole;
 use App\Models\AiAssistant;
 use App\Models\AiCallAttempt;
 use App\Models\AutoDialerCallSession;
@@ -17,6 +18,7 @@ use App\Models\AutoDialerList;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
+use App\Models\User;
 use App\Scopes\OrganizationScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
@@ -510,6 +512,65 @@ class DialerWorkerApiTest extends TestCase
                 && ! str_contains(json_encode($context), '1234567890')
                 && ($context['destination'] ?? null) === '***7890'
         )->once();
+        $this->addToAssertionCount(1); // the Mockery expectation above is the assertion
+    }
+
+    public function test_refused_destination_is_listed_as_invalid_with_its_reason(): void
+    {
+        [$campaign, $destination] = $this->initiateFixture();
+        OrganizationScope::bypass(fn () => OutboundWhitelist::query()->delete());
+        Http::fake();
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $destination))->assertStatus(409);
+
+        $owner = User::factory()->create(['organization_id' => $this->organization->id, 'role' => UserRole::OWNER]);
+        $this->actingAs($owner)
+            ->getJson("/api/v1/auto-dialer-campaigns/{$campaign->id}/destinations")
+            ->assertOk()
+            ->assertJsonPath('data.data.0.status', 'invalid')
+            ->assertJsonPath('data.data.0.last_error', 'not_whitelisted');
+    }
+
+    public function test_destination_list_filters_by_status(): void
+    {
+        [$campaign, $destination] = $this->initiateFixture();
+        OrganizationScope::bypass(fn () => AutoDialerDestination::whereKey($destination->id)->update(['status' => DestinationStatus::INVALID]));
+
+        $owner = User::factory()->create(['organization_id' => $this->organization->id, 'role' => UserRole::OWNER]);
+        $this->actingAs($owner)
+            ->getJson("/api/v1/auto-dialer-campaigns/{$campaign->id}/destinations?status=invalid")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.data');
+    }
+
+    public function test_destination_of_another_organization_is_not_dialed(): void
+    {
+        [$campaign] = $this->initiateFixture();
+        $otherOrg = Organization::factory()->create();
+        $otherList = AutoDialerList::factory()->create(['organization_id' => $otherOrg->id]);
+        $foreign = AutoDialerDestination::factory()->create([
+            'organization_id' => $otherOrg->id,
+            'list_id' => $otherList->id,
+            'status' => DestinationStatus::PENDING,
+            'phone_number' => '+12025550123',
+        ]);
+        Http::fake();
+
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $foreign))->assertNotFound();
+
+        Http::assertNothingSent();
+        $fresh = OrganizationScope::bypass(fn () => AutoDialerDestination::find($foreign->id));
+        $this->assertSame(DestinationStatus::PENDING, $fresh->status);
+    }
+
+    public function test_destination_of_another_campaign_in_the_same_organization_is_not_dialed(): void
+    {
+        [$campaign] = $this->initiateFixture();
+        [, , $others] = $this->createCampaignWithDestinations(['status' => CampaignStatus::ACTIVE], 1, ['status' => DestinationStatus::PENDING]);
+        Http::fake();
+
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $others[0]))->assertNotFound();
+
+        Http::assertNothingSent();
     }
 
     private function initiatePayload(AutoDialerCampaign $campaign, AutoDialerDestination $destination): array

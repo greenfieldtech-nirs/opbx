@@ -165,6 +165,11 @@ class DialerWorkerController extends Controller
             ], 422);
         }
 
+        // The destination must belong to this campaign and its organization, or its number would be dialed on another account.
+        if (! $this->destinationService->belongsToCampaign($destination, $campaign)) {
+            return response()->json(['message' => 'Destination not found for this campaign'], 404);
+        }
+
         // A replayed request (lost response) gets the original answer, not a second call.
         $idemKey = $request->header('Idempotency-Key');
         $idemCacheKey = $idemKey ? 'dialer:initiate:'.$destination->id.':'.hash('sha256', $idemKey) : null;
