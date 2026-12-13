@@ -31,6 +31,7 @@ class CallOriginationService
         private readonly OriginationClassifier $classifier,
         private readonly OriginationIdempotency $idempotency,
         private readonly OutsideLegPolicy $outsideLegPolicy,
+        private readonly OriginationLimiter $limiter,
     ) {}
 
     /**
@@ -67,8 +68,9 @@ class CallOriginationService
         // Before the row exists: a refusal here must leave nothing behind.
         $client = $this->clientFor($key->organization_id);
 
+        // Lock order is fixed: idempotency (held by the caller), then limits (taken inside admit).
         // The extension's own numbers, not the request strings: the lookup collation is not byte-exact (SR-22).
-        $call = CallOrigination::create([
+        $call = $this->limiter->admit($key->organization_id, [
             'organization_id' => $key->organization_id,
             'api_key_id' => $key->id,
             'origin_type' => CallOriginationPartyType::EXTENSION,

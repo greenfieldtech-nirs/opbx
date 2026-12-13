@@ -109,6 +109,16 @@ final class CallOriginationException extends RuntimeException
         return new self(CallOriginationErrorCode::IDEMPOTENCY_KEY_REUSED, 'This Idempotency-Key was already used with a different request body.', 409);
     }
 
+    public static function concurrentCallLimit(int $retryAfterSeconds): self
+    {
+        return new self(CallOriginationErrorCode::CONCURRENT_CALL_LIMIT, 'Too many calls are in progress. Retry later.', 429, [], $retryAfterSeconds);
+    }
+
+    public static function rateLimit(int $retryAfterSeconds): self
+    {
+        return new self(CallOriginationErrorCode::RATE_LIMIT, 'Too many calls were placed in the last minute. Retry later.', 429, [], $retryAfterSeconds);
+    }
+
     public static function serviceBusy(): self
     {
         return new self(CallOriginationErrorCode::SERVICE_BUSY, 'The service is busy. Retry shortly.', 503, [], 1);
