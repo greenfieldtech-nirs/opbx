@@ -16,12 +16,14 @@ use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\InboundBlacklist;
+use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Services\CallOrigination\OutsideLegPolicy;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -191,8 +193,6 @@ final class PlaceCallOriginationJobTest extends TestCase
             'no rule' => ['destination_not_allowed'],
             'inactive rule' => ['destination_not_allowed'],
             'empty trunk' => ['outbound_route_misconfigured'],
-            'global exact blacklist entry' => ['destination_blocked'],
-            'did-scoped blacklist entry' => ['destination_blocked'],
         ];
     }
 
@@ -200,38 +200,59 @@ final class PlaceCallOriginationJobTest extends TestCase
     public function test_a_refused_destination_fails_with_its_outcome_and_no_provider_request(string $outcome): void
     {
         Http::fake();
-        $name = $this->dataName();
-        match ($name) {
+        match ($this->dataName()) {
             'no rule' => null,
             'inactive rule' => $this->allowRule()->update(['status' => 'inactive']),
             'empty trunk' => $this->allowRule(''),
-            default => $this->blockedNumber($name === 'did-scoped blacklist entry'),
         };
         $call = $this->queuedExternal();
-        $blockedBefore = (int) InboundBlacklist::sum('blocked_count');
 
         $this->runJob($call);
 
         $this->assertNoProviderRequest();
         $this->assertEnds($call, CallOriginationStatus::FAILED, CallOriginationOutcome::from($outcome));
-        $this->assertSame($blockedBefore, (int) InboundBlacklist::sum('blocked_count'));
     }
 
-    private function blockedNumber(bool $didScoped): void
+    /** @return array<string, array{0: string, 1: string, 2: bool}> match type, stored pattern, DID-scoped (the forms of FindAnyActiveMatchTest, SR-08) */
+    public static function blacklistEntries(): array
     {
+        return [
+            'exact +E.164' => ['exact', self::NUMBER, false],
+            'exact digits with country code' => ['exact', '12025550123', false],
+            'exact national digits' => ['exact', '2025550123', false],
+            'exact 00 form' => ['exact', '0012025550123', false],
+            'prefix national' => ['prefix', '202555', false],
+            'prefix with country code' => ['prefix', '1202555', false],
+            'wildcard +E.164' => ['wildcard', '+1202555*', false],
+            'wildcard national' => ['wildcard', '202555*', false],
+            'did-scoped exact' => ['exact', self::NUMBER, true],
+            'did-scoped prefix national' => ['prefix', '202555', true],
+        ];
+    }
+
+    #[DataProvider('blacklistEntries')]
+    public function test_a_blacklisted_destination_in_any_stored_form_fails_destination_blocked(string $type, string $stored, bool $didScoped): void
+    {
+        Http::fake();
         $this->allowRule();
         $entry = InboundBlacklist::create([
             'organization_id' => $this->org->id,
-            'match_type' => 'exact',
-            'caller_id_pattern' => self::NUMBER,
+            'match_type' => $type,
+            'caller_id_pattern' => $stored,
             'is_global' => ! $didScoped,
             'rejection_strategy' => 'drop',
             'status' => 'active',
         ]);
         if ($didScoped) {
-            $did = DidNumber::factory()->create(['organization_id' => $this->org->id]);
-            $entry->didNumbers()->attach($did->id);
+            $entry->didNumbers()->attach(DidNumber::factory()->create(['organization_id' => $this->org->id])->id);
         }
+        $call = $this->queuedExternal();
+
+        $this->runJob($call);
+
+        $this->assertNoProviderRequest();
+        $this->assertEnds($call, CallOriginationStatus::FAILED, CallOriginationOutcome::DESTINATION_BLOCKED);
+        $this->assertSame(0, $entry->fresh()->blocked_count);
     }
 
     public function test_an_own_did_removed_after_the_post_is_checked_as_external(): void
@@ -243,6 +264,51 @@ final class PlaceCallOriginationJobTest extends TestCase
 
         $this->assertNoProviderRequest();
         $this->assertEnds($call, CallOriginationStatus::FAILED, CallOriginationOutcome::DESTINATION_NOT_ALLOWED);
+    }
+
+    public function test_an_own_did_deactivated_after_the_post_is_checked_as_external(): void
+    {
+        Http::fake();
+        DidNumber::factory()->inactive()->create(['organization_id' => $this->org->id, 'phone_number' => self::NUMBER]);
+        $call = $this->queued(['destination_type' => CallOriginationPartyType::OWN_DID, 'destination' => self::NUMBER]);
+
+        $this->runJob($call);
+
+        $this->assertNoProviderRequest();
+        $this->assertEnds($call, CallOriginationStatus::FAILED, CallOriginationOutcome::DESTINATION_NOT_ALLOWED);
+    }
+
+    public function test_a_did_of_another_organization_does_not_make_the_destination_own(): void
+    {
+        Http::fake();
+        DidNumber::factory()->create(['organization_id' => Organization::factory()->create()->id, 'phone_number' => self::NUMBER]);
+        $call = $this->queued(['destination_type' => CallOriginationPartyType::OWN_DID, 'destination' => self::NUMBER]);
+
+        $this->runJob($call);
+
+        $this->assertNoProviderRequest();
+        $this->assertEnds($call, CallOriginationStatus::FAILED, CallOriginationOutcome::DESTINATION_NOT_ALLOWED);
+    }
+
+    // Origin
+
+    public function test_a_row_with_an_outside_origin_is_refused_until_the_origin_checks_exist(): void
+    {
+        Http::fake();
+        $key = $this->keyWith([
+            ['resource' => 'call-originations', 'level' => 'write'],
+            ['resource' => 'call-originations-external', 'level' => 'write'],
+        ])[0];
+        $call = $this->queued([
+            'api_key_id' => $key->id,
+            'origin_type' => CallOriginationPartyType::EXTERNAL,
+            'origin' => '+12025550199',
+        ]);
+
+        $this->runJob($call);
+
+        $this->assertNoProviderRequest();
+        $this->assertEnds($call, CallOriginationStatus::FAILED, CallOriginationOutcome::ORIGIN_NOT_ALLOWED);
     }
 
     // Errors before the provider
@@ -258,7 +324,8 @@ final class PlaceCallOriginationJobTest extends TestCase
 
         $this->assertNoProviderRequest();
         $this->assertEnds($call, CallOriginationStatus::FAILED, CallOriginationOutcome::INTERNAL_ERROR);
-        $this->assertSame(1, $this->loggedAt('warning'));
+        $this->assertSame(1, $this->loggedAt('error'));
+        $this->assertSame(0, $this->loggedAt('warning'));
         $contexts = array_map(fn (MessageLogged $e) => $e->context['exception'] ?? null, $this->logged);
         $this->assertContains(QueryException::class, $contexts);
         $this->assertNoNumberLogged();
@@ -288,6 +355,47 @@ final class PlaceCallOriginationJobTest extends TestCase
         $this->assertEnds($call, CallOriginationStatus::PLACING);
         $this->assertGreaterThanOrEqual(1, $this->loggedAt('warning'));
         $this->assertNoNumberLogged();
+    }
+
+    /** @return array<string, array{0: int, 1: string, 2: CallOriginationStatus, 3: ?CallOriginationOutcome}> */
+    public static function responseShapes(): array
+    {
+        return [
+            '500 with a body' => [500, '{"error":"boom"}', CallOriginationStatus::FAILED, CallOriginationOutcome::PROVIDER_ERROR],
+            '503 with no body' => [503, '', CallOriginationStatus::FAILED, CallOriginationOutcome::PROVIDER_ERROR],
+            '429' => [429, '{}', CallOriginationStatus::FAILED, CallOriginationOutcome::PROVIDER_ERROR],
+            '200 with a non-JSON body' => [200, 'not json', CallOriginationStatus::ORIGIN_RINGING, null],
+            '200 with an empty body' => [200, '', CallOriginationStatus::ORIGIN_RINGING, null],
+        ];
+    }
+
+    /** The client maps every non-2xx to refused and a 2xx without a token to accepted: only a transport failure is unknown. */
+    #[DataProvider('responseShapes')]
+    public function test_each_provider_response_shape_ends_as_the_client_maps_it(int $status, string $body, CallOriginationStatus $expected, ?CallOriginationOutcome $outcome): void
+    {
+        Http::fake(['*/calls/*/application' => Http::response($body, $status)]);
+        $call = $this->queued();
+
+        $this->runJob($call);
+
+        $this->assertEnds($call, $expected, $outcome);
+        $this->assertNull($call->session_token);
+    }
+
+    public function test_a_row_exactly_at_the_cutoff_is_claimed_and_one_second_older_expires(): void
+    {
+        config(['call_origination.max_queue_seconds' => 30]);
+        Carbon::setTestNow('2026-01-01 12:00:30');
+        $this->fakeProviderAccepts();
+        $atCutoff = $this->queued(['created_at' => '2026-01-01 12:00:00']);
+        $past = $this->queued(['created_at' => '2026-01-01 11:59:59']);
+
+        $this->runJob($atCutoff);
+        $this->runJob($past);
+
+        $this->assertEnds($atCutoff, CallOriginationStatus::ORIGIN_RINGING);
+        $this->assertEnds($past, CallOriginationStatus::FAILED, CallOriginationOutcome::EXPIRED);
+        $this->assertCount(1, $this->providerRequests());
     }
 
     public function test_a_throwable_from_the_client_leaves_the_row_placing_with_a_warning(): void

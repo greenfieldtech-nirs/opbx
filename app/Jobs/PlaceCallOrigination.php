@@ -65,40 +65,57 @@ class PlaceCallOrigination implements ShouldQueue
             return;
         }
 
-        // The only gate to the provider. An exception here leaves the row queued for the sweep.
+        // The only gate to the provider. An exception here fails the job, and failed() expires the still-queued row.
         if (! $transitions->claim($call->id, now()->subSeconds(config('call_origination.max_queue_seconds')))) {
             $transitions->expire($call->id);
 
             return;
         }
 
-        try {
-            $refusal = $this->refusal($call, $authorization, $classifier, $policy);
-            if ($refusal === null) {
-                $client = new CloudonixCallsClient(CloudonixSettings::forOrganization($call->organization_id));
-                $payload = $originLegRequest->payload($call);
-            }
-        } catch (Throwable $e) {
-            // Class and id only: the message can hold SQL bindings with the number (F-4).
-            Log::warning('PlaceCallOrigination: failed before the provider call', ['call_origination_id' => $call->id, 'exception' => $e::class]);
-            $refusal = CallOriginationOutcome::INTERNAL_ERROR;
-        }
+        $prepared = $this->prepare($call, $authorization, $classifier, $policy, $originLegRequest);
 
-        if ($refusal !== null) {
-            $transitions->fail($call->id, $refusal);
-            Log::info('PlaceCallOrigination: not placed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
+        if ($prepared instanceof CallOriginationOutcome) {
+            // If this write throws, the row stays placing and holds its limit slot: the same fail-closed end as an unknown outcome (ADR-0005 decision 4).
+            $transitions->fail($call->id, $prepared);
+            Log::info('PlaceCallOrigination: not placed', ['call_origination_id' => $call->id, 'outcome' => $prepared->value]);
 
             return;
         }
 
+        [$client, $payload] = $prepared;
         $this->record($transitions, $call, $this->place($client, $payload, $call->id));
     }
 
     /** A queued row that never ran ends as expired; a placing row is left, the call may exist. */
     public function failed(Throwable $e): void
     {
-        app(CallOriginationTransitions::class)->expire($this->callOriginationId);
         Log::warning('PlaceCallOrigination: job failed', ['call_origination_id' => $this->callOriginationId, 'exception' => $e::class]);
+        app(CallOriginationTransitions::class)->expire($this->callOriginationId);
+    }
+
+    /**
+     * Everything before the provider call: the refusal, or the client and payload to place.
+     * An unexpected fault is an OPBX defect: logged at error with the class and id only (the message can hold SQL bindings with the number, F-4).
+     *
+     * @return CallOriginationOutcome|array{0: CloudonixCallsClient, 1: array<string, mixed>}
+     */
+    private function prepare(
+        CallOrigination $call,
+        OriginationAuthorization $authorization,
+        OriginationClassifier $classifier,
+        OutsideLegPolicy $policy,
+        OriginLegRequest $originLegRequest,
+    ): CallOriginationOutcome|array {
+        try {
+            return $this->refusal($call, $authorization, $classifier, $policy) ?? [
+                new CloudonixCallsClient(CloudonixSettings::forOrganization($call->organization_id)),
+                $originLegRequest->payload($call),
+            ];
+        } catch (Throwable $e) {
+            Log::error('PlaceCallOrigination: failed before the provider call', ['call_origination_id' => $call->id, 'exception' => $e::class]);
+
+            return CallOriginationOutcome::INTERNAL_ERROR;
+        }
     }
 
     private function refusal(
@@ -109,6 +126,11 @@ class PlaceCallOrigination implements ShouldQueue
     ): ?CallOriginationOutcome {
         if (! $authorization->allows($call)) {
             return CallOriginationOutcome::CANCELLED;
+        }
+
+        // shortcut: outside origins are refused until T-016 adds evaluateOrigin (SR-06).
+        if ($call->origin_type !== CallOriginationPartyType::EXTENSION) {
+            return CallOriginationOutcome::ORIGIN_NOT_ALLOWED;
         }
 
         return $this->destinationIsExternal($call, $classifier)
