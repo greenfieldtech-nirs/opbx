@@ -50,14 +50,14 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to get call status from Cloudonix', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
                 } catch (\Exception $e) {
                     Log::error('Exception while getting call status from Cloudonix', [
                         'call_id' => $callId,
-                        'exception' => $e->getMessage(),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -96,14 +96,14 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to get CDR from Cloudonix', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
                 } catch (\Exception $e) {
                     Log::error('Exception while getting CDR from Cloudonix', [
                         'call_id' => $callId,
-                        'exception' => $e->getMessage(),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -138,14 +138,14 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to hangup call', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return false;
                 } catch (\Exception $e) {
                     Log::error('Exception while hanging up call', [
                         'call_id' => $callId,
-                        'exception' => $e->getMessage(),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -182,16 +182,16 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     }
 
                     Log::warning('Failed to list calls from Cloudonix', [
-                        'filters' => $filters,
+                        'filters' => PhoneNumberMask::maskInText(json_encode($filters)),
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
                 } catch (\Exception $e) {
                     Log::error('Exception while listing calls from Cloudonix', [
-                        'filters' => $filters,
-                        'exception' => $e->getMessage(),
+                        'filters' => PhoneNumberMask::maskInText(json_encode($filters)),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -495,7 +495,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 Log::warning('CloudonixClient: Failed to end session', [
                     'session_token' => $sessionToken,
                     'status' => $response->status(),
-                    'body' => $response->body(),
+                    'body' => PhoneNumberMask::maskInText($response->body()),
                 ]);
 
                 return false;
@@ -535,7 +535,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 Log::warning('CloudonixClient: Failed to fork call', [
                     'session_token' => $sessionToken,
                     'status' => $response->status(),
-                    'body' => $response->body(),
+                    'body' => PhoneNumberMask::maskInText($response->body()),
                 ]);
 
                 return false;
@@ -565,12 +565,13 @@ class CloudonixCallsClient extends CloudonixBaseClient
             callback: function () use ($sessionToken, $url) {
                 try {
                     $apiUrl = "/calls/{$this->getDomainUuid()}/sessions/{$sessionToken}/application";
-                    $fullUrl = $this->getBaseUrl().$apiUrl;
+                    // Signed callback URLs carry numbers and a live signature in the query: log scheme, host and path only.
+                    $loggedUrl = explode('?', $url, 2)[0];
 
                     Log::info('CloudonixClient: Switching voice application', [
                         'session_token' => $sessionToken,
-                        'url' => $url,
-                        'api_url' => $fullUrl,
+                        'url' => $loggedUrl,
+                        'api_url' => $this->getBaseUrl().$apiUrl,
                     ]);
 
                     $response = $this->client()
@@ -579,7 +580,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     if ($response->successful()) {
                         Log::info('CloudonixClient: Voice application switched successfully', [
                             'session_token' => $sessionToken,
-                            'url' => $url,
+                            'url' => $loggedUrl,
                         ]);
 
                         return true;
@@ -587,17 +588,17 @@ class CloudonixCallsClient extends CloudonixBaseClient
 
                     Log::warning('CloudonixClient: Failed to switch voice application', [
                         'session_token' => $sessionToken,
-                        'url' => $url,
+                        'url' => $loggedUrl,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return false;
                 } catch (\Exception $e) {
                     Log::error('CloudonixClient: Exception while switching voice application', [
                         'session_token' => $sessionToken,
-                        'url' => $url,
-                        'exception' => $e->getMessage(),
+                        'url' => $loggedUrl,
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;

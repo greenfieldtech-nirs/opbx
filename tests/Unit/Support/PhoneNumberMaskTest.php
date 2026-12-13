@@ -14,10 +14,28 @@ class PhoneNumberMaskTest extends TestCase
         $this->assertSame('***0123', PhoneNumberMask::mask('+15550100123'));
     }
 
-    public function test_short_values_are_fully_masked(): void
+    public function test_values_below_seven_digits_are_not_personal_data_and_stay_readable(): void
     {
-        $this->assertSame('***', PhoneNumberMask::mask('8000'));
-        $this->assertSame('***', PhoneNumberMask::mask('12'));
+        $this->assertSame('8000', PhoneNumberMask::mask('8000'));
+        $this->assertSame('123456', PhoneNumberMask::mask('123456'));
+        $this->assertSame('***4567', PhoneNumberMask::mask('1234567'));
+    }
+
+    public function test_short_values_that_are_not_a_bare_number_are_masked(): void
+    {
+        $this->assertSame('+1 234', PhoneNumberMask::mask('+1 234'));
+        $this->assertSame('***', PhoneNumberMask::mask('Alice 12'));
+        $this->assertSame('***', PhoneNumberMask::mask('sip:1002@pbx.example'));
+    }
+
+    public function test_values_without_digits_are_fully_masked(): void
+    {
+        $this->assertSame('***', PhoneNumberMask::mask('anonymous'));
+    }
+
+    public function test_mask_in_text_masks_percent_encoded_separators(): void
+    {
+        $this->assertSame('n=***0123&m=***0123', PhoneNumberMask::maskInText('n=+1%20202%20555%200123&m=1%2d202%2D555%2D0123'));
     }
 
     public function test_null_and_empty_pass_through(): void

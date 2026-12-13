@@ -10,6 +10,7 @@ use App\Models\Extension;
 use App\Scopes\OrganizationScope;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\InboundBlacklist\InboundBlacklistService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -68,8 +69,8 @@ class VoiceRoutingManager
 
         Log::info('VoiceRoutingManager: Handling call routing', [
             'direction' => $direction,
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
             'org_id' => $orgId,
         ]);
 
@@ -103,8 +104,8 @@ class VoiceRoutingManager
         $request->merge(['_call_category' => 'internal']);
 
         Log::info('VoiceRoutingManager: Subscriber direction call', [
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
             'org_id' => $orgId,
         ]);
 
@@ -127,8 +128,8 @@ class VoiceRoutingManager
         }
 
         Log::info('VoiceRoutingManager: No destination found for subscriber call', [
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
             'org_id' => $orgId,
         ]);
 
@@ -152,16 +153,16 @@ class VoiceRoutingManager
         $orgId = (int) $request->input('_organization_id');
 
         Log::info('VoiceRoutingManager: Inbound direction call', [
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
             'org_id' => $orgId,
         ]);
 
         // Validate required parameters
         if (empty($to) || empty($from)) {
             Log::warning('VoiceRoutingManager: Missing required call parameters', [
-                'to' => $to,
-                'from' => $from,
+                'to' => PhoneNumberMask::mask($to),
+                'from' => PhoneNumberMask::mask($from),
             ]);
 
             return $this->createErrorResponse('Missing call parameters');
@@ -178,7 +179,7 @@ class VoiceRoutingManager
             $blacklistCheck = $this->inboundBlacklistService->isBlacklisted($from, $did->id, $orgId);
             if ($blacklistCheck) {
                 Log::info('VoiceRoutingManager: Caller is blacklisted', [
-                    'from' => $from,
+                    'from' => PhoneNumberMask::mask($from),
                     'did_id' => $did->id,
                 ]);
 
@@ -190,7 +191,7 @@ class VoiceRoutingManager
         $isFromAssigned = $this->inboundRouting->isAssignedPhoneNumber($from, $orgId);
 
         Log::info('VoiceRoutingManager: Call type determination', [
-            'from' => $from,
+            'from' => PhoneNumberMask::mask($from),
             'is_from_assigned' => $isFromAssigned,
         ]);
 
@@ -221,8 +222,8 @@ class VoiceRoutingManager
         $request->merge(['_call_category' => 'internal']);
 
         Log::debug('VoiceRoutingManager: Processing internal call from DID', [
-            'from_did' => $from,
-            'to' => $to,
+            'from_did' => PhoneNumberMask::mask($from),
+            'to' => PhoneNumberMask::mask($to),
         ]);
 
         // 1. Try extension routing first (direct extension dial)
@@ -244,8 +245,8 @@ class VoiceRoutingManager
         }
 
         Log::info('VoiceRoutingManager: No destination found for internal DID call', [
-            'from_did' => $from,
-            'to' => $to,
+            'from_did' => PhoneNumberMask::mask($from),
+            'to' => PhoneNumberMask::mask($to),
         ]);
 
         return $this->createErrorResponse('Extension not found');
@@ -271,8 +272,8 @@ class VoiceRoutingManager
         $request->merge(['_call_category' => 'inbound']);
 
         Log::info('VoiceRoutingManager: Processing external inbound call to DID', [
-            'from_external' => $from,
-            'to_did' => $to,
+            'from_external' => PhoneNumberMask::mask($from),
+            'to_did' => PhoneNumberMask::mask($to),
         ]);
 
         // Route ONLY to the configured destination for this specific DID
@@ -282,8 +283,8 @@ class VoiceRoutingManager
         }
 
         Log::info('VoiceRoutingManager: No destination configured for DID', [
-            'from_external' => $from,
-            'to_did' => $to,
+            'from_external' => PhoneNumberMask::mask($from),
+            'to_did' => PhoneNumberMask::mask($to),
         ]);
 
         return $this->createErrorResponse('DID destination not configured');
@@ -305,8 +306,8 @@ class VoiceRoutingManager
         $orgId = (int) $request->input('_organization_id');
 
         Log::debug('VoiceRoutingManager: Outbound direction call', [
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
         ]);
 
         // Try outbound routing via whitelist
@@ -316,8 +317,8 @@ class VoiceRoutingManager
         }
 
         Log::info('VoiceRoutingManager: Outbound call not allowed', [
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
         ]);
 
         return $this->createErrorResponse('Outbound call not permitted');
@@ -342,8 +343,8 @@ class VoiceRoutingManager
         $request->merge(['_call_category' => 'internal']);
 
         Log::debug('VoiceRoutingManager: Application direction call', [
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
         ]);
 
         // Use the same logic as subscriber direction calls
@@ -366,8 +367,8 @@ class VoiceRoutingManager
         }
 
         Log::info('VoiceRoutingManager: No destination found for application call', [
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
         ]);
 
         return $this->createErrorResponse('Extension not found');
@@ -402,7 +403,7 @@ class VoiceRoutingManager
     private function handleExtensionRouting(Request $request, string $to, int $orgId): ?Response
     {
         Log::debug('VoiceRoutingManager: Checking for extension', [
-            'to' => $to,
+            'to' => PhoneNumberMask::mask($to),
             'org_id' => $orgId,
         ]);
 

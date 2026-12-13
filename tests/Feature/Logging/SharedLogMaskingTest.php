@@ -6,7 +6,10 @@ namespace Tests\Feature\Logging;
 
 use App\Models\CallQueue;
 use App\Models\CloudonixSettings;
+use App\Models\DidNumber;
+use App\Models\Extension;
 use App\Models\Organization;
+use App\Models\OutboundWhitelist;
 use App\Models\QueueCall;
 use App\Services\CloudonixClient\CloudonixCallsClient;
 use App\Services\PhoneNumberService;
@@ -30,6 +33,11 @@ class SharedLogMaskingTest extends TestCase
 
     private const DIGITS = '15550100123';
 
+    // A number libphonenumber accepts, for the routing paths that parse it.
+    private const ROUTED_NUMBER = '+12025550123';
+
+    private const ROUTED_DIGITS = '12025550123';
+
     /** @var array<int, string> */
     private array $captured = [];
 
@@ -42,16 +50,19 @@ class SharedLogMaskingTest extends TestCase
         config(['cloudonix.api.base_url' => 'https://cx.test']);
         Cache::flush();
         Event::listen(MessageLogged::class, function (MessageLogged $event): void {
-            $this->captured[] = $event->message.' '.json_encode($event->context);
+            // SR-12 covers info and above; debug lines are off in production.
+            if ($event->level !== 'debug') {
+                $this->captured[] = $event->message.' '.json_encode($event->context);
+            }
             $this->contexts[$event->message] = $event->context;
         });
     }
 
-    private function assertNoFullNumberLogged(): void
+    private function assertNoFullNumberLogged(string $digits = self::DIGITS): void
     {
         $this->assertNotEmpty($this->captured, 'expected the path to log something');
         foreach ($this->captured as $line) {
-            $this->assertStringNotContainsString(self::DIGITS, preg_replace('/\D/', '', $line));
+            $this->assertStringNotContainsString($digits, preg_replace('/\D/', '', $line), $line);
         }
     }
 
@@ -173,6 +184,204 @@ class SharedLogMaskingTest extends TestCase
 
         $this->assertLogged('Voice webhook: Organization not found for domain');
         $this->assertNoFullNumberLogged();
+    }
+
+    private function voiceOrg(): Organization
+    {
+        $org = Organization::factory()->create(['status' => 'active']);
+        CloudonixSettings::factory()->create([
+            'organization_id' => $org->id,
+            'domain_name' => 'a.example.com',
+            'domain_requests_api_key' => 'tokenA',
+        ]);
+        Extension::factory()->create(['organization_id' => $org->id, 'extension_number' => '1001', 'status' => 'active']);
+        Extension::factory()->create(['organization_id' => $org->id, 'extension_number' => '1002', 'status' => 'active']);
+
+        return $org;
+    }
+
+    private function routeSubscriberCall(string $to, string $from): void
+    {
+        $this->postJson('/api/voice/route', [
+            'Domain' => 'a.example.com',
+            'Direction' => 'subscriber',
+            'To' => $to,
+            'From' => $from,
+            'CallSid' => 'call-1',
+        ], ['Authorization' => 'Bearer tokenA'])->assertOk();
+    }
+
+    public function test_subscriber_call_to_external_number_logs_no_number(): void
+    {
+        $org = $this->voiceOrg();
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => '+1',
+            'outbound_trunk_name' => 'trunk-us',
+            'status' => 'active',
+        ]);
+
+        $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
+
+        $this->assertLogged('OutboundRoutingService: Routing outbound call via trunk');
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_outbound_caller_id_is_logged_masked(): void
+    {
+        $org = $this->voiceOrg();
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => '+1',
+            'outbound_trunk_name' => 'trunk-us',
+            'status' => 'active',
+        ]);
+        $callerDid = DidNumber::factory()->create([
+            'organization_id' => $org->id,
+            'phone_number' => '+12025550199',
+            'routing_type' => 'ring_group',
+            'routing_config' => ['ring_group_id' => 1],
+            'status' => 'active',
+        ]);
+        Extension::withoutGlobalScopes()->where('organization_id', $org->id)->where('extension_number', '1001')
+            ->update(['default_caller_id_did_id' => $callerDid->id]);
+
+        $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
+
+        $message = 'OutboundRoutingService: Resolved outbound caller ID';
+        $this->assertLogged($message);
+        $this->assertSame('***0199', $this->contexts[$message]['caller_id']);
+    }
+
+    /** @return array<string, array{0: string, 1: string}> branch => [where the caller-ID DID is configured, log message] */
+    public static function callerIdBranches(): array
+    {
+        return [
+            'extension DID' => ['extension', 'OutboundCallerIdResolver: resolved from extension caller ID'],
+            'whitelist rule DID' => ['whitelist', 'OutboundCallerIdResolver: resolved from whitelist caller ID'],
+            'organization default DID' => ['organization', 'OutboundCallerIdResolver: resolved from organization default caller ID'],
+        ];
+    }
+
+    #[DataProvider('callerIdBranches')]
+    public function test_caller_id_resolver_logs_no_full_caller_id(string $branch, string $message): void
+    {
+        $org = $this->voiceOrg();
+        $whitelist = OutboundWhitelist::factory()->create([
+            'organization_id' => $org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => '+1',
+            'outbound_trunk_name' => 'trunk-us',
+            'status' => 'active',
+        ]);
+        $callerDid = DidNumber::factory()->create([
+            'organization_id' => $org->id,
+            'phone_number' => '+12025550199',
+            'routing_type' => 'ring_group',
+            'routing_config' => ['ring_group_id' => 1],
+            'status' => 'active',
+        ]);
+        match ($branch) {
+            'extension' => Extension::withoutGlobalScopes()->where('organization_id', $org->id)
+                ->where('extension_number', '1001')->update(['default_caller_id_did_id' => $callerDid->id]),
+            'whitelist' => $whitelist->update(['default_caller_id_did_id' => $callerDid->id]),
+            'organization' => $org->update(['settings' => ['default_outbound_caller_id_did_id' => $callerDid->id]]),
+        };
+
+        $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
+
+        $this->assertLogged($message);
+        $this->assertSame('***0199', $this->contexts[$message]['caller_id']);
+        $this->assertNoFullNumberLogged('12025550199');
+    }
+
+    public function test_switch_voice_application_logs_the_url_without_its_query(): void
+    {
+        Http::fake(['cx.test/*' => Http::response('nope', 500)]);
+
+        $this->callsClient()->switchVoiceApplication('tok', 'https://app.test/api/voice/x?sd='.self::ROUTED_DIGITS.'&sig=abc123');
+
+        $this->assertLogged('CloudonixClient: Switching voice application');
+        $this->assertLogged('CloudonixClient: Failed to switch voice application');
+        $this->assertSame('https://app.test/api/voice/x', $this->contexts['CloudonixClient: Failed to switch voice application']['url']);
+        foreach ($this->captured as $line) {
+            $this->assertStringNotContainsString('sd=', $line);
+            $this->assertStringNotContainsString('sig=', $line);
+        }
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_provider_exception_message_is_logged_masked(): void
+    {
+        Http::fake(['cx.test/*' => fn () => throw new \RuntimeException('cannot reach '.self::ROUTED_NUMBER)]);
+
+        try {
+            $this->callsClient()->getCallStatus('c1');
+        } catch (\RuntimeException) {
+            // The client rethrows after logging; the log line is what this test checks.
+        }
+
+        $this->assertLogged('Exception while getting call status from Cloudonix');
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_list_calls_filters_are_logged_masked(): void
+    {
+        Http::fake(['cx.test/*' => Http::response('nope', 500)]);
+
+        $this->callsClient()->listCalls(['to' => self::ROUTED_NUMBER]);
+
+        $this->assertLogged('Failed to list calls from Cloudonix');
+        $this->assertStringContainsString('***0123', json_encode($this->contexts['Failed to list calls from Cloudonix']));
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_rejected_subscriber_call_to_external_number_logs_no_number(): void
+    {
+        $this->voiceOrg();
+
+        $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
+
+        $this->assertLogged('OutboundRoutingService: Call rejected - destination not in outbound whitelist');
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_subscriber_call_to_extension_logs_no_number(): void
+    {
+        $this->voiceOrg();
+
+        $this->routeSubscriberCall('1002', self::ROUTED_NUMBER);
+
+        $this->assertLogged('VoiceRoutingManager: Subscriber direction call');
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    /** @return array<string, array{0: \Closure, 1: string}> */
+    public static function failingClientCalls(): array
+    {
+        return [
+            'call status' => [fn ($c) => $c->getCallStatus('c1'), 'Failed to get call status from Cloudonix'],
+            'cdr' => [fn ($c) => $c->getCallCdr('c1'), 'Failed to get CDR from Cloudonix'],
+            'hangup' => [fn ($c) => $c->hangupCall('c1'), 'Failed to hangup call'],
+            'list calls' => [fn ($c) => $c->listCalls(), 'Failed to list calls from Cloudonix'],
+            'end session' => [fn ($c) => $c->endSession('tok'), 'CloudonixClient: Failed to end session'],
+            'fork call' => [fn ($c) => $c->forkCall('tok', ['number' => self::ROUTED_NUMBER], ['number' => self::ROUTED_NUMBER]), 'CloudonixClient: Failed to fork call'],
+            'switch voice app' => [fn ($c) => $c->switchVoiceApplication('tok', 'https://app.test/x'), 'CloudonixClient: Failed to switch voice application'],
+        ];
+    }
+
+    #[DataProvider('failingClientCalls')]
+    public function test_failing_provider_response_body_is_logged_masked(\Closure $call, string $message): void
+    {
+        Http::fake(['cx.test/*' => Http::response('error for '.self::ROUTED_NUMBER, 500)]);
+
+        $call($this->callsClient());
+
+        $this->assertLogged($message);
+        $this->assertStringContainsString('***0123', json_encode($this->contexts[$message]));
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
     }
 
     public function test_unparseable_number_in_phone_service_logs_no_number(): void

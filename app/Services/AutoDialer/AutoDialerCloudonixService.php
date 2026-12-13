@@ -23,6 +23,7 @@ use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\PhoneNumberService;
 use App\Services\VoiceRouting\AlbsDistributionService;
 use App\Services\VoiceRouting\OutboundRoutingService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -96,7 +97,7 @@ class AutoDialerCloudonixService
             Log::info('AutoDialer: Initiating call via Cloudonix', [
                 'campaign_id' => $campaign->id,
                 'destination_id' => $destination->id,
-                'phone_number' => substr($destination->phone_number, 0, 8).'...',
+                'phone_number' => PhoneNumberMask::mask($destination->phone_number),
                 'routing_type' => $campaign->routing_destination_type,
                 'amd_actions' => [
                     'voicemail' => $campaign->action_voicemail,
@@ -141,15 +142,14 @@ class AutoDialerCloudonixService
             Log::error('AutoDialer: Exception while initiating call', [
                 'campaign_id' => $campaign->id,
                 'destination_id' => $destination->id,
-                'exception' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'exception' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return [
                 'success' => false,
                 'call_id' => null,
                 'session_token' => null,
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ];
         }
     }
@@ -304,7 +304,7 @@ class AutoDialerCloudonixService
             Log::error('AutoDialer: Failed to generate CXML for campaign', [
                 'campaign_id' => $campaign->id,
                 'routing_type' => $campaign->routing_destination_type?->value ?? 'unknown',
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return $this->buildHangupCxml();
@@ -605,7 +605,7 @@ class AutoDialerCloudonixService
         } catch (\InvalidArgumentException $e) {
             Log::error('AutoDialer: Failed to build WebSocket URL for ALB', [
                 'ai_assistant_id' => $aiAssistant->id,
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return $this->buildHangupCxml();
@@ -964,7 +964,7 @@ XML;
         if ($whitelistEntry === null) {
             Log::info('AutoDialer: No outbound whitelist rule matched, letting Cloudonix determine trunk', [
                 'campaign_id' => $campaign->id,
-                'destination' => $destination->phone_number,
+                'destination' => PhoneNumberMask::mask($destination->phone_number),
                 'organization_id' => $campaign->organization_id,
             ]);
 
@@ -982,7 +982,7 @@ XML;
 
         Log::info('AutoDialer: Using outbound trunk from whitelist', [
             'campaign_id' => $campaign->id,
-            'destination' => $destination->phone_number,
+            'destination' => PhoneNumberMask::mask($destination->phone_number),
             'trunk' => $whitelistEntry->outbound_trunk_name,
             'whitelist_entry_id' => $whitelistEntry->id,
         ]);
@@ -1006,7 +1006,8 @@ XML;
 
         if ($data !== null) {
             Log::info('AutoDialer: Cloudonix API call successful', [
-                'response' => $data,
+                'call_id' => $data['id'] ?? $data['callId'] ?? null,
+                'session_token' => $data['token'] ?? null,
             ]);
         }
 
