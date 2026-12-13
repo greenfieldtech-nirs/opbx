@@ -21,6 +21,13 @@ class PhoneNumberMaskTest extends TestCase
         $this->assertSame('***4567', PhoneNumberMask::mask('1234567'));
     }
 
+    public function test_short_values_that_are_not_a_bare_number_are_masked(): void
+    {
+        $this->assertSame('+1 234', PhoneNumberMask::mask('+1 234'));
+        $this->assertSame('***', PhoneNumberMask::mask('Alice 12'));
+        $this->assertSame('***', PhoneNumberMask::mask('sip:1002@pbx.example'));
+    }
+
     public function test_values_without_digits_are_fully_masked(): void
     {
         $this->assertSame('***', PhoneNumberMask::mask('anonymous'));

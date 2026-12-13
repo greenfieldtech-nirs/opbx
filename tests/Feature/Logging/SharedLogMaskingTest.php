@@ -255,6 +255,48 @@ class SharedLogMaskingTest extends TestCase
         $this->assertSame('***0199', $this->contexts[$message]['caller_id']);
     }
 
+    /** @return array<string, array{0: string, 1: string}> branch => [where the caller-ID DID is configured, log message] */
+    public static function callerIdBranches(): array
+    {
+        return [
+            'extension DID' => ['extension', 'OutboundCallerIdResolver: resolved from extension caller ID'],
+            'whitelist rule DID' => ['whitelist', 'OutboundCallerIdResolver: resolved from whitelist caller ID'],
+            'organization default DID' => ['organization', 'OutboundCallerIdResolver: resolved from organization default caller ID'],
+        ];
+    }
+
+    #[DataProvider('callerIdBranches')]
+    public function test_caller_id_resolver_logs_no_full_caller_id(string $branch, string $message): void
+    {
+        $org = $this->voiceOrg();
+        $whitelist = OutboundWhitelist::factory()->create([
+            'organization_id' => $org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => '+1',
+            'outbound_trunk_name' => 'trunk-us',
+            'status' => 'active',
+        ]);
+        $callerDid = DidNumber::factory()->create([
+            'organization_id' => $org->id,
+            'phone_number' => '+12025550199',
+            'routing_type' => 'ring_group',
+            'routing_config' => ['ring_group_id' => 1],
+            'status' => 'active',
+        ]);
+        match ($branch) {
+            'extension' => Extension::withoutGlobalScopes()->where('organization_id', $org->id)
+                ->where('extension_number', '1001')->update(['default_caller_id_did_id' => $callerDid->id]),
+            'whitelist' => $whitelist->update(['default_caller_id_did_id' => $callerDid->id]),
+            'organization' => $org->update(['settings' => ['default_outbound_caller_id_did_id' => $callerDid->id]]),
+        };
+
+        $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
+
+        $this->assertLogged($message);
+        $this->assertSame('***0199', $this->contexts[$message]['caller_id']);
+        $this->assertNoFullNumberLogged('12025550199');
+    }
+
     public function test_switch_voice_application_logs_the_url_without_its_query(): void
     {
         Http::fake(['cx.test/*' => Http::response('nope', 500)]);

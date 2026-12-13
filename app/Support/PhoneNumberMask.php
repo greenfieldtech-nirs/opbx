@@ -37,9 +37,10 @@ final class PhoneNumberMask
             return self::MASK;
         }
 
-        // Below the number threshold (extensions, short codes) the value is not personal data.
+        // A bare short number (extension, short code) is not personal data. Anything else
+        // below the threshold (a name, a SIP URI) may carry other data and is masked.
         if (strlen($digits) < self::MIN_NUMBER_DIGITS) {
-            return (string) $number;
+            return preg_match('/^\+?[\d\s().-]+$/', (string) $number) === 1 ? (string) $number : self::MASK;
         }
 
         return self::MASK.substr($digits, -self::VISIBLE_DIGITS);
