@@ -208,6 +208,67 @@ final class OriginationAuthorizationTest extends TestCase
         return ['forward' => [ExtensionType::FORWARD], 'custom logic' => [ExtensionType::CUSTOM_LOGIC]];
     }
 
+    public function test_a_user_destination_needs_no_external_grant(): void
+    {
+        $this->assertTrue($this->authorization->allows($this->row($this->key([['resource' => 'call-originations', 'level' => 'write']]))));
+    }
+
+    public function test_a_missing_destination_extension_refuses_the_row(): void
+    {
+        $this->assertFalse($this->authorization->allows($this->row($this->fullKey(), ['destination' => '999'])));
+    }
+
+    public function test_an_inactive_destination_extension_refuses_the_row(): void
+    {
+        $this->extension('102')->forceFill(['status' => 'inactive'])->save();
+
+        $this->assertFalse($this->authorization->allows($this->row($this->fullKey())));
+    }
+
+    public function test_an_external_destination_needs_no_extension(): void
+    {
+        $row = $this->row($this->key([['resource' => 'call-originations', 'level' => 'write']]), [
+            'destination_type' => CallOriginationPartyType::EXTERNAL,
+            'destination' => '+12025550123',
+        ]);
+
+        $this->assertTrue($this->authorization->allows($row));
+    }
+
+    public function test_the_grants_are_read_fresh_not_from_a_loaded_relation(): void
+    {
+        $key = $this->fullKey();
+        $row = $this->row($key);
+        $row->load('apiKey.permissions');
+        ApiKeyPermission::where('api_key_id', $key->id)->where('resource', 'call-originations')->delete();
+
+        $this->assertFalse($this->authorization->allows($row));
+    }
+
+    public function test_a_key_of_another_organization_refuses_the_row(): void
+    {
+        $other = Organization::factory()->create();
+        [$foreignKey] = app(ApiKeyService::class)->create(
+            organizationId: $other->id, name: 'crm', permissions: [['resource' => 'call-originations', 'level' => 'write']], createdBy: null,
+        );
+
+        $this->assertFalse($this->authorization->allows($this->row($foreignKey)));
+    }
+
+    public function test_an_origin_extension_of_another_organization_does_not_count(): void
+    {
+        Extension::factory()->withUser()->create(['organization_id' => Organization::factory()->create()->id, 'extension_number' => '555']);
+
+        $this->assertFalse($this->authorization->allows($this->row($this->fullKey(), ['origin' => '555'])));
+    }
+
+    public function test_a_destination_extension_of_another_organization_does_not_count(): void
+    {
+        Extension::factory()->withUser()->create(['organization_id' => Organization::factory()->create()->id, 'extension_number' => '556']);
+
+        $this->assertFalse($this->authorization->allows($this->row($this->fullKey(), ['destination' => '556'])));
+    }
+
     public function test_an_external_origin_needs_the_external_grant(): void
     {
         $attributes = ['origin_type' => CallOriginationPartyType::EXTERNAL, 'origin' => '+12025550123'];

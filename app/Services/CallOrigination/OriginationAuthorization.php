@@ -72,9 +72,11 @@ class OriginationAuthorization
 
     private function allowsRow(CallOrigination $row): bool
     {
-        $key = $row->apiKey;
+        // Fresh, not $row->apiKey: a relation loaded earlier could still hold a grant removed since.
+        $key = ApiKey::with('permissions')->find($row->api_key_id);
 
         if (! $this->keyIsLive($key)
+            || $key->organization_id !== $row->organization_id
             || ! $this->hasOriginationGrant($key)
             || ! $this->organizationIsActive(Organization::find($row->organization_id))
             || ! $this->voiceIsConfigured(CloudonixSettings::forOrganization($row->organization_id))) {
@@ -83,11 +85,26 @@ class OriginationAuthorization
 
         $externalOrigin = $row->origin_type !== CallOriginationPartyType::EXTENSION;
 
-        if (($externalOrigin || $this->destinationExtensionDialsOutward($row)) && ! $this->hasExternalGrant($key)) {
-            return false;
+        return $this->destinationIsServable($row, $key, $externalOrigin)
+            && ($externalOrigin || $this->originExtensionCanCall($row));
+    }
+
+    /** An extension destination must still exist and be active (the POST's 422); one that dials outward needs the external grant. */
+    private function destinationIsServable(CallOrigination $row, ApiKey $key, bool $externalOrigin): bool
+    {
+        $needsExternalGrant = $externalOrigin;
+
+        if ($row->destination_type === CallOriginationPartyType::EXTENSION) {
+            $destination = $this->extensionNumbered($row->organization_id, $row->destination);
+
+            if ($destination === null || ! $destination->isActive()) {
+                return false;
+            }
+
+            $needsExternalGrant = $needsExternalGrant || $this->destinationDialsOutward($destination);
         }
 
-        return $externalOrigin || $this->originExtensionCanCall($row);
+        return ! $needsExternalGrant || $this->hasExternalGrant($key);
     }
 
     private function originExtensionCanCall(CallOrigination $row): bool
@@ -97,18 +114,8 @@ class OriginationAuthorization
         return $origin !== null && $this->originExtensionIsActive($origin) && $this->originExtensionTypeCanCall($origin);
     }
 
-    private function destinationExtensionDialsOutward(CallOrigination $row): bool
-    {
-        if ($row->destination_type !== CallOriginationPartyType::EXTENSION) {
-            return false;
-        }
-
-        $destination = $this->extensionNumbered($row->organization_id, $row->destination);
-
-        return $destination !== null && $this->destinationDialsOutward($destination);
-    }
-
-    private function extensionNumbered(int $organizationId, string $number): ?Extension
+    /** The one extension lookup, scoped to the organization explicitly (the global scope is bypassed in a job). */
+    public function extensionNumbered(int $organizationId, string $number): ?Extension
     {
         return Extension::where('organization_id', $organizationId)->where('extension_number', $number)->first();
     }

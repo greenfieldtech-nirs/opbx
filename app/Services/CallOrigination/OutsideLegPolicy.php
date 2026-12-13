@@ -25,7 +25,7 @@ class OutsideLegPolicy
             throw match ($refusal) {
                 CallOriginationOutcome::DESTINATION_NOT_ALLOWED => CallOriginationException::destinationNotAllowed(),
                 CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED => CallOriginationException::outboundRouteMisconfigured(),
-                default => CallOriginationException::destinationBlocked(),
+                CallOriginationOutcome::DESTINATION_BLOCKED => CallOriginationException::destinationBlocked(),
             };
         }
     }

@@ -192,9 +192,7 @@ class CallOriginationService
     /** Scoped to the organization: another organization's extension answers exactly like one that exists nowhere. */
     private function extensionOf(int $organizationId, ClassifiedValue $value, string $field): Extension
     {
-        return Extension::where('organization_id', $organizationId)
-            ->where('extension_number', $value->number)
-            ->first() ?? throw CallOriginationException::unknownExtension($field);
+        return $this->authorization->extensionNumbered($organizationId, $value->number) ?? throw CallOriginationException::unknownExtension($field);
     }
 
     /** The client throws on missing credentials; that is a configuration refusal, not a provider outcome. */
