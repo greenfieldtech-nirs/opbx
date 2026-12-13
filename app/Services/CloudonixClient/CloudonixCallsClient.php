@@ -50,7 +50,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to get call status from Cloudonix', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
@@ -96,7 +96,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to get CDR from Cloudonix', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
@@ -138,7 +138,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to hangup call', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return false;
@@ -184,7 +184,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to list calls from Cloudonix', [
                         'filters' => $filters,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
@@ -495,7 +495,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 Log::warning('CloudonixClient: Failed to end session', [
                     'session_token' => $sessionToken,
                     'status' => $response->status(),
-                    'body' => $response->body(),
+                    'body' => PhoneNumberMask::maskInText($response->body()),
                 ]);
 
                 return false;
@@ -535,7 +535,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 Log::warning('CloudonixClient: Failed to fork call', [
                     'session_token' => $sessionToken,
                     'status' => $response->status(),
-                    'body' => $response->body(),
+                    'body' => PhoneNumberMask::maskInText($response->body()),
                 ]);
 
                 return false;
@@ -589,7 +589,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                         'session_token' => $sessionToken,
                         'url' => $url,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return false;

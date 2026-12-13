@@ -23,6 +23,7 @@ use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\PhoneNumberService;
 use App\Services\VoiceRouting\AlbsDistributionService;
 use App\Services\VoiceRouting\OutboundRoutingService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -96,7 +97,7 @@ class AutoDialerCloudonixService
             Log::info('AutoDialer: Initiating call via Cloudonix', [
                 'campaign_id' => $campaign->id,
                 'destination_id' => $destination->id,
-                'phone_number' => substr($destination->phone_number, 0, 8).'...',
+                'phone_number' => PhoneNumberMask::mask($destination->phone_number),
                 'routing_type' => $campaign->routing_destination_type,
                 'amd_actions' => [
                     'voicemail' => $campaign->action_voicemail,
