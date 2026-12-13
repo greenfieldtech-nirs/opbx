@@ -171,7 +171,8 @@ class CallOriginationService
         return match ($destination->kind) {
             OriginationValueKind::EXTENSION => [$this->destinationExtension($key, $destination)->extension_number, CallOriginationPartyType::EXTENSION],
             OriginationValueKind::EXTERNAL => $this->externalDestination($key->organization_id, $destination),
-            default => [$destination->number, CallOriginationPartyType::OWN_DID],
+            OriginationValueKind::OWN_DID => [$destination->number, CallOriginationPartyType::OWN_DID],
+            OriginationValueKind::INVALID => throw CallOriginationException::invalidNumber('destination'),
         };
     }
 

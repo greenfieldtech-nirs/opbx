@@ -21,7 +21,8 @@ class OutsideLegPolicy
         $rule = $this->outboundRouting->findOutboundWhitelistEntry($organizationId, $e164Number)
             ?? throw CallOriginationException::destinationNotAllowed();
 
-        if (empty($rule->outbound_trunk_name)) {
+        // Not empty(): a trunk named "0" is valid.
+        if ($rule->outbound_trunk_name === null || $rule->outbound_trunk_name === '') {
             throw CallOriginationException::outboundRouteMisconfigured();
         }
 

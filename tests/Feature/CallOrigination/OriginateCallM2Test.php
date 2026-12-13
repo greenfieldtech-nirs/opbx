@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallOrigination;
 
+use App\Enums\OriginationValueKind;
 use App\Models\CallOrigination;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
+use App\Services\CallOrigination\CallOriginationException;
+use App\Services\CallOrigination\CallOriginationService;
+use App\Services\CallOrigination\ClassifiedValue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -87,6 +91,16 @@ final class OriginateCallM2Test extends TestCase
         return $this->postJson($payload['url'], ['Session' => self::PROVIDER_TOKEN])->assertOk()->getContent();
     }
 
+    /** The connect answer is one Dial to the destination on the rule's trunk, presenting this caller ID. */
+    private function assertDialsOnTrunkWithCallerId(string $callerId): void
+    {
+        $dial = simplexml_load_string($this->connectCxml())->Dial;
+
+        $this->assertSame(self::TRUNK, (string) $dial['trunks']);
+        $this->assertSame($callerId, (string) $dial['callerId']);
+        $this->assertSame(self::NUMBER, trim((string) $dial->Number));
+    }
+
     public function test_a_matching_rule_gets_202_and_rings_the_origin_extension_only(): void
     {
         $this->rule();
@@ -109,11 +123,7 @@ final class OriginateCallM2Test extends TestCase
         $this->extension('101')->forceFill(['default_caller_id_did_id' => $this->did('+12025550112')->id])->save();
         $this->toNumber()->assertStatus(202);
 
-        $cxml = $this->connectCxml();
-
-        $this->assertStringContainsString(self::NUMBER, $cxml);
-        $this->assertStringContainsString(self::TRUNK, $cxml);
-        $this->assertStringContainsString('+12025550112', $cxml);
+        $this->assertDialsOnTrunkWithCallerId('+12025550112');
     }
 
     public function test_connect_falls_back_to_the_rule_did_as_caller_id(): void
@@ -121,10 +131,7 @@ final class OriginateCallM2Test extends TestCase
         $this->rule(['default_caller_id_did_id' => $this->did('+12025550111')->id]);
         $this->toNumber()->assertStatus(202);
 
-        $cxml = $this->connectCxml();
-
-        $this->assertStringContainsString(self::TRUNK, $cxml);
-        $this->assertStringContainsString('+12025550111', $cxml);
+        $this->assertDialsOnTrunkWithCallerId('+12025550111');
     }
 
     public function test_connect_falls_back_to_the_organization_default_as_caller_id(): void
@@ -133,7 +140,7 @@ final class OriginateCallM2Test extends TestCase
         $this->org->forceFill(['settings' => ['default_outbound_caller_id_did_id' => $this->did('+12025550113')->id]])->save();
         $this->toNumber()->assertStatus(202);
 
-        $this->assertStringContainsString('+12025550113', $this->connectCxml());
+        $this->assertDialsOnTrunkWithCallerId('+12025550113');
     }
 
     public function test_connect_presents_unknown_when_no_caller_id_is_configured(): void
@@ -141,10 +148,32 @@ final class OriginateCallM2Test extends TestCase
         $this->rule();
         $this->toNumber()->assertStatus(202);
 
-        $cxml = $this->connectCxml();
+        $this->assertDialsOnTrunkWithCallerId('Unknown');
+    }
 
-        $this->assertStringContainsString(self::TRUNK, $cxml);
-        $this->assertStringContainsString('Unknown', $cxml);
+    public function test_a_blocked_number_without_a_rule_is_destination_not_allowed_and_counts_nothing(): void
+    {
+        $entry = $this->blacklist('exact', self::NUMBER);
+
+        $this->assertRefused('destination_not_allowed');
+        $this->assertSame(0, $entry->fresh()->blocked_count);
+    }
+
+    public function test_a_rule_without_a_trunk_wins_over_a_blocked_number(): void
+    {
+        $this->rule(['outbound_trunk_name' => '']);
+        $this->blacklist('exact', self::NUMBER);
+
+        $this->assertRefused('outbound_route_misconfigured');
+    }
+
+    public function test_an_unclassified_destination_kind_is_refused(): void
+    {
+        $service = app(CallOriginationService::class);
+        $leg = new \ReflectionMethod($service, 'destinationLeg');
+
+        $this->expectException(CallOriginationException::class);
+        $leg->invoke($service, $this->keyWith([['resource' => 'call-originations', 'level' => 'write']])[0], new ClassifiedValue(OriginationValueKind::INVALID, 'x'));
     }
 
     public function test_no_matching_rule_is_destination_not_allowed(): void

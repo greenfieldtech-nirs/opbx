@@ -8,6 +8,7 @@ use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Services\InboundBlacklist\InboundBlacklistService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 final class FindAnyActiveMatchTest extends TestCase
@@ -59,6 +60,36 @@ final class FindAnyActiveMatchTest extends TestCase
             $this->assertNotNull($this->find(), "$type $stored");
             $entry->delete();
         }
+    }
+
+    /** @return array<string, array{string, string, string}> number, match type, stored pattern */
+    public static function trunkPrefixAndInternationalForms(): array
+    {
+        return [
+            'UK national exact' => ['+442071838750', 'exact', '02071838750'],
+            'UK 00 exact' => ['+442071838750', 'exact', '00442071838750'],
+            'UK national wildcard' => ['+442071838750', 'wildcard', '020718*'],
+            'UK 00 prefix' => ['+442071838750', 'prefix', '0044207'],
+            'IL national exact' => ['+972501234567', 'exact', '0501234567'],
+            'IL 00 exact' => ['+972501234567', 'exact', '00972501234567'],
+            'IL national wildcard' => ['+972501234567', 'wildcard', '05012*'],
+            'NANP 00 exact' => [self::NUMBER, 'exact', '0012025550123'],
+        ];
+    }
+
+    #[DataProvider('trunkPrefixAndInternationalForms')]
+    public function test_it_matches_entries_stored_with_the_trunk_prefix_or_00(string $number, string $type, string $stored): void
+    {
+        $entry = $this->entry($type, $stored);
+
+        $this->assertSame($entry->id, $this->find($number)?->id);
+    }
+
+    public function test_it_does_not_match_a_different_uk_number_in_trunk_prefix_form(): void
+    {
+        $this->entry('exact', '02071838751');
+
+        $this->assertNull($this->find('+442071838750'));
     }
 
     public function test_it_ignores_inactive_entries_and_other_organizations(): void
