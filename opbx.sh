@@ -277,5 +277,9 @@ case "$cmd" in
         "${OPBX[@]}" build --pull
         composer_install
         start_stack "${UPGRADE_TIMEOUT:-1800}" true
+        # queue:work keeps the old code in memory, and `up -d` leaves a container alone when its image did not change
+        echo "▶ Restarting the queue workers so they load the new code..."
+        "${OPBX[@]}" restart queue-worker queue-worker-long queue-worker-origination
+        wait_all "${START_TIMEOUT:-300}" || exit 1
         echo "✓ Upgrade complete." ;;
 esac

@@ -551,6 +551,7 @@ See [docs/DATABASE-PERSISTENCE.md](docs/DATABASE-PERSISTENCE.md) for full detail
 | `app` | Laravel PHP-FPM application | - |
 | `queue-worker` | Laravel queue processor (`auto-dialer`, `default`) | - |
 | `queue-worker-long` | Long jobs (`auto-dialer-long`: list uploads, hold music) | - |
+| `queue-worker-origination` | Click-to-call placement (`call-origination`), 2 processes | - |
 | `scheduler` | Laravel cron scheduler | - |
 | `dialer-worker` | Go auto-dialer worker | 8181 (loopback, opt-in) |
 | `amd-worker` | Java/Vert.x AMD worker (reached through nginx at `/ws/amd/`) | - |
