@@ -6,9 +6,13 @@ namespace Tests\Feature\CallOrigination;
 
 use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationStatus;
+use App\Models\CallOrigination;
+use App\Models\Organization;
 use App\Services\CallOrigination\CallOriginationTransitions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\CallOrigination\Support\BuildsOriginationCallbacks;
 use Tests\TestCase;
@@ -22,6 +26,13 @@ class CallOriginationStateMachineTest extends TestCase
     {
         parent::setUp();
         $this->org = $this->createOrganizationWithExtensions();
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
     }
 
     public function test_connecting_twice_serves_the_destination_dial_exactly_once(): void
@@ -285,5 +296,176 @@ class CallOriginationStateMachineTest extends TestCase
 
         $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $placing->fresh()->status);
         $this->assertSame(CallOriginationStatus::CONNECTED, $connected->fresh()->status);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function nowValues(): array
+    {
+        return ['whole second' => ['2026-12-14 12:00:30'], 'fractional second' => ['2026-12-14 12:00:30.700']];
+    }
+
+    #[DataProvider('nowValues')]
+    public function test_a_row_created_exactly_at_the_cutoff_is_claimed_and_not_expired(string $now): void
+    {
+        $cutoff = $this->freezeAndCutoff($now);
+        $call = $this->queuedCallAt($cutoff);
+
+        $this->assertSame(0, app(CallOriginationTransitions::class)->expireOlderThan($cutoff));
+        $this->assertTrue(app(CallOriginationTransitions::class)->claim($call->id, $cutoff));
+        $this->assertSame(CallOriginationStatus::PLACING, $call->fresh()->status);
+    }
+
+    #[DataProvider('nowValues')]
+    public function test_a_row_one_second_older_than_the_cutoff_is_expired_and_not_claimed(string $now): void
+    {
+        $cutoff = $this->freezeAndCutoff($now);
+        $call = $this->queuedCallAt($cutoff->copy()->subSecond());
+
+        $this->assertFalse(app(CallOriginationTransitions::class)->claim($call->id, $cutoff));
+        $this->assertSame(1, app(CallOriginationTransitions::class)->expireOlderThan($cutoff));
+        $this->assertSame(CallOriginationStatus::FAILED, $call->fresh()->status);
+        $this->assertSame(CallOriginationOutcome::EXPIRED, $call->fresh()->outcome);
+        $this->assertNotNull($call->fresh()->ended_at);
+        $this->assertFalse(app(CallOriginationTransitions::class)->claim($call->id, $cutoff));
+    }
+
+    public function test_a_claimed_row_is_not_swept_and_a_swept_row_is_not_claimed(): void
+    {
+        $cutoff = $this->freezeAndCutoff('2026-12-14 12:00:30');
+        $transitions = app(CallOriginationTransitions::class);
+        $claimed = $this->queuedCallAt($cutoff);
+        $swept = $this->queuedCallAt($cutoff->copy()->subSecond());
+
+        $this->assertTrue($transitions->claim($claimed->id, $cutoff));
+        $this->assertSame(1, $transitions->expireOlderThan($cutoff));
+        $this->assertFalse($transitions->claim($swept->id, $cutoff));
+        $this->assertSame(CallOriginationStatus::PLACING, $claimed->fresh()->status);
+    }
+
+    public function test_the_sweep_expires_stale_queued_rows_of_every_organization_and_nothing_else(): void
+    {
+        $cutoff = $this->freezeAndCutoff('2026-12-14 12:00:30');
+        $other = Organization::factory()->create();
+        $stale = $cutoff->copy()->subMinute();
+        $queuedHere = $this->queuedCallAt($stale);
+        $queuedThere = $this->queuedCallAt($stale, $other);
+        $placing = $this->placingCall();
+        $placing->forceFill(['created_at' => $stale])->saveQuietly();
+
+        $this->assertSame(2, app(CallOriginationTransitions::class)->expireOlderThan($cutoff));
+        $this->assertSame(CallOriginationStatus::FAILED, $queuedHere->fresh()->status);
+        $this->assertSame(CallOriginationStatus::FAILED, $queuedThere->fresh()->status);
+        $this->assertSame(CallOriginationStatus::PLACING, $placing->fresh()->status);
+    }
+
+    public function test_expire_fails_a_queued_row_and_changes_nothing_on_any_other_status(): void
+    {
+        $transitions = app(CallOriginationTransitions::class);
+        $queued = $this->queuedCallAt(now());
+
+        $this->assertTrue($transitions->expire($queued->id));
+        $this->assertSame(CallOriginationOutcome::EXPIRED, $queued->fresh()->outcome);
+
+        foreach (['placing', 'originRinging', 'connected', 'ended', 'failed'] as $state) {
+            $call = $this->placingCall(null, $state);
+            $before = $call->fresh()->toArray();
+
+            $this->assertFalse($transitions->expire($call->id), $state);
+            $this->assertSame($before, $call->fresh()->toArray(), $state);
+        }
+    }
+
+    public function test_claim_changes_nothing_on_a_row_that_is_not_queued(): void
+    {
+        $transitions = app(CallOriginationTransitions::class);
+
+        foreach (['placing', 'originRinging', 'connected', 'ended', 'failed'] as $state) {
+            $call = $this->placingCall(null, $state);
+            $before = $call->fresh()->toArray();
+
+            $this->assertFalse($transitions->claim($call->id, now()->subDay()), $state);
+            $this->assertSame($before, $call->fresh()->toArray(), $state);
+        }
+    }
+
+    public function test_fail_moves_a_placing_row_to_failed_with_the_given_outcome(): void
+    {
+        $call = $this->placingCall();
+
+        $this->assertTrue(app(CallOriginationTransitions::class)->fail($call->id, CallOriginationOutcome::DESTINATION_BLOCKED));
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::FAILED, $call->status);
+        $this->assertSame(CallOriginationOutcome::DESTINATION_BLOCKED, $call->outcome);
+        $this->assertNotNull($call->ended_at);
+    }
+
+    /** @return array<string, array{CallOriginationOutcome, bool}> */
+    public static function failOutcomes(): array
+    {
+        $allowed = [
+            CallOriginationOutcome::PROVIDER_ERROR, CallOriginationOutcome::INTERNAL_ERROR, CallOriginationOutcome::CANCELLED,
+            CallOriginationOutcome::DESTINATION_NOT_ALLOWED, CallOriginationOutcome::DESTINATION_BLOCKED,
+            CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED, CallOriginationOutcome::ORIGIN_NOT_ALLOWED,
+            CallOriginationOutcome::ORIGIN_BLOCKED,
+        ];
+
+        return array_combine(
+            array_map(fn ($o) => $o->value, CallOriginationOutcome::cases()),
+            array_map(fn ($o) => [$o, in_array($o, $allowed, true)], CallOriginationOutcome::cases()),
+        );
+    }
+
+    #[DataProvider('failOutcomes')]
+    public function test_fail_accepts_only_failure_outcomes(CallOriginationOutcome $outcome, bool $allowed): void
+    {
+        $call = $this->placingCall();
+        $before = $call->fresh()->toArray();
+        $thrown = false;
+        $result = false;
+
+        try {
+            $result = app(CallOriginationTransitions::class)->fail($call->id, $outcome);
+        } catch (InvalidArgumentException) {
+            $thrown = true;
+        }
+
+        $this->assertSame(! $allowed, $thrown);
+        $this->assertSame($allowed, $result);
+        if ($allowed) {
+            $this->assertSame(CallOriginationStatus::FAILED, $call->fresh()->status);
+            $this->assertSame($outcome, $call->fresh()->outcome);
+        } else {
+            $this->assertSame($before, $call->fresh()->toArray());
+        }
+    }
+
+    public function test_fail_changes_nothing_on_a_row_that_is_not_placing(): void
+    {
+        $transitions = app(CallOriginationTransitions::class);
+        $queued = $this->queuedCallAt(now());
+
+        foreach ([$queued, ...array_map(fn ($s) => $this->placingCall(null, $s), ['originRinging', 'connected', 'ended', 'failed'])] as $call) {
+            $before = $call->fresh()->toArray();
+
+            $this->assertFalse($transitions->fail($call->id, CallOriginationOutcome::PROVIDER_ERROR));
+            $this->assertSame($before, $call->fresh()->toArray());
+        }
+    }
+
+    private function freezeAndCutoff(string $now): Carbon
+    {
+        Carbon::setTestNow(Carbon::parse($now));
+
+        return now()->subSeconds(30);
+    }
+
+    private function queuedCallAt(Carbon $createdAt, ?Organization $org = null): CallOrigination
+    {
+        return CallOrigination::factory()->create([
+            'organization_id' => ($org ?? $this->org)->id,
+            'status' => CallOriginationStatus::QUEUED,
+            'created_at' => $createdAt,
+        ]);
     }
 }

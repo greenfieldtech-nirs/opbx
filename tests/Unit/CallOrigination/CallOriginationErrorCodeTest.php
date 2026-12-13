@@ -39,11 +39,15 @@ class CallOriginationErrorCodeTest extends TestCase
     public function test_status_and_outcome_values_are_the_published_ones(): void
     {
         $this->assertSame(
-            ['placing', 'origin_ringing', 'connected', 'ended', 'failed'],
+            ['queued', 'placing', 'origin_ringing', 'connected', 'ended', 'failed'],
             array_map(fn ($case) => $case->value, CallOriginationStatus::cases())
         );
         $this->assertSame(
-            ['answered', 'no_answer', 'busy', 'failed'],
+            [
+                'answered', 'no_answer', 'busy', 'failed', 'provider_error', 'internal_error', 'cancelled', 'expired',
+                'destination_not_allowed', 'destination_blocked', 'outbound_route_misconfigured',
+                'origin_not_allowed', 'origin_blocked',
+            ],
             array_map(fn ($case) => $case->value, CallOriginationOutcome::cases())
         );
     }
