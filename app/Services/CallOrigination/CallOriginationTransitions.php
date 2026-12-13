@@ -11,6 +11,7 @@ use App\Scopes\OrganizationScope;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
+use InvalidArgumentException;
 
 /**
  * The state machine writes of ADR-0003 decision 6. Every write is one guarded conditional
@@ -36,7 +37,7 @@ final class CallOriginationTransitions
         ]) === 1;
     }
 
-    /** A worker takes a queued call, unless it waited past the cutoff (computed in PHP by the caller). */
+    /** A worker takes a queued call, unless it waited past the cutoff (computed in PHP by the caller). Whole-second comparison: the bound cutoff and created_at are both 'Y-m-d H:i:s'. */
     public function claim(int $id, CarbonInterface $cutoff): bool
     {
         return $this->guarded($id, [CallOriginationStatus::QUEUED])
@@ -51,7 +52,7 @@ final class CallOriginationTransitions
             ->update($this->failedAttributes(CallOriginationOutcome::EXPIRED)) === 1;
     }
 
-    /** The sweep: every queued call, in every organization, created before the cutoff. Returns the count. */
+    /** The sweep: every queued call, in every organization, created before the cutoff. Returns the count. Whole-second comparison, as in claim(). */
     public function expireOlderThan(CarbonInterface $cutoff): int
     {
         return CallOrigination::withoutGlobalScope(OrganizationScope::class)
@@ -60,9 +61,29 @@ final class CallOriginationTransitions
             ->update($this->failedAttributes(CallOriginationOutcome::EXPIRED));
     }
 
-    /** A call being placed ends as failed with the given outcome. */
+    /** @var list<CallOriginationOutcome> */
+    private const FAILURE_OUTCOMES = [
+        CallOriginationOutcome::PROVIDER_ERROR,
+        CallOriginationOutcome::INTERNAL_ERROR,
+        CallOriginationOutcome::CANCELLED,
+        CallOriginationOutcome::DESTINATION_NOT_ALLOWED,
+        CallOriginationOutcome::DESTINATION_BLOCKED,
+        CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED,
+        CallOriginationOutcome::ORIGIN_NOT_ALLOWED,
+        CallOriginationOutcome::ORIGIN_BLOCKED,
+    ];
+
+    /**
+     * A call being placed ends as failed with the given outcome.
+     *
+     * @throws InvalidArgumentException when the outcome is not a failure one; nothing is written
+     */
     public function fail(int $id, CallOriginationOutcome $outcome): bool
     {
+        if (! in_array($outcome, self::FAILURE_OUTCOMES, true)) {
+            throw new InvalidArgumentException("{$outcome->value} is not a failure outcome");
+        }
+
         return $this->guarded($id, [CallOriginationStatus::PLACING])->update($this->failedAttributes($outcome)) === 1;
     }
 

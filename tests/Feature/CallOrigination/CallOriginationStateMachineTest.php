@@ -12,6 +12,7 @@ use App\Services\CallOrigination\CallOriginationTransitions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\CallOrigination\Support\BuildsOriginationCallbacks;
 use Tests\TestCase;
@@ -25,6 +26,13 @@ class CallOriginationStateMachineTest extends TestCase
     {
         parent::setUp();
         $this->org = $this->createOrganizationWithExtensions();
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
     }
 
     public function test_connecting_twice_serves_the_destination_dial_exactly_once(): void
@@ -290,13 +298,6 @@ class CallOriginationStateMachineTest extends TestCase
         $this->assertSame(CallOriginationStatus::CONNECTED, $connected->fresh()->status);
     }
 
-    protected function tearDown(): void
-    {
-        Carbon::setTestNow();
-
-        parent::tearDown();
-    }
-
     /** @return array<string, array{string}> */
     public static function nowValues(): array
     {
@@ -397,6 +398,46 @@ class CallOriginationStateMachineTest extends TestCase
         $this->assertSame(CallOriginationStatus::FAILED, $call->status);
         $this->assertSame(CallOriginationOutcome::DESTINATION_BLOCKED, $call->outcome);
         $this->assertNotNull($call->ended_at);
+    }
+
+    /** @return array<string, array{CallOriginationOutcome, bool}> */
+    public static function failOutcomes(): array
+    {
+        $allowed = [
+            CallOriginationOutcome::PROVIDER_ERROR, CallOriginationOutcome::INTERNAL_ERROR, CallOriginationOutcome::CANCELLED,
+            CallOriginationOutcome::DESTINATION_NOT_ALLOWED, CallOriginationOutcome::DESTINATION_BLOCKED,
+            CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED, CallOriginationOutcome::ORIGIN_NOT_ALLOWED,
+            CallOriginationOutcome::ORIGIN_BLOCKED,
+        ];
+
+        return array_combine(
+            array_map(fn ($o) => $o->value, CallOriginationOutcome::cases()),
+            array_map(fn ($o) => [$o, in_array($o, $allowed, true)], CallOriginationOutcome::cases()),
+        );
+    }
+
+    #[DataProvider('failOutcomes')]
+    public function test_fail_accepts_only_failure_outcomes(CallOriginationOutcome $outcome, bool $allowed): void
+    {
+        $call = $this->placingCall();
+        $before = $call->fresh()->toArray();
+        $thrown = false;
+        $result = false;
+
+        try {
+            $result = app(CallOriginationTransitions::class)->fail($call->id, $outcome);
+        } catch (InvalidArgumentException) {
+            $thrown = true;
+        }
+
+        $this->assertSame(! $allowed, $thrown);
+        $this->assertSame($allowed, $result);
+        if ($allowed) {
+            $this->assertSame(CallOriginationStatus::FAILED, $call->fresh()->status);
+            $this->assertSame($outcome, $call->fresh()->outcome);
+        } else {
+            $this->assertSame($before, $call->fresh()->toArray());
+        }
     }
 
     public function test_fail_changes_nothing_on_a_row_that_is_not_placing(): void

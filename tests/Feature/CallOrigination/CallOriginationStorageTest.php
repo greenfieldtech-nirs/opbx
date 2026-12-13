@@ -8,6 +8,7 @@ use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationStatus;
 use App\Models\CallOrigination;
 use App\Models\Organization;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -63,6 +64,33 @@ class CallOriginationStorageTest extends TestCase
         $this->assertStringContainsString('(32)', $columns['status']['type']);
         $this->assertStringContainsString('(40)', $columns['outcome']['type']);
         $this->assertContains(['status', 'created_at'], array_column(Schema::getIndexes('call_originations'), 'columns'));
+    }
+
+    // Never create rows before the DDL in the rollback tests: MySQL commits DDL implicitly, so
+    // anything written first leaks out of RefreshDatabase's transaction. A test that must write
+    // a row (below) deletes it in `finally`, before re-migrating.
+    public function test_the_rollback_with_a_long_stored_outcome_throws_and_changes_nothing(): void
+    {
+        $call = CallOrigination::factory()->create(['outcome' => CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED]);
+        $organizationId = $call->organization_id;
+        $options = ['--path' => self::MIGRATION, '--force' => true];
+
+        try {
+            $this->expectException(QueryException::class);
+            Artisan::call('migrate:rollback', $options);
+        } finally {
+            $columns = collect(Schema::getColumns('call_originations'))->keyBy('name');
+            $indexed = array_column(Schema::getIndexes('call_originations'), 'columns');
+            $outcome = DB::table('call_originations')->where('id', $call->id)->value('outcome');
+            DB::table('call_originations')->where('id', $call->id)->delete();
+            Organization::withoutGlobalScopes()->whereKey($organizationId)->delete();
+            Artisan::call('migrate', $options);
+
+            $this->assertStringContainsString('(40)', $columns['outcome']['type']);
+            $this->assertStringContainsString('(32)', $columns['status']['type']);
+            $this->assertContains(['status', 'created_at'], $indexed);
+            $this->assertSame('outbound_route_misconfigured', $outcome);
+        }
     }
 
     public function test_the_migration_runs_down_and_up_on_an_empty_table(): void

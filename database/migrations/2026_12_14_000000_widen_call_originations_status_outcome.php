@@ -25,9 +25,10 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('call_originations', function (Blueprint $table) {
-            $table->dropIndex(['status', 'created_at']);
+            // Narrow first: a long stored value makes this throw, and the index must survive that.
             $table->string('outcome', 20)->nullable()->change();
             $table->string('status', 20)->default('placing')->change();
+            $table->dropIndex(['status', 'created_at']);
         });
     }
 };
