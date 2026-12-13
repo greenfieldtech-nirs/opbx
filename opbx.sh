@@ -126,7 +126,7 @@ wait_container() {
 # Services of the active compose files and profiles that are not running/healthy, e.g. "frontend(exited)".
 # A failing query is reported as not ready (with its error), never as "all up".
 not_ready() {
-    local services ps svc line bad="" err
+    local services ps svc line total bad="" err
     err="$(mktemp)"
     if ! services="$("${OPBX[@]}" config --services 2>"$err")" \
         || ! ps="$("${OPBX[@]}" ps --all --format '{{.Service}} {{.State}} {{.Health}}' 2>"$err")"; then
@@ -138,6 +138,13 @@ not_ready() {
     ps="$(printf '%s\n' "$ps" | sed 's/ *$//')"
     [ -n "$services" ] || { printf 'no-services-in-compose-config'; return 0; }
     for svc in $services; do
+        if [ "$svc" = queue-worker-origination ]; then
+            # every replica must be up, and there must be at least 2 (ADR-0005)
+            line="$(printf '%s\n' "$ps" | awk -v s="$svc" '$1 == s && $2 == "running" && $3 != "starting" && $3 != "unhealthy"' | wc -l | tr -d ' ')"
+            total="$(printf '%s\n' "$ps" | awk -v s="$svc" '$1 == s' | wc -l | tr -d ' ')"
+            { [ "$line" -ge 2 ] && [ "$line" -eq "$total" ]; } || bad="$bad $svc($line of $total replicas up, need 2 or more)"
+            continue
+        fi
         line="$(printf '%s\n' "$ps" | awk -v s="$svc" '$1 == s' | head -1)"
         case "$line" in
             "$svc running healthy"|"$svc running") ;;
@@ -277,9 +284,14 @@ case "$cmd" in
         "${OPBX[@]}" build --pull
         composer_install
         start_stack "${UPGRADE_TIMEOUT:-1800}" true
-        # queue:work keeps the old code in memory, and `up -d` leaves a container alone when its image did not change
-        echo "▶ Restarting the queue workers so they load the new code..."
-        "${OPBX[@]}" restart queue-worker queue-worker-long queue-worker-origination
+        if ! "${OPBX[@]}" config --services 2>/dev/null | grep -qx queue-worker-origination; then
+            echo "⚠ docker-compose.yml has no queue-worker-origination service (click-to-call jobs would not be served)."
+            echo "  Run ./scripts/update-compose.sh, then ./opbx.sh upgrade again."
+        fi
+        # queue:work keeps the old code in memory and `up -d` leaves unchanged containers alone. queue:restart lets each
+        # worker finish its current job and exit; `restart: unless-stopped` brings it back on the new code.
+        echo "▶ Asking the queue workers to restart after their current job..."
+        "${OPBX[@]}" exec -T app php artisan queue:restart
         wait_all "${START_TIMEOUT:-300}" || exit 1
         echo "✓ Upgrade complete." ;;
 esac

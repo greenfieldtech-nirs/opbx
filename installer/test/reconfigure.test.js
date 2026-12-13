@@ -76,7 +76,7 @@ test('domain change rewrites only domain keys, keeps secrets and every other lin
   assert.equal(lines(text).length, lines(after).length);
   assert.equal(statSync(join(dir, '.env')).mode & 0o777, 0o640);
   if (process.getuid() === 0) assert.equal(statSync(join(dir, '.env')).gid, 82);
-  assert.deepEqual(h.log.compose, [['build', 'frontend'], ['up', '-d'], ['restart', 'queue-worker', 'queue-worker-long', 'queue-worker-origination']]);
+  assert.deepEqual(h.log.compose, [['build', 'frontend'], ['up', '-d'], ['exec', '-T', 'app', 'php', 'artisan', 'queue:restart']]);
   assert.deepEqual(h.log.steps, ['checks']);
   const out = h.log.notes.join('\n');
   assert.match(out, /new\.example\.org/);

@@ -225,8 +225,8 @@ services:
           memory: 256M
         reservations:
           memory: 128M
-    # --timeout stays below the job's 15 s; --tries=1 because a placement is never retried blindly.
-    command: ["php", "artisan", "queue:work", "redis", "--queue=call-origination", "--sleep=1", "--tries=1", "--timeout=12", "--max-time=3600"]
+    # --timeout=20 stays above the job's own 15 s limit; --tries=1 because a placement is never retried blindly.
+    command: ["php", "artisan", "queue:work", "redis", "--queue=call-origination", "--sleep=1", "--tries=1", "--timeout=20", "--max-time=3600"]
     volumes:
       - ./:/var/www/html
     environment:
@@ -244,6 +244,11 @@ services:
       - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:-null}
       - RUN_MIGRATIONS=false
+      # Empty on purpose: ./.env is bind-mounted and Laravel would load these tokens from it; a real env var wins (config:cache would undo this).
+      - DIALER_WORKER_API_TOKEN=
+      - DIALER_WORKER_API_TOKEN_SECONDARY=
+      - AMD_WORKER_API_TOKEN=
+      - ACD_WORKER_API_TOKEN=
     depends_on:
       app:
         condition: service_healthy
