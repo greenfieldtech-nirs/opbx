@@ -10,12 +10,16 @@ use App\Models\CallDetailRecord;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
+use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationLimiter;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
 
@@ -256,14 +260,111 @@ final class OriginateCallLimitsTest extends TestCase
 
     public function test_a_cap_below_one_is_raised_to_one(): void
     {
-        foreach ([0, '', 'abc'] as $configured) {
-            CallOrigination::query()->delete();
-            config(['call_origination.max_concurrent' => $configured, 'call_origination.max_per_minute' => $configured]);
-            $token = $this->grantedToken();
+        $cases = [
+            'max_concurrent' => 'concurrent_call_limit',
+            'max_per_minute' => 'rate_limit',
+        ];
+        foreach ($cases as $capKey => $code) {
+            foreach ([0, '', 'abc'] as $configured) {
+                CallOrigination::query()->delete();
+                config(['call_origination.max_concurrent' => 100, 'call_origination.max_per_minute' => 100, "call_origination.{$capKey}" => $configured]);
+                $token = $this->grantedToken();
 
-            $this->originate($token)->assertStatus(202);
-            $this->originate($token)->assertStatus(429);
+                $this->originate($token)->assertStatus(202);
+                $this->originate($token)->assertStatus(429)->assertJsonPath('error.code', $code);
+            }
         }
+    }
+
+    public function test_the_tenth_request_is_admitted_and_the_eleventh_refused(): void
+    {
+        $this->limits(perMinute: 100);
+
+        foreach (range(1, 10) as $ignored) {
+            $this->originate($this->token)->assertStatus(202);
+        }
+
+        $this->originate($this->token)->assertStatus(429)->assertJsonPath('error.code', 'concurrent_call_limit');
+        $this->assertCount(10, $this->providerRequests());
+        $this->assertSame(10, CallOrigination::count());
+    }
+
+    public function test_a_replay_at_a_full_limit_is_not_refused_and_creates_no_row(): void
+    {
+        $this->limits(concurrent: 1, perMinute: 1);
+        $keyed = fn (string $key) => $this->withToken($this->token)->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/v1/call-originations', ['origin' => '101', 'destination' => '102']);
+        $first = $keyed('k-1')->assertStatus(202);
+        $keyed('k-2')->assertStatus(429)->assertJsonPath('error.code', 'concurrent_call_limit');
+
+        $replay = $keyed('k-1');
+
+        $replay->assertStatus(202)->assertHeader('Idempotent-Replayed', 'true');
+        $this->assertSame($first->json('data.id'), $replay->json('data.id'));
+        $this->assertSame(1, CallOrigination::count());
+    }
+
+    public function test_a_cache_error_on_the_limits_lock_answers_503_service_busy_and_places_nothing(): void
+    {
+        $this->limits();
+        Cache::extend('failing', fn () => Cache::repository(new class extends ArrayStore
+        {
+            // Only the limits lock fails: the route's rate limiter and the other keys use the same store.
+            public function lock($name, $seconds = 0, $owner = null)
+            {
+                return str_starts_with($name, 'call-origination:limits:') ? throw new RuntimeException('redis down') : parent::lock($name, $seconds, $owner);
+            }
+        }));
+        config(['cache.stores.failing' => ['driver' => 'failing'], 'cache.default' => 'failing']);
+        Cache::forgetDriver('failing');
+
+        $this->originate($this->token)
+            ->assertStatus(503)
+            ->assertHeader('Retry-After', '1')
+            ->assertJsonPath('error.code', 'service_busy');
+
+        $this->assertSame(0, CallOrigination::count());
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_the_limiter_filters_by_organization_itself_when_the_global_scope_is_bypassed(): void
+    {
+        $this->limits(concurrent: 2, perMinute: 2);
+        $this->rows(2, 'connected');
+        $other = Organization::factory()->create();
+
+        $admitted = OrganizationScope::bypass(fn () => app(OriginationLimiter::class)->admit(
+            $other->id,
+            fn () => CallOrigination::factory()->create(['organization_id' => $other->id]),
+        ));
+
+        $this->assertSame($other->id, $admitted->organization_id);
+    }
+
+    public function test_a_row_exactly_at_the_edge_of_its_longest_window_still_counts(): void
+    {
+        // The sargable lower bound must never exclude a row the per-row window still counts.
+        $this->limits(concurrent: 1);
+        $this->rows(1, 'connected', ['call_cap_seconds' => 14400, 'created_at' => now()->subSeconds(14400 + 30 + 60)]);
+
+        $this->assertRefused('concurrent_call_limit', '30');
+
+        CallOrigination::query()->update(['created_at' => now()->subSeconds(14400 + 30 + 60 + 1)]);
+        $this->originate($this->token)->assertStatus(202);
+    }
+
+    public function test_the_in_progress_count_has_a_lower_bound_on_created_at(): void
+    {
+        $this->limits();
+        DB::enableQueryLog();
+
+        $this->originate($this->token)->assertStatus(202);
+
+        $count = collect(DB::getQueryLog())->first(fn (array $query) => str_contains($query['query'], 'call_detail_records'));
+        $this->assertNotNull($count);
+        $this->assertStringContainsString('`created_at` >= ?', $count['query']);
+        $bindings = array_map(fn ($binding) => $binding instanceof \DateTimeInterface ? $binding->format('Y-m-d H:i:s') : $binding, $count['bindings']);
+        $this->assertContains(now()->subSeconds(14400 + 30 + 60)->toDateTimeString(), $bindings);
     }
 
     public function test_the_per_minute_count_is_a_negation_of_failed_not_a_list_of_statuses(): void

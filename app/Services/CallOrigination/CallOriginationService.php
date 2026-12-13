@@ -21,8 +21,6 @@ use Throwable;
 /** Places the origin leg of a call origination and records what the provider answered (ADR-0001, ADR-0003). */
 class CallOriginationService
 {
-    private const MAX_PROVIDER_TIMEOUT_SECONDS = 5;
-
     private const OUTWARD_DESTINATION_TYPES = [ExtensionType::FORWARD, ExtensionType::CUSTOM_LOGIC];
 
     public function __construct(
@@ -70,15 +68,15 @@ class CallOriginationService
 
         // Lock order is fixed: idempotency (held by the caller), then limits (taken inside admit).
         // The extension's own numbers, not the request strings: the lookup collation is not byte-exact (SR-22).
-        $call = $this->limiter->admit($key->organization_id, [
+        $call = $this->limiter->admit($key->organization_id, fn (): CallOrigination => CallOrigination::create([
             'organization_id' => $key->organization_id,
             'api_key_id' => $key->id,
             'origin_type' => CallOriginationPartyType::EXTENSION,
             'destination_type' => $destinationType,
             'origin' => $originExtension->extension_number,
             'destination' => $destinationNumber,
-            'call_cap_seconds' => $this->atLeastOne(config('call_origination.max_call_seconds')),
-        ]);
+            'call_cap_seconds' => OriginationConfig::atLeastOne('max_call_seconds'),
+        ]));
 
         $result = $this->place($client, $call);
 
@@ -113,12 +111,12 @@ class CallOriginationService
             return $client->placeApplicationCall([
                 'destination' => $call->origin,
                 'caller-id' => $call->destination,
-                'timeout' => $this->atLeastOne(config('call_origination.ring_timeout')),
+                'timeout' => OriginationConfig::atLeastOne('ring_timeout'),
                 'timeLimit' => $call->call_cap_seconds,
                 'execute' => 'connected',
                 'url' => $this->signer->connectUrl($call),
                 'callback' => $this->signer->statusUrl($call),
-            ], $this->providerTimeout());
+            ], OriginationConfig::providerTimeoutSeconds());
         } catch (Throwable $e) {
             Log::warning('CallOriginationService: provider call failed, outcome unknown', [
                 'organization_id' => $call->organization_id,
@@ -224,17 +222,5 @@ class CallOriginationService
         } catch (RuntimeException) {
             throw CallOriginationException::voiceNotConfigured();
         }
-    }
-
-    /** Within 1..5 s so the contract's "answered within 5 s" holds whatever the config says. */
-    private function providerTimeout(): int
-    {
-        return min(self::MAX_PROVIDER_TIMEOUT_SECONDS, $this->atLeastOne(config('call_origination.provider_timeout')));
-    }
-
-    /** A zero, empty or non-numeric config value must never reach the provider as 0. */
-    private function atLeastOne(mixed $configured): int
-    {
-        return max(1, (int) $configured);
     }
 }

@@ -6,6 +6,7 @@ namespace App\Services\CallOrigination;
 
 use App\Enums\CallOriginationStatus;
 use App\Models\CallOrigination;
+use Closure;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
@@ -30,23 +31,24 @@ class OriginationLimiter
      * Inserts the row as `placing` unless the organization is at a limit. Callers hold the idempotency lock
      * already: the lock order is fixed, idempotency first, then limits.
      *
-     * @param  array<string, mixed>  $attributes
+     * @param  Closure(): CallOrigination  $insert  Creates the row; runs under the lock, after the limit checks.
      *
      * @throws CallOriginationException
      */
-    public function admit(int $organizationId, array $attributes): CallOrigination
+    public function admit(int $organizationId, Closure $insert): CallOrigination
     {
         $lock = $this->acquire("call-origination:limits:{$organizationId}");
 
         try {
             $this->assertWithinLimits($organizationId);
 
-            return CallOrigination::create($attributes);
+            return $insert();
         } finally {
             $this->release($lock);
         }
     }
 
+    // shortcut: lock acquire/release duplicates OriginationIdempotency (ADR-0003 decision 7), extract when a third lock site appears.
     /** ADR-0003 decision 7: no lock in time, or a cache error, fails closed. */
     private function acquire(string $lockKey): Lock
     {
@@ -75,12 +77,12 @@ class OriginationLimiter
 
     private function assertWithinLimits(int $organizationId): void
     {
-        if ($this->inProgress($organizationId)->count() >= $this->atLeastOne('max_concurrent')) {
+        if ($this->inProgress($organizationId)->count() >= OriginationConfig::atLeastOne('max_concurrent')) {
             throw CallOriginationException::concurrentCallLimit(self::CONCURRENT_RETRY_AFTER_SECONDS);
         }
 
         $window = $this->lastMinute($organizationId)->selectRaw('count(*) as placed, min(created_at) as oldest')->first();
-        if ((int) $window->placed >= $this->atLeastOne('max_per_minute')) {
+        if ((int) $window->placed >= OriginationConfig::atLeastOne('max_per_minute')) {
             throw CallOriginationException::rateLimit($this->secondsUntilOldestLeaves(Carbon::parse($window->oldest)));
         }
     }
@@ -88,21 +90,28 @@ class OriginationLimiter
     /** Rows still inside their window with no linked CDR (SR-19); the window is per row (ADR-0003 decision 3). */
     private function inProgress(int $organizationId): Builder
     {
-        $ring = $this->atLeastOne('ring_timeout');
+        $ring = OriginationConfig::atLeastOne('ring_timeout');
         $now = now();
         $slotStatuses = [CallOriginationStatus::PLACING, CallOriginationStatus::ORIGIN_RINGING, CallOriginationStatus::CONNECTED];
+        $shortWindow = $ring + OriginationConfig::providerTimeoutSeconds() + 60;
+        // shortcut: the bound uses today's configured caps, so a row inserted under a larger cap and kept after the
+        // config was lowered may fall outside it; upgrade if caps become per-organization.
+        $longestCap = max(OriginationConfig::atLeastOne('max_call_seconds'), OriginationConfig::atLeastOne('max_external_call_seconds'));
+        $longestWindow = max($shortWindow, $longestCap + $ring + 60);
 
         return CallOrigination::where('organization_id', $organizationId)
+            // Sargable lower bound for the (organization_id, created_at, status) index; the per-row window below stays exact.
+            ->where('created_at', '>=', $now->copy()->subSeconds($longestWindow))
             ->whereIn('status', array_map(fn (CallOriginationStatus $status) => $status->value, $slotStatuses))
             ->whereNotExists(fn ($cdr) => $cdr->from('call_detail_records')
                 ->whereColumn('call_detail_records.session_token', 'call_originations.session_token')
                 ->whereColumn('call_detail_records.organization_id', 'call_originations.organization_id'))
-            ->where(function (Builder $window) use ($ring, $now): void {
+            ->where(function (Builder $window) use ($ring, $now, $shortWindow): void {
                 // Only a placing row with no token (an `unknown` placement) uses the short window.
                 $window->where(fn (Builder $short) => $short
                     ->where('status', CallOriginationStatus::PLACING->value)
                     ->whereNull('session_token')
-                    ->where('created_at', '>=', $now->copy()->subSeconds($ring + $this->atLeastOne('provider_timeout') + 60)))
+                    ->where('created_at', '>=', $now->copy()->subSeconds($shortWindow)))
                     ->orWhere(fn (Builder $long) => $long
                         ->where(fn (Builder $proof) => $proof
                             ->where('status', '<>', CallOriginationStatus::PLACING->value)
@@ -122,11 +131,5 @@ class OriginationLimiter
     private function secondsUntilOldestLeaves(Carbon $oldest): int
     {
         return max(1, self::WINDOW_SECONDS - (int) $oldest->diffInSeconds(now(), true));
-    }
-
-    /** A zero, empty or non-numeric cap must never reach the comparison as 0 (Security F-1). */
-    private function atLeastOne(string $configKey): int
-    {
-        return max(1, (int) config("call_origination.{$configKey}"));
     }
 }
