@@ -67,6 +67,16 @@ final class CallOriginationException extends RuntimeException
         return self::unprocessable(CallOriginationErrorCode::DESTINATION_NOT_ALLOWED, 'No active outbound rule allows this destination.', 'destination');
     }
 
+    public static function destinationBlocked(): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::DESTINATION_BLOCKED, 'This destination is blocked.', 'destination');
+    }
+
+    public static function outboundRouteMisconfigured(): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::OUTBOUND_ROUTE_MISCONFIGURED, 'The outbound rule for this destination has no trunk.', 'destination');
+    }
+
     /** The origin leg is the first one placed through the provider, so it is the field that cannot be served. */
     public static function voiceNotConfigured(): self
     {

@@ -164,7 +164,7 @@ final class OriginateCallValidationTest extends TestCase
         $this->refused(['origin' => '101', 'destination' => '0012025550123x'], 'invalid_number', 'destination', $this->grantedToken());
     }
 
-    public function test_an_external_destination_needs_no_grant_and_is_not_placeable_before_the_whitelist_exists(): void
+    public function test_an_external_destination_needs_no_grant_and_is_refused_without_a_whitelist_rule(): void
     {
         $this->refused(['origin' => '101', 'destination' => ' +12025550123 '], 'destination_not_allowed', 'destination', $this->grantedToken());
     }
@@ -230,13 +230,6 @@ final class OriginateCallValidationTest extends TestCase
         $lookups = array_filter($queries, fn (string $sql) => str_contains($sql, 'extensions') || str_contains($sql, 'did_numbers'));
         $this->assertSame([], array_values($lookups));
         $this->assertNoProviderRequest();
-    }
-
-    public function test_an_own_did_destination_is_not_placeable_in_this_task(): void
-    {
-        DidNumber::factory()->create(['organization_id' => $this->org->id, 'phone_number' => self::EXTERNAL, 'status' => 'active']);
-
-        $this->refused(['origin' => '101', 'destination' => self::EXTERNAL], 'destination_not_allowed', 'destination', $this->grantedToken());
     }
 
     public function test_an_organization_without_cloudonix_settings_is_voice_not_configured(): void
