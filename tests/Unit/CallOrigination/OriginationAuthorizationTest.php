@@ -15,6 +15,7 @@ use App\Models\Organization;
 use App\Services\ApiKeyService;
 use App\Services\CallOrigination\OriginationAuthorization;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\CallOrigination\Support\BuildsOriginationCallbacks;
 use Tests\TestCase;
 
@@ -190,7 +191,7 @@ final class OriginationAuthorizationTest extends TestCase
         $this->assertFalse($this->authorization->allows($row));
     }
 
-    /** @dataProvider outwardTypes */
+    #[DataProvider('outwardTypes')]
     public function test_an_outward_destination_needs_the_external_grant(ExtensionType $type): void
     {
         $this->extension('102')->forceFill(['type' => $type])->save();

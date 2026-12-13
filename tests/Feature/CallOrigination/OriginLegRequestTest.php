@@ -7,6 +7,7 @@ namespace Tests\Feature\CallOrigination;
 use App\Enums\CallOriginationPartyType;
 use App\Services\CallOrigination\OriginLegRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\CallOrigination\Support\BuildsOriginationCallbacks;
 use Tests\TestCase;
 
@@ -31,7 +32,7 @@ final class OriginLegRequestTest extends TestCase
         ];
     }
 
-    /** @dataProvider rows */
+    #[DataProvider('rows')]
     public function test_the_payload_rings_the_origin_with_the_destination_as_caller_id(string $destination, CallOriginationPartyType $type): void
     {
         $call = $this->placingCall();
