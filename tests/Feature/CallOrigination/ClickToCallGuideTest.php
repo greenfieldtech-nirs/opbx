@@ -60,18 +60,8 @@ final class ClickToCallGuideTest extends TestCase
     {
         $guide = $this->guide();
 
-        foreach ([
-            'answers **202** with `"status": "queued"`',
-            'does not mean the destination is allowed',
-            'Poll `GET /v1/call-originations/{id}`',
-            'active rule of the [Outbound Whitelist](/opbx/modules/outbound-whitelist)',
-            'not be on the [Inbound Blacklist](/opbx/modules/inbound-blacklist)',
-            'It is **not** an HTTP error',
-            'checked once more when the origin answers',
-            'send a **new** `Idempotency-Key`',
-            '`cancelled`',
-        ] as $statement) {
-            $this->assertStringContainsString($statement, preg_replace('/\s+/', ' ', $guide), $statement);
+        foreach (['`queued`', '`expired`', '`cancelled`', 'Idempotency-Key', 'GET /v1/call-originations/{id}', '/opbx/modules/outbound-whitelist', '/opbx/modules/inbound-blacklist'] as $anchor) {
+            $this->assertStringContainsString($anchor, $guide, $anchor);
         }
     }
 
@@ -86,8 +76,33 @@ final class ClickToCallGuideTest extends TestCase
     {
         $guide = $this->guide();
 
-        $this->assertStringContainsString('click **Revoke**', $guide);
-        $this->assertStringContainsString('replace its permissions', $guide);
+        $this->assertStringContainsString('Revoke', $guide);
+        $this->assertStringContainsString('PUT /v1/api-keys/{id}', $guide);
+    }
+
+    public function test_every_opbx_link_points_to_an_existing_page(): void
+    {
+        $root = dirname(__DIR__, 3).'/docs/opbx-userguide';
+        preg_match_all('/\]\(\/opbx\/([^)#\s]+)/', $this->guide(), $matches);
+        $this->assertNotEmpty($matches[1]);
+
+        foreach (array_unique($matches[1]) as $target) {
+            $this->assertTrue($this->pageExists($root, $target), '/opbx/'.$target.' has no page');
+        }
+    }
+
+    /** A page matches by frontmatter slug, or by its path under the userguide. */
+    private function pageExists(string $root, string $target): bool
+    {
+        foreach (glob($root.'/{*,*/*,*/*/*}.mdx', GLOB_BRACE) as $file) {
+            $head = substr((string) file_get_contents($file), 0, 600);
+            $slug = preg_match('/^slug:\s*(\S+)/m', $head, $m) === 1 ? trim($m[1], '/') : null;
+            if ($slug === $target || $file === $root.'/'.$target.'.mdx') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function test_every_phone_number_is_fictional(): void

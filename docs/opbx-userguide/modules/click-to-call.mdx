@@ -37,6 +37,12 @@ Two permissions control click-to-call. Both are resources of an API key, granted
 
 The buttons **Grant Read-Only All** and **Grant Write All** in the API key dialog **do not grant these two resources**. Neither does any other bulk action. The Owner must choose a level for each of them on purpose. **Disable All** removes every permission, these two included.
 
+### External numbers
+
+An external origin (a customer called back first, for example) needs the `call-originations-external` permission on the key as well. A key without it answers `403` `external_origin_not_permitted`.
+
+The same permission is needed when the destination is an extension of type Forward or Custom Logic, because such an extension can dial an outside number.
+
 Only an organization API key can place calls. A signed-in user session and an embed token are refused.
 
 ### Grant the permissions
@@ -44,7 +50,7 @@ Only an organization API key can place calls. A signed-in user session and an em
 **Who can do this:** Owner.
 
 1. Open **Analytics → API Keys** in the sidebar.
-2. Click **Create API Key**, or create a new key to replace an old one. (To change a key that already exists, see [API Keys](/opbx/modules/api-keys): the new permission list replaces the old one.)
+2. Click **Create API Key** (top right of the **API Keys** card, or in the middle of the page when there are no keys yet). To change a key that already exists, see [API Keys](/opbx/modules/api-keys): the permissions of an existing key are replaced through the API, not in the dialog.
 3. Enter a **Name**, for example `CRM Click-to-Call`.
 4. In the permission list, set **Call Originations** to **Write**. Set **Call Originations External** to **Write** only if the key must call from an external number.
 5. Click **Create** and store the key, which is shown once.
@@ -57,8 +63,8 @@ Only an organization API key can place calls. A signed-in user session and an em
 
 **Who can do this:** Owner.
 
-- To stop the key completely, click **Revoke** on its row in **Analytics → API Keys**. Calls placed afterwards with it answer `401`.
-- To keep the key but remove click-to-call, replace its permissions with `PUT /v1/api-keys/{id}` without the two resources above.
+- To stop the key completely, click **Revoke** on its row in **Analytics → API Keys** and confirm in the **Revoke API key?** dialog. Calls placed afterwards with it answer `401`.
+- To keep the key but remove click-to-call, replace its permissions with `PUT /v1/api-keys/{id}` without the two resources above. The new list replaces the old one and must keep at least one entry.
 
 A call that was accepted but has not started yet, and whose key was revoked or lost its permission in the meantime, is not placed. It ends with the outcome `cancelled`. A call already in progress is not interrupted.
 
@@ -66,7 +72,7 @@ A call that was accepted but has not started yet, and whose key was revoked or l
 
 1. Your software sends `POST /v1/call-originations`. OPBX checks the request and answers **202** with `"status": "queued"`.
 2. A **202 means the call was accepted for placement. It does not mean the destination is allowed or that the call will connect.**
-3. OPBX places the call, normally within a second. It calls the origin first (its own devices only, no voicemail, no call forwarding, 30 seconds of ringing).
+3. OPBX places the call, normally within a second. It calls the origin first (its own devices only, no voicemail, no call forwarding, 30 seconds of ringing by default, set by `CALL_ORIGINATION_RING_TIMEOUT`).
 4. When the origin answers, OPBX dials the destination.
 5. Your software polls `GET /v1/call-originations/{id}` until `status` is `ended` or `failed`, then reads `outcome`.
 
@@ -147,18 +153,16 @@ To try again after `failed`, send a **new** `Idempotency-Key`. The same key retu
 
 ## Outside numbers and the outbound whitelist
 
-An external destination (and an external origin) is not refused when you send the request. The request is accepted with **202**, and the numbers are checked just before the origin is called:
+An external **origin** is checked when you send the request. If it matches no outbound whitelist rule, is on the inbound blacklist, or its rule has no trunk, the request answers `422` (`origin_not_allowed`, `origin_blocked` or `outbound_route_misconfigured`, with `details.field` set to `origin`). It is checked again just before the origin is called.
+
+An external **destination** is not refused when you send the request. The request is accepted with **202**, and the destination is checked just before the origin is called:
 
 - the number must match an active rule of the [Outbound Whitelist](/opbx/modules/outbound-whitelist), which also sets the trunk;
 - the number must not be on the [Inbound Blacklist](/opbx/modules/inbound-blacklist).
 
-A refused number places no call. It is **not** an HTTP error: the call ends `failed` and `GET` shows the reason as `outcome`. The destination is checked once more when the origin answers.
+A refused destination places no call. It is **not** an HTTP error: the call ends `failed` and `GET` shows the reason as `outcome`. The destination is checked once more when the origin answers.
 
 The whitelist and blacklist pages describe which numbers match. Check them before you rely on a destination.
-
-### External numbers
-
-An external origin (a customer called back first, for example) needs the `call-originations-external` permission on the key as well. A key without it answers `403` `external_origin_not_permitted`.
 
 ## Idempotency
 
@@ -202,10 +206,11 @@ When a limit is reached the API answers `429` with `concurrent_call_limit` or `r
 |----------|---------------|-----------|
 | `401` | The key is wrong or revoked | Check the key |
 | `403` `api_key_required` | A user session or embed token was used | Use an organization API key |
-| `403` `external_origin_not_permitted` | External origin without `call-originations-external` | Ask the Owner for the grant |
+| `403` `external_origin_not_permitted` | External origin, or a Forward or Custom Logic destination, without `call-originations-external` | Ask the Owner for the grant |
 | `403` (message only) | The key has no `call-originations` grant, or it is read-only | Ask the Owner for **Write** |
+| `403` | The organization is suspended | Contact the platform operator |
 | `409` `idempotency_key_reused` | The key was used with a different body | Use a new key for a new call |
-| `422` | A field is missing or malformed, or the numbers are refused before queueing (for example `unknown_extension`, `invalid_number`, `extension_inactive`, `same_origin_and_destination`, `voice_not_configured`) | Fix the request. `details.field` names `origin` or `destination` |
+| `422` | A field is missing or malformed, or the numbers are refused before queueing (for example `unknown_extension`, `invalid_number`, `extension_inactive`, `same_origin_and_destination`, `extension_type_cannot_originate`, `voice_not_configured`, or an external origin refused: `origin_not_allowed`, `origin_blocked`, `outbound_route_misconfigured`) | Fix the request. `details.field` names `origin` or `destination` |
 | `429` `concurrent_call_limit` / `rate_limit` | An organization limit is reached | Wait `Retry-After` seconds |
 | `503` `service_busy` | OPBX could not queue the call in time. Nothing was queued | Retry with the same key |
 
