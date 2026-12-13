@@ -530,6 +530,21 @@ class DialerWorkerApiTest extends TestCase
             ->assertJsonPath('data.data.0.last_error', 'not_whitelisted');
     }
 
+    public function test_distribution_list_destinations_show_the_refusal_reason(): void
+    {
+        [$campaign, $destination] = $this->initiateFixture();
+        OrganizationScope::bypass(fn () => OutboundWhitelist::query()->delete());
+        Http::fake();
+        $this->workerRequest('POST', '/calls/initiate', $this->initiatePayload($campaign, $destination))->assertStatus(409);
+
+        $owner = User::factory()->create(['organization_id' => $this->organization->id, 'role' => UserRole::OWNER]);
+        $this->actingAs($owner)
+            ->getJson("/api/v1/auto-dialer-campaigns/lists/{$destination->list_id}/destinations")
+            ->assertOk()
+            ->assertJsonPath('data.0.status', 'invalid')
+            ->assertJsonPath('data.0.last_error', 'not_whitelisted');
+    }
+
     public function test_destination_list_filters_by_status(): void
     {
         [$campaign, $destination] = $this->initiateFixture();
