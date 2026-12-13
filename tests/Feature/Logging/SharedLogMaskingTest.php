@@ -6,6 +6,7 @@ namespace Tests\Feature\Logging;
 
 use App\Models\CallQueue;
 use App\Models\CloudonixSettings;
+use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
@@ -224,6 +225,74 @@ class SharedLogMaskingTest extends TestCase
         $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
 
         $this->assertLogged('OutboundRoutingService: Routing outbound call via trunk');
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_outbound_caller_id_is_logged_masked(): void
+    {
+        $org = $this->voiceOrg();
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => '+1',
+            'outbound_trunk_name' => 'trunk-us',
+            'status' => 'active',
+        ]);
+        $callerDid = DidNumber::factory()->create([
+            'organization_id' => $org->id,
+            'phone_number' => '+12025550199',
+            'routing_type' => 'ring_group',
+            'routing_config' => ['ring_group_id' => 1],
+            'status' => 'active',
+        ]);
+        Extension::withoutGlobalScopes()->where('organization_id', $org->id)->where('extension_number', '1001')
+            ->update(['default_caller_id_did_id' => $callerDid->id]);
+
+        $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
+
+        $message = 'OutboundRoutingService: Resolved outbound caller ID';
+        $this->assertLogged($message);
+        $this->assertSame('***0199', $this->contexts[$message]['caller_id']);
+    }
+
+    public function test_switch_voice_application_logs_the_url_without_its_query(): void
+    {
+        Http::fake(['cx.test/*' => Http::response('nope', 500)]);
+
+        $this->callsClient()->switchVoiceApplication('tok', 'https://app.test/api/voice/x?sd='.self::ROUTED_DIGITS.'&sig=abc123');
+
+        $this->assertLogged('CloudonixClient: Switching voice application');
+        $this->assertLogged('CloudonixClient: Failed to switch voice application');
+        $this->assertSame('https://app.test/api/voice/x', $this->contexts['CloudonixClient: Failed to switch voice application']['url']);
+        foreach ($this->captured as $line) {
+            $this->assertStringNotContainsString('sd=', $line);
+            $this->assertStringNotContainsString('sig=', $line);
+        }
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_provider_exception_message_is_logged_masked(): void
+    {
+        Http::fake(['cx.test/*' => fn () => throw new \RuntimeException('cannot reach '.self::ROUTED_NUMBER)]);
+
+        try {
+            $this->callsClient()->getCallStatus('c1');
+        } catch (\RuntimeException) {
+            // The client rethrows after logging; the log line is what this test checks.
+        }
+
+        $this->assertLogged('Exception while getting call status from Cloudonix');
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_list_calls_filters_are_logged_masked(): void
+    {
+        Http::fake(['cx.test/*' => Http::response('nope', 500)]);
+
+        $this->callsClient()->listCalls(['to' => self::ROUTED_NUMBER]);
+
+        $this->assertLogged('Failed to list calls from Cloudonix');
+        $this->assertStringContainsString('***0123', json_encode($this->contexts['Failed to list calls from Cloudonix']));
         $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
     }
 

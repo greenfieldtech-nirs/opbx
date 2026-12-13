@@ -142,8 +142,7 @@ class AutoDialerCloudonixService
             Log::error('AutoDialer: Exception while initiating call', [
                 'campaign_id' => $campaign->id,
                 'destination_id' => $destination->id,
-                'exception' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'exception' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return [
@@ -305,7 +304,7 @@ class AutoDialerCloudonixService
             Log::error('AutoDialer: Failed to generate CXML for campaign', [
                 'campaign_id' => $campaign->id,
                 'routing_type' => $campaign->routing_destination_type?->value ?? 'unknown',
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return $this->buildHangupCxml();
@@ -606,7 +605,7 @@ class AutoDialerCloudonixService
         } catch (\InvalidArgumentException $e) {
             Log::error('AutoDialer: Failed to build WebSocket URL for ALB', [
                 'ai_assistant_id' => $aiAssistant->id,
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return $this->buildHangupCxml();

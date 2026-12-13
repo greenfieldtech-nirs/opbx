@@ -130,7 +130,7 @@ class OutboundRoutingService
         Log::info('OutboundRoutingService: Resolved outbound caller ID', [
             'from' => PhoneNumberMask::mask($from),
             'org_id' => $orgId,
-            'caller_id' => $resolved['callerId'],
+            'caller_id' => PhoneNumberMask::mask($resolved['callerId']),
             'caller_name' => $resolved['callerName'],
         ]);
 

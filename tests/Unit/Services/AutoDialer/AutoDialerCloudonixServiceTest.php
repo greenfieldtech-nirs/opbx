@@ -14,6 +14,9 @@ use App\Services\AutoDialer\AutoDialerCloudonixService;
 use App\Services\PhoneNumberService;
 use App\Services\VoiceRouting\OutboundRoutingService;
 use Carbon\Carbon;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Mockery;
 use Tests\TestCase;
 
@@ -154,6 +157,24 @@ class AutoDialerCloudonixServiceTest extends TestCase
         // Since we're not mocking the HTTP layer, the call will fail,
         // but we can verify the error message doesn't mention missing configuration
         $this->assertNotEquals('Cloudonix not configured for this organization', $result['error']);
+    }
+
+    public function test_initiate_call_logs_the_destination_masked(): void
+    {
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+            $logged[] = $event->message.' '.json_encode($event->context);
+        });
+        Http::fake(['*' => Http::response(['id' => 'c1', 'token' => 't1'], 200)]);
+        $destination = $this->createDestination(['phone_number' => '+12025550123']);
+        $this->mockOutboundRouting->shouldReceive('findOutboundWhitelistEntry')->andReturn(null);
+
+        $this->service->initiateCall($this->createCampaign(), $destination, $this->settings, 'https://example.com/webhooks/cloudonix');
+
+        $initiating = array_values(array_filter($logged, fn (string $line) => str_contains($line, 'Initiating call via Cloudonix')));
+        $this->assertCount(1, $initiating);
+        $this->assertStringContainsString('***0123', $initiating[0]);
+        $this->assertStringNotContainsString('12025550123', $initiating[0]);
     }
 
     public function test_initiate_call_without_whitelist_trunk(): void

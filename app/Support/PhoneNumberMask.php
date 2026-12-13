@@ -11,12 +11,15 @@ final class PhoneNumberMask
 {
     private const VISIBLE_DIGITS = 4;
 
+    private const MIN_NUMBER_DIGITS = 7;
+
     private const MASK = '***';
 
     private const REDACTED = '[redacted]';
 
-    // Optional +, then at least 7 digits with spaces, dashes, dots or parentheses between them.
-    private const NUMBER_PATTERN = '/\+?\(?\d(?:[\s().-]*\d){6,}/u';
+    // Optional +, then at least 7 digits with spaces, dashes, dots, parentheses or their
+    // percent-encoded forms (%20, %2D, ...) between them.
+    private const NUMBER_PATTERN = '/(?:\+|%2B)?\(?\d(?:(?:[\s().-]|%20|%2D|%2E|%28|%29)*\d){6,}/iu';
 
     public static function mask(mixed $number): ?string
     {
@@ -30,9 +33,16 @@ final class PhoneNumberMask
 
         $digits = preg_replace('/\D/', '', (string) $number) ?? '';
 
-        return strlen($digits) <= self::VISIBLE_DIGITS
-            ? self::MASK
-            : self::MASK.substr($digits, -self::VISIBLE_DIGITS);
+        if ($digits === '') {
+            return self::MASK;
+        }
+
+        // Below the number threshold (extensions, short codes) the value is not personal data.
+        if (strlen($digits) < self::MIN_NUMBER_DIGITS) {
+            return (string) $number;
+        }
+
+        return self::MASK.substr($digits, -self::VISIBLE_DIGITS);
     }
 
     /**
