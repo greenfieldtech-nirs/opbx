@@ -62,19 +62,9 @@ final class CallOriginationException extends RuntimeException
         return self::unprocessable(CallOriginationErrorCode::ORIGIN_NOT_ALLOWED, 'This origin is not allowed.', 'origin');
     }
 
-    public static function destinationNotAllowed(): self
+    public static function outboundRouteMisconfigured(string $field): self
     {
-        return self::unprocessable(CallOriginationErrorCode::DESTINATION_NOT_ALLOWED, 'No active outbound rule allows this destination.', 'destination');
-    }
-
-    public static function destinationBlocked(): self
-    {
-        return self::unprocessable(CallOriginationErrorCode::DESTINATION_BLOCKED, 'This destination is blocked.', 'destination');
-    }
-
-    public static function outboundRouteMisconfigured(): self
-    {
-        return self::unprocessable(CallOriginationErrorCode::OUTBOUND_ROUTE_MISCONFIGURED, 'The outbound rule for this destination has no trunk.', 'destination');
+        return self::unprocessable(CallOriginationErrorCode::OUTBOUND_ROUTE_MISCONFIGURED, 'The outbound rule for this number has no trunk.', $field);
     }
 
     /** The origin leg is the first one placed through the provider, so it is the field that cannot be served. */
@@ -86,22 +76,6 @@ final class CallOriginationException extends RuntimeException
     private static function unprocessable(CallOriginationErrorCode $code, string $message, string $field): self
     {
         return new self($code, $message, 422, ['field' => $field]);
-    }
-
-    public static function providerUnavailable(): self
-    {
-        return new self(CallOriginationErrorCode::VOICE_PROVIDER_UNAVAILABLE, 'The call could not be placed. Retry later.', 503, [], 5);
-    }
-
-    public static function providerTimeout(string $callOriginationId): self
-    {
-        return new self(
-            CallOriginationErrorCode::VOICE_PROVIDER_TIMEOUT,
-            'The voice provider did not answer in time; the call may still be placed.',
-            503,
-            ['call_origination_id' => $callOriginationId],
-            5,
-        );
     }
 
     public static function idempotencyKeyReused(): self

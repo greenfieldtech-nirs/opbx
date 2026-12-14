@@ -27,16 +27,6 @@ final class CallOriginationTransitions
             ->update(['status' => CallOriginationStatus::ORIGIN_RINGING->value]) === 1;
     }
 
-    /** The provider refused the origin leg: placing to failed. Only `refused` sets failed (SR-09); an unknown answer leaves the row placing. */
-    public function markFailed(int $id): bool
-    {
-        return $this->guarded($id, [CallOriginationStatus::PLACING])->update([
-            'status' => CallOriginationStatus::FAILED->value,
-            'outcome' => CallOriginationOutcome::FAILED->value,
-            'ended_at' => now(),
-        ]) === 1;
-    }
-
     /** A worker takes a queued call, unless it waited past the cutoff (computed in PHP by the caller). Whole-second comparison: the bound cutoff and created_at are both 'Y-m-d H:i:s'. */
     public function claim(int $id, CarbonInterface $cutoff): bool
     {

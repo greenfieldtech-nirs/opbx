@@ -8,12 +8,11 @@ use App\Enums\CallOriginationOutcome;
 use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
-use App\Services\CallOrigination\CallOriginationException;
 use App\Services\CallOrigination\OutsideLegPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** evaluateDestination answers what checkDestination throws (T-015 matrix); the rule is the matching one when allowed. */
+/** The T-015 matrix, with fixed outcomes: no rule, no trunk (even when blocked), trunk "0", blocked; the rule is the matching one when allowed. */
 final class OutsideLegPolicyDecisionTest extends TestCase
 {
     use RefreshDatabase;
@@ -63,7 +62,6 @@ final class OutsideLegPolicyDecisionTest extends TestCase
         $this->assertTrue($decision->isAllowed());
         $this->assertNull($decision->refusal);
         $this->assertTrue($rule->is($decision->rule));
-        $this->policy->checkDestination($this->org->id, self::NUMBER);
     }
 
     public function test_no_rule_is_destination_not_allowed(): void
@@ -72,7 +70,6 @@ final class OutsideLegPolicyDecisionTest extends TestCase
 
         $this->assertSame(CallOriginationOutcome::DESTINATION_NOT_ALLOWED, $decision->refusal);
         $this->assertNull($decision->rule);
-        $this->assertThrowsCode('destination_not_allowed');
     }
 
     public function test_a_rule_without_a_trunk_is_outbound_route_misconfigured_even_when_blocked(): void
@@ -81,7 +78,6 @@ final class OutsideLegPolicyDecisionTest extends TestCase
         $this->block();
 
         $this->assertSame(CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED, $this->policy->evaluateDestination($this->org->id, self::NUMBER)->refusal);
-        $this->assertThrowsCode('outbound_route_misconfigured');
     }
 
     public function test_a_trunk_named_zero_is_valid(): void
@@ -100,16 +96,5 @@ final class OutsideLegPolicyDecisionTest extends TestCase
 
         $this->assertSame(CallOriginationOutcome::DESTINATION_BLOCKED, $decision->refusal);
         $this->assertNull($decision->rule);
-        $this->assertThrowsCode('destination_blocked');
-    }
-
-    private function assertThrowsCode(string $code): void
-    {
-        try {
-            $this->policy->checkDestination($this->org->id, self::NUMBER);
-            $this->fail('checkDestination did not throw');
-        } catch (CallOriginationException $e) {
-            $this->assertSame($code, $e->errorCode->value);
-        }
     }
 }

@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 class CallOriginationErrorCodeTest extends TestCase
 {
-    public function test_error_codes_are_exactly_the_nineteen_published_codes(): void
+    public function test_error_codes_are_exactly_the_fifteen_published_codes(): void
     {
         $this->assertSame([
             'api_key_required',
@@ -23,15 +23,11 @@ class CallOriginationErrorCodeTest extends TestCase
             'same_origin_and_destination',
             'voice_not_configured',
             'origin_not_allowed',
-            'destination_not_allowed',
             'origin_blocked',
-            'destination_blocked',
             'outbound_route_misconfigured',
             'idempotency_key_reused',
             'concurrent_call_limit',
             'rate_limit',
-            'voice_provider_unavailable',
-            'voice_provider_timeout',
             'service_busy',
         ], array_map(fn ($case) => $case->value, CallOriginationErrorCode::cases()));
     }

@@ -329,10 +329,11 @@ final class OriginateCallIdempotencyTest extends TestCase
     {
         Queue::swap(new ClaimThenThrowQueue($this->app, claimFirst: false));
         [$apiKey, $token] = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']]);
-        // The only UPDATE of call_originations in this flow is expire(); the transitions class is final, so fail it at the query.
+        // The only UPDATE of call_originations in this flow is expire(); the transitions class is final, so fail it at the query,
+        // before it runs (a listener would fire after the update, leaving the row failed).
         $expireAttempts = 0;
-        DB::listen(function ($query) use (&$expireAttempts): void {
-            if (str_starts_with($query->sql, 'update `call_originations`')) {
+        DB::beforeExecuting(function (string $sql) use (&$expireAttempts): void {
+            if (str_starts_with($sql, 'update `call_originations`')) {
                 $expireAttempts++;
 
                 throw new RuntimeException('db down');
@@ -346,9 +347,33 @@ final class OriginateCallIdempotencyTest extends TestCase
         $this->assertNotNull(Cache::get("idem:call-origination:{$scope}"));
         $this->withKey($token, 'k1')->assertStatus(202)
             ->assertHeader('Idempotent-Replayed', 'true')
-            ->assertJsonPath('data.id', $first->json('data.id'));
+            ->assertJsonPath('data.id', $first->json('data.id'))
+            ->assertJsonPath('data.status', 'queued');
         $this->assertSame(1, CallOrigination::count());
         $this->assertSame(1, $expireAttempts, 'the replay must not dispatch or expire again');
+    }
+
+    public function test_a_push_failure_after_a_claim_whose_refresh_throws_answers_202_and_stores_the_record(): void
+    {
+        Queue::swap(new ClaimThenThrowQueue($this->app, claimFirst: true));
+        [$apiKey, $token] = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']]);
+        // The worker's claim is the only UPDATE here; the first read of the row after it (the refresh) fails, once.
+        $claimed = false;
+        DB::beforeExecuting(function (string $sql) use (&$claimed): void {
+            if (str_starts_with($sql, 'update `call_originations`')) {
+                $claimed = true;
+            } elseif ($claimed && str_starts_with($sql, 'select') && str_contains($sql, 'from `call_originations`')) {
+                $claimed = false;
+
+                throw new RuntimeException('db down');
+            }
+        });
+
+        $this->withKey($token, 'k1')->assertStatus(202);
+
+        $scope = $this->org->id.':'.$apiKey->id.':'.hash('sha256', 'k1');
+        $this->assertNotNull(Cache::get("idem:call-origination:{$scope}"));
+        $this->assertSame(1, CallOrigination::count());
     }
 
     public function test_a_push_that_fails_after_a_worker_claimed_the_row_answers_202_placing_and_stores_the_record(): void

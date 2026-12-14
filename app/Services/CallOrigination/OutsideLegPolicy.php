@@ -16,20 +16,6 @@ class OutsideLegPolicy
         private readonly InboundBlacklistService $blacklist,
     ) {}
 
-    /** @throws CallOriginationException */
-    public function checkDestination(int $organizationId, string $e164Number): void
-    {
-        $refusal = $this->evaluateDestination($organizationId, $e164Number)->refusal;
-
-        if ($refusal !== null) {
-            throw match ($refusal) {
-                CallOriginationOutcome::DESTINATION_NOT_ALLOWED => CallOriginationException::destinationNotAllowed(),
-                CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED => CallOriginationException::outboundRouteMisconfigured(),
-                CallOriginationOutcome::DESTINATION_BLOCKED => CallOriginationException::destinationBlocked(),
-            };
-        }
-    }
-
     public function evaluateDestination(int $organizationId, string $e164Number): OutsideLegDecision
     {
         $rule = $this->outboundRouting->findOutboundWhitelistEntry($organizationId, $e164Number);
