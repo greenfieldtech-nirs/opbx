@@ -21,6 +21,7 @@ trait FakesCloudonixOrigination
     {
         $this->org = $this->createOrganizationWithExtensions();
         // The job pins the redis connection; run it inline so a POST ends end to end. Queue::fake() overrides this.
+        // An exception escaping the inline job surfaces in the POST here, unlike with Redis: assert failure paths on Queue::fake() or ClaimThenThrowQueue.
         config(['queue.connections.redis' => ['driver' => 'sync']]);
     }
 

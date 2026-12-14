@@ -136,6 +136,7 @@ final class OriginateCallM1Test extends TestCase
         $this->assertSame($call->uuid, $response->json('data.id'));
         Queue::assertPushed(PlaceCallOrigination::class, 1);
         Queue::assertPushed(PlaceCallOrigination::class, fn (PlaceCallOrigination $job) => $job->callOriginationId === $call->id
+            && $job->connection === 'redis'
             && $job->queue === PlaceCallOrigination::QUEUE
             && $job->afterCommit === true);
         $this->assertNoProviderRequest();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallOrigination;
 
+use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationPartyType;
 use App\Enums\CallOriginationStatus;
 use App\Models\CallDetailRecord;
@@ -153,8 +154,10 @@ final class OriginateCallLimitsTest extends TestCase
     {
         $this->limits(concurrent: 1, perMinute: 1);
         $this->providerAnswer = 'refuse';
-        $this->originate($this->token)->assertStatus(503)->assertJsonPath('error.code', 'voice_provider_unavailable');
+        // The POST only queues; the job (inline here) meets the refusal and ends the row.
+        $this->originate($this->token)->assertStatus(202);
         $this->assertSame(CallOriginationStatus::FAILED, CallOrigination::first()->status);
+        $this->assertSame(CallOriginationOutcome::PROVIDER_ERROR, CallOrigination::first()->outcome);
 
         $this->providerAnswer = 'accept';
 
@@ -165,7 +168,10 @@ final class OriginateCallLimitsTest extends TestCase
     {
         $this->limits(concurrent: 1);
         $this->providerAnswer = 'time out';
-        $this->originate($this->token)->assertStatus(503)->assertJsonPath('error.code', 'voice_provider_timeout');
+        // The job's provider call throws, so the outcome is unknown: the row stays placing with no token.
+        $this->originate($this->token)->assertStatus(202);
+        $this->assertSame(CallOriginationStatus::PLACING, CallOrigination::first()->status);
+        $this->assertNull(CallOrigination::first()->session_token);
         $this->providerAnswer = 'accept';
 
         Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::SHORT_WINDOW - 1));

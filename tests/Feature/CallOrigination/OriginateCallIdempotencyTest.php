@@ -14,6 +14,7 @@ use App\Services\CallOrigination\CallOriginationService;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -322,6 +323,32 @@ final class OriginateCallIdempotencyTest extends TestCase
         $this->assertSame('expired', $call->outcome->value);
         $scope = $this->org->id.':'.$apiKey->id.':'.hash('sha256', 'k1');
         $this->assertNull(Cache::get("idem:call-origination:{$scope}"));
+    }
+
+    public function test_a_push_failure_whose_expire_also_throws_answers_202_queued_and_stores_the_record(): void
+    {
+        Queue::swap(new ClaimThenThrowQueue($this->app, claimFirst: false));
+        [$apiKey, $token] = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']]);
+        // The only UPDATE of call_originations in this flow is expire(); the transitions class is final, so fail it at the query.
+        $expireAttempts = 0;
+        DB::listen(function ($query) use (&$expireAttempts): void {
+            if (str_starts_with($query->sql, 'update `call_originations`')) {
+                $expireAttempts++;
+
+                throw new RuntimeException('db down');
+            }
+        });
+
+        $first = $this->withKey($token, 'k1');
+
+        $first->assertStatus(202)->assertJsonPath('data.status', 'queued');
+        $scope = $this->org->id.':'.$apiKey->id.':'.hash('sha256', 'k1');
+        $this->assertNotNull(Cache::get("idem:call-origination:{$scope}"));
+        $this->withKey($token, 'k1')->assertStatus(202)
+            ->assertHeader('Idempotent-Replayed', 'true')
+            ->assertJsonPath('data.id', $first->json('data.id'));
+        $this->assertSame(1, CallOrigination::count());
+        $this->assertSame(1, $expireAttempts, 'the replay must not dispatch or expire again');
     }
 
     public function test_a_push_that_fails_after_a_worker_claimed_the_row_answers_202_placing_and_stores_the_record(): void

@@ -79,29 +79,50 @@ class CallOriginationService
             return $call;
         });
 
-        // After the limits lock is released: a worker must not run before the row is committed (afterCommit).
+        // After the limits lock is released. The row is already committed (save() autocommits); afterCommit only
+        // guards against a future enclosing transaction.
         return $this->dispatch($call);
     }
 
     /**
      * A failed push expires the row so the caller can retry (503). If a worker already claimed it, the call is
      * in flight: answer with its current state instead (expire() only touches a queued row).
+     * originate() must not run inside a DB transaction: afterCommit would then defer the push past this try.
      */
     private function dispatch(CallOrigination $call): CallOrigination
     {
         try {
             PlaceCallOrigination::dispatch($call->id)->afterCommit();
         } catch (Throwable $e) {
-            Log::warning('CallOriginationService: dispatch failed', ['call_origination_id' => $call->id, 'exception' => $e::class]);
+            Log::warning('CallOriginationService: dispatch failed', [
+                'organization_id' => $call->organization_id,
+                'call_origination_id' => $call->id,
+                'exception' => $e::class,
+            ]);
 
-            if ($this->transitions->expire($call->id)) {
-                throw CallOriginationException::serviceBusy();
-            }
-
-            return $call->refresh();
+            return $this->expireAfterFailedDispatch($call);
         }
 
         return $call;
+    }
+
+    /** @throws CallOriginationException service_busy when the row was expired, so the caller may retry */
+    private function expireAfterFailedDispatch(CallOrigination $call): CallOrigination
+    {
+        try {
+            $expired = $this->transitions->expire($call->id);
+        } catch (Throwable $e) {
+            // Unknown whether a job exists: answer 202 so the idempotency record is stored and a retry cannot place a second call.
+            Log::warning('CallOriginationService: expire after a failed dispatch failed', [
+                'organization_id' => $call->organization_id,
+                'call_origination_id' => $call->id,
+                'exception' => $e::class,
+            ]);
+
+            return $call;
+        }
+
+        return $expired ? throw CallOriginationException::serviceBusy() : $call->refresh();
     }
 
     private function requireExternalGrant(ApiKey $key): void
