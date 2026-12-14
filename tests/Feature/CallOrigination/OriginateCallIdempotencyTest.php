@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallOrigination;
 
+use App\Enums\CallOriginationOutcome;
+use App\Jobs\PlaceCallOrigination;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
@@ -11,12 +13,14 @@ use App\Scopes\OrganizationScope;
 use App\Services\CallOrigination\CallOriginationService;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Tests\Feature\CallOrigination\Support\ClaimThenThrowQueue;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
 
@@ -68,11 +72,6 @@ final class OriginateCallIdempotencyTest extends TestCase
         }));
         config(['cache.stores.failing' => ['driver' => 'failing'], 'cache.default' => 'failing']);
         Cache::forgetDriver('failing');
-    }
-
-    private function fakeProviderTimesOut(): void
-    {
-        Http::fake(['*/calls/*/application' => fn () => throw new ConnectionException('timed out')]);
     }
 
     public function test_the_same_key_and_body_replays_the_first_call_and_places_nothing_more(): void
@@ -257,41 +256,114 @@ final class OriginateCallIdempotencyTest extends TestCase
         $this->assertCount(1, $this->providerRequests());
     }
 
-    public function test_a_503_provider_unavailable_is_not_stored_so_the_retry_places(): void
+    public function test_a_replay_of_a_queued_call_answers_202_queued_with_the_same_id_and_pushes_nothing_more(): void
     {
+        Queue::fake();
         $token = $this->grantedToken();
-        Http::fake(['*/calls/*/application' => Http::sequence()->push([], 500)->push(['token' => self::PROVIDER_TOKEN], 200)]);
-        $this->withKey($token, 'k1')->assertStatus(503)->assertJsonPath('error.code', 'voice_provider_unavailable');
-
-        $this->withKey($token, 'k1')->assertStatus(202)->assertHeaderMissing('Idempotent-Replayed');
-    }
-
-    public function test_a_retry_after_a_provider_timeout_replays_the_same_call_in_its_current_state(): void
-    {
-        $token = $this->grantedToken();
-        $this->fakeProviderTimesOut();
-        $timeout = $this->withKey($token, 'k1');
-        $timeout->assertStatus(503)->assertJsonPath('error.code', 'voice_provider_timeout');
-        $id = $timeout->json('error.details.call_origination_id');
+        $first = $this->withKey($token, 'k1')->assertStatus(202)->assertJsonPath('data.status', 'queued');
 
         $replay = $this->withKey($token, 'k1');
 
         $replay->assertStatus(202)
             ->assertHeader('Idempotent-Replayed', 'true')
-            ->assertJsonPath('data.id', $id)
-            ->assertJsonPath('data.status', 'placing');
-        // A thrown connection error is not recorded by Http::fake, so count rows: no second call was created.
+            ->assertJsonPath('data.id', $first->json('data.id'))
+            ->assertJsonPath('data.status', 'queued');
+        Queue::assertPushed(PlaceCallOrigination::class, 1);
         $this->assertSame(1, CallOrigination::count());
     }
 
-    public function test_a_replay_of_a_timed_out_call_shows_the_state_the_callbacks_moved_it_to(): void
+    /** @return array<string, array{CallOriginationOutcome}> */
+    public static function endedWithoutAConnection(): array
     {
-        $token = $this->grantedToken();
-        $this->fakeProviderTimesOut();
-        $id = $this->withKey($token, 'k1')->json('error.details.call_origination_id');
-        CallOrigination::where('uuid', $id)->update(['status' => 'connected']);
+        return [
+            'expired' => [CallOriginationOutcome::EXPIRED],
+            'provider error' => [CallOriginationOutcome::PROVIDER_ERROR],
+        ];
+    }
 
-        $this->withKey($token, 'k1')->assertStatus(202)->assertJsonPath('data.status', 'connected');
+    #[DataProvider('endedWithoutAConnection')]
+    public function test_a_replay_after_the_call_failed_answers_202_with_that_row_and_places_no_new_call(CallOriginationOutcome $outcome): void
+    {
+        Queue::fake();
+        $token = $this->grantedToken();
+        $id = $this->withKey($token, 'k1')->json('data.id');
+        CallOrigination::where('uuid', $id)->update(['status' => 'failed', 'outcome' => $outcome->value]);
+
+        $this->withKey($token, 'k1')->assertStatus(202)
+            ->assertHeader('Idempotent-Replayed', 'true')
+            ->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.status', 'failed')
+            ->assertJsonPath('data.outcome', $outcome->value);
+        Queue::assertPushed(PlaceCallOrigination::class, 1);
+        $this->assertSame(1, CallOrigination::count());
+    }
+
+    public function test_the_same_body_with_a_new_key_creates_a_new_row(): void
+    {
+        Queue::fake();
+        $token = $this->grantedToken();
+        $first = $this->withKey($token, 'k1');
+
+        $second = $this->withKey($token, 'k2');
+
+        $second->assertStatus(202)->assertHeaderMissing('Idempotent-Replayed');
+        $this->assertNotSame($first->json('data.id'), $second->json('data.id'));
+        Queue::assertPushed(PlaceCallOrigination::class, 2);
+    }
+
+    public function test_a_failed_push_of_a_queued_row_answers_503_expires_the_row_and_stores_nothing(): void
+    {
+        Queue::swap(new ClaimThenThrowQueue($this->app, claimFirst: false));
+        [$apiKey, $token] = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']]);
+
+        $this->withKey($token, 'k1')->assertStatus(503)->assertJsonPath('error.code', 'service_busy');
+
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('failed', $call->status->value);
+        $this->assertSame('expired', $call->outcome->value);
+        $scope = $this->org->id.':'.$apiKey->id.':'.hash('sha256', 'k1');
+        $this->assertNull(Cache::get("idem:call-origination:{$scope}"));
+    }
+
+    public function test_a_push_failure_whose_expire_also_throws_answers_202_queued_and_stores_the_record(): void
+    {
+        Queue::swap(new ClaimThenThrowQueue($this->app, claimFirst: false));
+        [$apiKey, $token] = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']]);
+        // The only UPDATE of call_originations in this flow is expire(); the transitions class is final, so fail it at the query.
+        $expireAttempts = 0;
+        DB::listen(function ($query) use (&$expireAttempts): void {
+            if (str_starts_with($query->sql, 'update `call_originations`')) {
+                $expireAttempts++;
+
+                throw new RuntimeException('db down');
+            }
+        });
+
+        $first = $this->withKey($token, 'k1');
+
+        $first->assertStatus(202)->assertJsonPath('data.status', 'queued');
+        $scope = $this->org->id.':'.$apiKey->id.':'.hash('sha256', 'k1');
+        $this->assertNotNull(Cache::get("idem:call-origination:{$scope}"));
+        $this->withKey($token, 'k1')->assertStatus(202)
+            ->assertHeader('Idempotent-Replayed', 'true')
+            ->assertJsonPath('data.id', $first->json('data.id'));
+        $this->assertSame(1, CallOrigination::count());
+        $this->assertSame(1, $expireAttempts, 'the replay must not dispatch or expire again');
+    }
+
+    public function test_a_push_that_fails_after_a_worker_claimed_the_row_answers_202_placing_and_stores_the_record(): void
+    {
+        Queue::swap(new ClaimThenThrowQueue($this->app, claimFirst: true));
+        [$apiKey, $token] = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']]);
+
+        $first = $this->withKey($token, 'k1');
+
+        $first->assertStatus(202)->assertJsonPath('data.status', 'placing');
+        $scope = $this->org->id.':'.$apiKey->id.':'.hash('sha256', 'k1');
+        $this->assertNotNull(Cache::get("idem:call-origination:{$scope}"));
+        $replay = $this->withKey($token, 'k1');
+        $replay->assertStatus(202)->assertHeader('Idempotent-Replayed', 'true')->assertJsonPath('data.id', $first->json('data.id'));
+        $this->assertSame(1, CallOrigination::count());
     }
 
     public function test_after_the_ttl_the_same_key_places_a_new_call(): void

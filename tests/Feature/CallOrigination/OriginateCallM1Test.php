@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallOrigination;
 
+use App\Jobs\PlaceCallOrigination;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Models\Extension;
@@ -12,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
@@ -55,7 +57,8 @@ final class OriginateCallM1Test extends TestCase
 
         $response = $this->originate($this->grantedToken());
 
-        $response->assertStatus(202)->assertJsonPath('data.status', 'origin_ringing');
+        // The body is the row as admitted; the inline job then moves the row on.
+        $response->assertStatus(202)->assertJsonPath('data.status', 'queued');
         $this->assertTrue(Str::isUuid($response->json('data.id')));
         $payload = $this->sentPayload();
         $this->assertSame('101', $payload['destination']);
@@ -69,6 +72,7 @@ final class OriginateCallM1Test extends TestCase
         $this->assertSame(['call_origination_id' => $call->id, 'organization_id' => $this->org->id], $this->purposeOf($payload['url']));
         $this->assertSame(['call_origination_id' => $call->id, 'organization_id' => $this->org->id], $this->purposeOf($payload['callback']));
         $this->assertSame(self::PROVIDER_TOKEN, $call->session_token);
+        $this->assertSame('origin_ringing', $call->status->value);
     }
 
     public function test_the_row_is_built_from_server_values_only(): void
@@ -119,35 +123,45 @@ final class OriginateCallM1Test extends TestCase
         $this->assertNoProviderRequest();
     }
 
-    public function test_a_provider_refusal_fails_the_row_and_answers_503(): void
+    public function test_the_post_queues_the_call_and_places_nothing(): void
     {
-        Http::fake(['*/calls/*/application' => Http::response(['error' => 'no'], 500)]);
-
-        $this->originate($this->grantedToken())
-            ->assertStatus(503)
-            ->assertJsonPath('error.code', 'voice_provider_unavailable');
-
-        $call = CallOrigination::firstOrFail();
-        $this->assertSame('failed', $call->status->value);
-        $this->assertSame('failed', $call->outcome->value);
-    }
-
-    public function test_a_connection_timeout_leaves_the_row_placing_and_names_it_in_the_error(): void
-    {
-        Http::fake(['*/calls/*/application' => function (): never {
-            usleep(200_000);
-            throw new ConnectionException('timed out');
-        }]);
-        $started = microtime(true);
+        $this->fakeProviderAccepts();
+        Queue::fake();
 
         $response = $this->originate($this->grantedToken());
 
-        $this->assertLessThan(6.0, microtime(true) - $started);
+        $response->assertStatus(202)->assertJsonPath('data.status', 'queued');
         $call = CallOrigination::firstOrFail();
-        $response->assertStatus(503)
-            ->assertJsonPath('error.code', 'voice_provider_timeout')
-            ->assertJsonPath('error.details.call_origination_id', $call->uuid);
-        $this->assertSame('placing', $call->status->value);
+        $this->assertSame('queued', $call->status->value);
+        $this->assertSame($call->uuid, $response->json('data.id'));
+        Queue::assertPushed(PlaceCallOrigination::class, 1);
+        Queue::assertPushed(PlaceCallOrigination::class, fn (PlaceCallOrigination $job) => $job->callOriginationId === $call->id
+            && $job->connection === 'redis'
+            && $job->queue === PlaceCallOrigination::QUEUE
+            && $job->afterCommit === true);
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_a_provider_refusal_fails_the_row_and_the_post_still_answers_202(): void
+    {
+        Http::fake(['*/calls/*/application' => Http::response(['error' => 'no'], 500)]);
+
+        $response = $this->originate($this->grantedToken())->assertStatus(202);
+
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('failed', $call->status->value);
+        $this->assertSame('provider_error', $call->outcome->value);
+        $this->withToken($this->grantedToken())->getJson('/api/v1/call-originations/'.$response->json('data.id'))
+            ->assertOk()->assertJsonPath('data.status', 'failed')->assertJsonPath('data.outcome', 'provider_error');
+    }
+
+    public function test_a_connection_timeout_leaves_the_row_placing_and_the_post_answers_202(): void
+    {
+        Http::fake(['*/calls/*/application' => fn () => throw new ConnectionException('timed out')]);
+
+        $this->originate($this->grantedToken())->assertStatus(202);
+
+        $this->assertSame('placing', CallOrigination::firstOrFail()->status->value);
     }
 
     public function test_any_other_throwable_is_unknown_and_logged_with_context_only(): void
@@ -155,14 +169,11 @@ final class OriginateCallM1Test extends TestCase
         Http::fake(['*/calls/*/application' => fn () => throw new RuntimeException('boom 101 +15550100123')]);
         Log::spy();
 
-        $this->originate($this->grantedToken())
-            ->assertStatus(503)
-            ->assertJsonPath('error.code', 'voice_provider_timeout');
+        $this->originate($this->grantedToken())->assertStatus(202);
 
         $call = CallOrigination::firstOrFail();
         $this->assertSame('placing', $call->status->value);
         Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $context === [
-            'organization_id' => $this->org->id,
             'call_origination_id' => $call->id,
             'exception' => RuntimeException::class,
         ])->once();

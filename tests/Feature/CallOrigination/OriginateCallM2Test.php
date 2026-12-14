@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\CallOrigination;
 
 use App\Enums\OriginationValueKind;
+use App\Jobs\PlaceCallOrigination;
 use App\Models\CallOrigination;
 use App\Models\DidNumber;
 use App\Models\Extension;
@@ -16,6 +17,7 @@ use App\Services\CallOrigination\CallOriginationService;
 use App\Services\CallOrigination\ClassifiedValue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
@@ -76,11 +78,17 @@ final class OriginateCallM2Test extends TestCase
         return $this->originate($this->grantedToken(), ['origin' => '101', 'destination' => self::NUMBER]);
     }
 
-    private function assertRefused(string $code): void
+    /** The POST accepts; the job (inline here) refuses, and the outcome is what GET shows. */
+    private function assertRefused(string $outcome): void
     {
-        $this->toNumber()->assertStatus(422)->assertJsonPath('error.code', $code)->assertJsonPath('error.details.field', 'destination');
+        $id = $this->toNumber()->assertStatus(202)->json('data.id');
+
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('failed', $call->status->value);
+        $this->assertSame($outcome, $call->outcome->value);
         $this->assertNoProviderRequest();
-        $this->assertSame(0, CallOrigination::count());
+        $this->withToken($this->grantedToken())->getJson('/api/v1/call-originations/'.$id)
+            ->assertOk()->assertJsonPath('data.status', 'failed')->assertJsonPath('data.outcome', $outcome);
     }
 
     /** @return string the CXML the connect URL answers once the origin picks up */
@@ -105,8 +113,9 @@ final class OriginateCallM2Test extends TestCase
     {
         $this->rule();
 
-        $this->toNumber()->assertStatus(202)->assertJsonPath('data.status', 'origin_ringing');
+        $this->toNumber()->assertStatus(202)->assertJsonPath('data.status', 'queued');
 
+        $this->assertSame('origin_ringing', CallOrigination::firstOrFail()->status->value);
         $requests = $this->providerRequests();
         $this->assertCount(1, $requests);
         $payload = $requests[0]->data();
@@ -115,6 +124,19 @@ final class OriginateCallM2Test extends TestCase
         $call = CallOrigination::firstOrFail();
         $this->assertSame(self::NUMBER, $call->destination);
         $this->assertSame('external', $call->destination_type->value);
+    }
+
+    public function test_an_external_destination_is_queued_without_a_destination_check_or_provider_call(): void
+    {
+        Queue::fake();
+
+        $this->toNumber()->assertStatus(202)->assertJsonPath('data.status', 'queued');
+
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('queued', $call->status->value);
+        Queue::assertPushed(PlaceCallOrigination::class, 1);
+        Queue::assertPushed(PlaceCallOrigination::class, fn (PlaceCallOrigination $job) => $job->callOriginationId === $call->id);
+        $this->assertNoProviderRequest();
     }
 
     public function test_connect_dials_the_rules_trunk_with_the_extension_did_as_caller_id(): void

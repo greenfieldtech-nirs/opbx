@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\CallOrigination;
 
-use App\Enums\CallOriginationErrorCode;
 use App\Models\ApiKey;
 use App\Models\CallOrigination;
 use Closure;
@@ -16,7 +15,7 @@ use Throwable;
 
 /**
  * Makes a retried origination place one call (ADR-0003 decisions 5 and 7, SR-18).
- * Keys are scoped to the organization and the API key; only a placed call and a provider timeout are remembered.
+ * Keys are scoped to the organization and the API key; every 202 is remembered, a refusal never is.
  */
 class OriginationIdempotency
 {
@@ -75,25 +74,17 @@ class OriginationIdempotency
                 throw CallOriginationException::idempotencyKeyReused();
             }
 
-            // The row's current state, not the first response: a timed-out call may have progressed since.
+            // The row's current state, not the first response: the job may have moved it since.
             $call = CallOrigination::where('organization_id', $apiKey->organization_id)
                 ->where('uuid', $stored['call_origination_id'])
                 ->first();
             if ($call !== null) {
                 return [$call, true];
             }
-            // Only a placed call and a timeout are stored, so a missing row was deleted: nothing is left to replay.
+            // Only a returned row is stored, so a missing row was deleted: nothing is left to replay.
         }
 
-        try {
-            $call = $place();
-        } catch (CallOriginationException $e) {
-            if ($e->errorCode === CallOriginationErrorCode::VOICE_PROVIDER_TIMEOUT) {
-                $this->remember($storeKey, $bodyHash, $e->details['call_origination_id']);
-            }
-
-            throw $e;
-        }
+        $call = $place();
         $this->remember($storeKey, $bodyHash, $call->uuid);
 
         return [$call, false];
@@ -109,7 +100,7 @@ class OriginationIdempotency
         }
     }
 
-    /** The call already exists when this runs, so a failed write is logged and the answer stays 202 (or the timeout). */
+    /** The call already exists when this runs, so a failed write is logged and the answer stays 202. */
     private function remember(string $storeKey, string $bodyHash, string $callOriginationId): void
     {
         try {
