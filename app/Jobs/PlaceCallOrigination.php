@@ -66,7 +66,7 @@ class PlaceCallOrigination implements ShouldQueue
         }
 
         // The only gate to the provider. An exception here fails the job, and failed() expires the still-queued row.
-        if (! $transitions->claim($call->id, now()->subSeconds(config('call_origination.max_queue_seconds')))) {
+        if (! $transitions->claim($call->id, now()->subSeconds(OriginationConfig::maxQueueSeconds()))) {
             $transitions->expire($call->id);
 
             return;

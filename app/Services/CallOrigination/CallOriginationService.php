@@ -111,13 +111,12 @@ class CallOriginationService
     {
         try {
             $expired = $this->transitions->expire($call->id);
-
-            return $expired ? throw CallOriginationException::serviceBusy() : $call->refresh();
-        } catch (CallOriginationException $e) {
-            throw $e;
+            if (! $expired) {
+                $call->refresh();
+            }
         } catch (Throwable $e) {
             // Unknown whether a job exists: answer 202 so the idempotency record is stored and a retry cannot place a second call.
-            Log::warning('CallOriginationService: expire after a failed dispatch failed', [
+            Log::warning('CallOriginationService: expire or refresh after a failed dispatch failed', [
                 'organization_id' => $call->organization_id,
                 'call_origination_id' => $call->id,
                 'exception' => $e::class,
@@ -125,6 +124,8 @@ class CallOriginationService
 
             return $call;
         }
+
+        return $expired ? throw CallOriginationException::serviceBusy() : $call;
     }
 
     private function requireExternalGrant(ApiKey $key): void

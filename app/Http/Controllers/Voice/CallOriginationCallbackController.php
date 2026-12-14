@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Voice;
 
 use App\Enums\CallOriginationOutcome;
+use App\Enums\CallOriginationPartyType;
+use App\Enums\OriginationValueKind;
 use App\Http\Controllers\Controller;
 use App\Models\CallOrigination;
 use App\Scopes\OrganizationScope;
 use App\Services\CallOrigination\CallOriginationTransitions;
+use App\Services\CallOrigination\OriginationAuthorization;
+use App\Services\CallOrigination\OriginationClassifier;
 use App\Services\CallOrigination\OriginationUrlSigner;
+use App\Services\CallOrigination\OutsideLegPolicy;
 use App\Services\CallQueue\ExtensionPresenceTracker;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\VoiceRoutingManager;
@@ -36,6 +41,9 @@ class CallOriginationCallbackController extends Controller
         private readonly OriginationUrlSigner $signer,
         private readonly CallOriginationTransitions $transitions,
         private readonly VoiceRoutingManager $routing,
+        private readonly OriginationAuthorization $authorization,
+        private readonly OriginationClassifier $classifier,
+        private readonly OutsideLegPolicy $policy,
     ) {}
 
     /** The origin answered: serve the destination's CXML, once. Errors are CXML with HTTP 200. */
@@ -58,6 +66,19 @@ class CallOriginationCallbackController extends Controller
             Log::info('Call origination connect ignored: call not awaiting the origin answer', ['call_origination_id' => $call->id]);
 
             return $this->cxml(CxmlBuilder::simpleHangup());
+        }
+
+        $refusal = $this->connectRefusal($call);
+
+        if ($refusal !== null) {
+            $this->transitions->refuseDestination($call->id, $refusal);
+            Log::info('Call origination connect refused: destination no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
+
+            return $this->cxml(CxmlBuilder::unavailable(
+                $refusal === CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED
+                    ? 'Outbound route configuration error'
+                    : 'Outbound calls to this destination are not allowed'
+            ));
         }
 
         // The row decides who calls whom and for which tenant; the verified token is the only
@@ -97,6 +118,32 @@ class CallOriginationCallbackController extends Controller
         }
 
         return response('', 204);
+    }
+
+    /**
+     * The authority and the outside destination as they are now, not as the job saw them (ADR-0005 decisions 5-6).
+     * An own DID removed or deactivated since the POST is checked as external (F-5), as the job does.
+     */
+    private function connectRefusal(CallOrigination $call): ?CallOriginationOutcome
+    {
+        return OrganizationScope::bypass(function () use ($call): ?CallOriginationOutcome {
+            if (! $this->authorization->allows($call)) {
+                return CallOriginationOutcome::CANCELLED;
+            }
+
+            return $this->destinationIsOutside($call)
+                ? $this->policy->evaluateDestination($call->organization_id, $call->destination)->refusal
+                : null;
+        });
+    }
+
+    private function destinationIsOutside(CallOrigination $call): bool
+    {
+        return match ($call->destination_type) {
+            CallOriginationPartyType::EXTERNAL => true,
+            CallOriginationPartyType::OWN_DID => $this->classifier->classify($call->destination, $call->organization_id)->kind !== OriginationValueKind::OWN_DID,
+            CallOriginationPartyType::EXTENSION => false,
+        };
     }
 
     private function endingOutcome(string $status, ?string $action): ?CallOriginationOutcome

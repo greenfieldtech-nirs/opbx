@@ -95,7 +95,7 @@ class OriginationLimiter
     {
         $ring = OriginationConfig::atLeastOne('ring_timeout');
         $now = now();
-        $slackSeconds = OriginationConfig::atLeastOne('max_queue_seconds') + self::SWEEP_SLACK_SECONDS;
+        $slackSeconds = OriginationConfig::maxQueueSeconds() + self::SWEEP_SLACK_SECONDS;
         $slotStatuses = [CallOriginationStatus::QUEUED, CallOriginationStatus::PLACING, CallOriginationStatus::ORIGIN_RINGING, CallOriginationStatus::CONNECTED];
         $shortWindow = $ring + OriginationConfig::providerTimeoutSeconds() + $slackSeconds;
         // shortcut: the bound uses today's configured caps, so a row inserted under a larger cap and kept after the

@@ -8,6 +8,7 @@ use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Models\Extension;
 use App\Models\Organization;
+use App\Services\ApiKeyService;
 use App\Services\CallOrigination\OriginationUrlSigner;
 use Illuminate\Testing\TestResponse;
 
@@ -35,10 +36,18 @@ trait BuildsOriginationCallbacks
         return $org;
     }
 
-    private function placingCall(?Organization $org = null, string $state = 'placing'): CallOrigination
+    /** @param  array<string, mixed>  $attributes */
+    private function placingCall(?Organization $org = null, string $state = 'placing', array $attributes = []): CallOrigination
     {
-        return CallOrigination::factory()->{$state}()->create([
-            'organization_id' => ($org ?? $this->org)->id,
+        $org ??= $this->org;
+        // The connect step re-checks the key's authority, so the row needs a live key with the grant.
+        [$key] = app(ApiKeyService::class)->create(
+            organizationId: $org->id, name: 'crm', permissions: [['resource' => 'call-originations', 'level' => 'write'], ['resource' => 'call-originations-external', 'level' => 'write']], createdBy: null,
+        );
+
+        return CallOrigination::factory()->{$state}()->create($attributes + [
+            'organization_id' => $org->id,
+            'api_key_id' => $key->id,
             'origin' => '101',
             'destination' => '102',
         ]);

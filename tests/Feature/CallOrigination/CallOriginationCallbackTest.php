@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallOrigination;
 
+use App\Enums\CallOriginationPartyType;
 use App\Enums\CallOriginationStatus;
+use App\Models\ApiKey;
 use App\Models\CallOrigination;
 use App\Models\CallQueue;
+use App\Models\DidNumber;
 use App\Models\Extension;
+use App\Models\InboundBlacklist;
 use App\Models\Organization;
+use App\Models\OutboundWhitelist;
 use App\Models\QueueCall;
 use App\Services\CallQueue\ConferenceOfferService;
 use App\Services\VoiceRouting\VoiceRoutingManager;
@@ -255,6 +260,121 @@ class CallOriginationCallbackTest extends TestCase
             && ! array_key_exists('sig', $context['payload'])
             && $context['route'] === 'voice.call-origination-status')->once();
         Log::shouldNotHaveReceived('info', [Mockery::any(), Mockery::on(fn ($context) => str_contains(json_encode($context), $query['sig']))]);
+    }
+
+    private const NUMBER = '+12025550123';
+
+    private function connectedToExternal(array $attributes = []): CallOrigination
+    {
+        return $this->placingCall(null, 'placing', $attributes + ['destination_type' => CallOriginationPartyType::EXTERNAL, 'destination' => self::NUMBER]);
+    }
+
+    private function rule(array $attributes = []): OutboundWhitelist
+    {
+        return OutboundWhitelist::factory()->create($attributes + [
+            'organization_id' => $this->org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => null,
+            'outbound_trunk_name' => 'carrier-a',
+            'status' => 'active',
+        ]);
+    }
+
+    /** The connect answers unavailable with no Dial, the row ends with the outcome and keeps answered_at, and a later status callback changes nothing. */
+    private function assertConnectRefused(CallOrigination $call, string $outcome, string $text): void
+    {
+        $response = $this->postConnect($call);
+
+        $response->assertOk();
+        $this->assertStringContainsString($text, $response->getContent());
+        $this->assertStringNotContainsString('<Dial', $response->getContent());
+        $row = $call->fresh();
+        $this->assertSame(CallOriginationStatus::ENDED, $row->status);
+        $this->assertSame($outcome, $row->outcome->value);
+        $this->assertNotNull($row->answered_at);
+        $this->assertNotNull($row->ended_at);
+        $this->postStatus($call, ['status' => 'no-answer'])->assertNoContent();
+        $this->assertSame($outcome, $call->fresh()->outcome->value);
+        $this->assertSame(CallOriginationStatus::ENDED, $call->fresh()->status);
+    }
+
+    public function test_a_rule_deactivated_before_the_connect_refuses_it(): void
+    {
+        $rule = $this->rule();
+        $call = $this->connectedToExternal();
+        $rule->update(['status' => 'inactive']);
+
+        $this->assertConnectRefused($call, 'destination_not_allowed', 'Outbound calls to this destination are not allowed');
+    }
+
+    public function test_a_trunk_cleared_before_the_connect_refuses_it(): void
+    {
+        $rule = $this->rule();
+        $call = $this->connectedToExternal();
+        $rule->update(['outbound_trunk_name' => '']);
+
+        $this->assertConnectRefused($call, 'outbound_route_misconfigured', 'Outbound route configuration error');
+    }
+
+    public function test_a_number_blacklisted_before_the_connect_refuses_it(): void
+    {
+        $this->rule();
+        $call = $this->connectedToExternal();
+        InboundBlacklist::create([
+            'organization_id' => $this->org->id, 'match_type' => 'exact', 'caller_id_pattern' => self::NUMBER,
+            'is_global' => true, 'rejection_strategy' => 'drop', 'status' => 'active',
+        ]);
+
+        $this->assertConnectRefused($call, 'destination_blocked', 'Outbound calls to this destination are not allowed');
+    }
+
+    public function test_an_external_destination_still_allowed_gets_the_cxml_of_normal_routing(): void
+    {
+        $this->rule();
+        $call = $this->connectedToExternal();
+
+        $routed = $this->postJson('/api/voice/route', [
+            'CallSid' => 'CAorig1', 'From' => '101', 'To' => self::NUMBER, 'Domain' => self::DOMAIN, 'Direction' => 'subscriber',
+        ], ['Authorization' => 'Bearer '.self::KEY]);
+        $connected = $this->postConnect($call);
+
+        $this->assertStringContainsString('<Dial', $routed->getContent());
+        $this->assertSame($routed->getContent(), $connected->getContent());
+        $this->assertSame(CallOriginationStatus::CONNECTED, $call->fresh()->status);
+    }
+
+    public function test_an_own_did_removed_before_the_connect_is_refused_when_no_rule_allows_it(): void
+    {
+        $call = $this->connectedToExternal(['destination_type' => CallOriginationPartyType::OWN_DID]);
+
+        $this->assertConnectRefused($call, 'destination_not_allowed', 'Outbound calls to this destination are not allowed');
+    }
+
+    public function test_an_own_did_still_active_needs_no_rule_at_the_connect(): void
+    {
+        DidNumber::factory()->create(['organization_id' => $this->org->id, 'phone_number' => self::NUMBER, 'status' => 'active']);
+        $call = $this->connectedToExternal(['destination_type' => CallOriginationPartyType::OWN_DID]);
+
+        $this->postConnect($call)->assertOk();
+
+        $this->assertSame(CallOriginationStatus::CONNECTED, $call->fresh()->status);
+    }
+
+    public function test_a_key_revoked_between_the_claim_and_the_connect_gets_a_hangup_and_no_outside_leg(): void
+    {
+        $this->rule();
+        $call = $this->connectedToExternal();
+        ApiKey::findOrFail($call->api_key_id)->forceFill(['revoked_at' => now()])->save();
+
+        $this->assertConnectRefused($call, 'cancelled', 'Goodbye');
+    }
+
+    public function test_an_inactive_organization_at_the_connect_is_refused(): void
+    {
+        $call = $this->placingCall();
+        $this->org->forceFill(['status' => 'suspended'])->save();
+
+        $this->assertConnectRefused($call, 'cancelled', 'Goodbye');
     }
 
     private function createOtherOrganizationWithExtension105(): Organization
