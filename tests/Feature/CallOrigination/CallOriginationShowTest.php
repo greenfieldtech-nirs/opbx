@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallOrigination;
 
+use App\Enums\CallOriginationOutcome;
+use App\Enums\CallOriginationStatus;
 use App\Enums\GrantableResource;
 use App\Enums\UserRole;
 use App\Models\CallOrigination;
@@ -61,6 +63,27 @@ final class CallOriginationShowTest extends TestCase
             ->assertJsonPath('data.answered_at', $call->answered_at?->toIso8601String())
             ->assertJsonPath('data.ended_at', $call->ended_at?->toIso8601String())
             ->assertJsonMissingPath('data.session_token');
+    }
+
+    public function test_a_queued_call_is_shown_with_no_outcome(): void
+    {
+        $call = CallOrigination::factory()->create(['organization_id' => $this->org->id, 'status' => CallOriginationStatus::QUEUED]);
+
+        $this->show($this->readToken(), $call->uuid)->assertOk()
+            ->assertJsonPath('data.status', 'queued')
+            ->assertJsonPath('data.outcome', null);
+    }
+
+    public function test_a_call_refused_at_connect_time_is_shown_failed_with_its_outcome(): void
+    {
+        $call = CallOrigination::factory()->failed()->create([
+            'organization_id' => $this->org->id,
+            'outcome' => CallOriginationOutcome::DESTINATION_NOT_ALLOWED,
+        ]);
+
+        $this->show($this->readToken(), $call->uuid)->assertOk()
+            ->assertJsonPath('data.status', 'failed')
+            ->assertJsonPath('data.outcome', 'destination_not_allowed');
     }
 
     public function test_foreign_unknown_and_non_uuid_ids_answer_identical_404_bodies(): void

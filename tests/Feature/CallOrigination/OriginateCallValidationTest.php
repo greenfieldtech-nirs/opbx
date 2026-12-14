@@ -164,9 +164,13 @@ final class OriginateCallValidationTest extends TestCase
         $this->refused(['origin' => '101', 'destination' => '0012025550123x'], 'invalid_number', 'destination', $this->grantedToken());
     }
 
-    public function test_an_external_destination_needs_no_grant_and_is_refused_without_a_whitelist_rule(): void
+    public function test_an_external_destination_needs_no_grant_and_is_accepted_whatever_the_whitelist_says(): void
     {
-        $this->refused(['origin' => '101', 'destination' => ' +12025550123 '], 'destination_not_allowed', 'destination', $this->grantedToken());
+        $this->originate($this->grantedToken(), ['origin' => '101', 'destination' => ' +12025550123 '])
+            ->assertStatus(202);
+
+        $this->assertSame('destination_not_allowed', CallOrigination::firstOrFail()->outcome->value);
+        $this->assertNoProviderRequest();
     }
 
     public function test_a_granted_external_origin_is_not_placeable_before_the_whitelist_exists(): void

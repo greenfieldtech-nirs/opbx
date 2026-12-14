@@ -20,6 +20,8 @@ trait FakesCloudonixOrigination
     protected function setUpOrigination(): void
     {
         $this->org = $this->createOrganizationWithExtensions();
+        // The job pins the redis connection; run it inline so a POST ends end to end. Queue::fake() overrides this.
+        config(['queue.connections.redis' => ['driver' => 'sync']]);
     }
 
     /**
