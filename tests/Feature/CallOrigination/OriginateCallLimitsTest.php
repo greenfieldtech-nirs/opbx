@@ -32,8 +32,11 @@ final class OriginateCallLimitsTest extends TestCase
 
     private const START = '2026-12-12 10:00:00';
 
-    // ring_timeout 30 (config default), provider_timeout 5: the short window is 30 + 5 + 60.
-    private const SHORT_WINDOW = 95;
+    // ring_timeout 30, provider_timeout 5, max_queue_seconds 30 (config defaults): the short window is 30 + 5 + 30 + 60.
+    private const SHORT_WINDOW = 125;
+
+    // max_queue_seconds + 60: how long a queued row counts.
+    private const QUEUED_WINDOW = 90;
 
     private Organization $org;
 
@@ -172,15 +175,80 @@ final class OriginateCallLimitsTest extends TestCase
         $this->originate($this->token)->assertStatus(202);
     }
 
+    public function test_ten_queued_rows_refuse_the_eleventh_request(): void
+    {
+        $this->limits();
+        $this->rows(10, 'placing', ['status' => CallOriginationStatus::QUEUED]);
+
+        $this->assertRefused('concurrent_call_limit', '30');
+    }
+
+    public function test_a_queued_row_stops_counting_after_the_queue_wait_plus_a_minute(): void
+    {
+        $this->limits(concurrent: 1);
+        $this->rows(1, 'placing', ['status' => CallOriginationStatus::QUEUED]);
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::QUEUED_WINDOW - 1));
+        $this->assertRefused('concurrent_call_limit', '30');
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::QUEUED_WINDOW + 1));
+        $this->originate($this->token)->assertStatus(202);
+    }
+
+    public function test_a_queued_row_aged_exactly_the_queued_window_still_counts(): void
+    {
+        $this->limits(concurrent: 1);
+        $this->rows(1, 'placing', ['status' => CallOriginationStatus::QUEUED]);
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::QUEUED_WINDOW));
+
+        $this->assertRefused('concurrent_call_limit', '30');
+    }
+
+    public function test_a_tokenless_placing_row_aged_exactly_the_short_window_still_counts(): void
+    {
+        $this->limits(concurrent: 1);
+        $this->rows(1, 'placing', ['session_token' => null]);
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::SHORT_WINDOW));
+
+        $this->assertRefused('concurrent_call_limit', '30');
+    }
+
+    public function test_a_tokenless_placing_row_counts_through_the_short_window_and_not_after(): void
+    {
+        $this->limits(concurrent: 1);
+        $this->rows(1, 'placing', ['session_token' => null]);
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::SHORT_WINDOW - 1));
+        $this->assertRefused('concurrent_call_limit', '30');
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::SHORT_WINDOW + 1));
+        $this->originate($this->token)->assertStatus(202);
+    }
+
+    public function test_a_connected_row_counts_through_the_long_window_and_not_after(): void
+    {
+        $this->limits(concurrent: 1);
+        $this->rows(1, 'connected', ['call_cap_seconds' => 3600]);
+        $longWindow = 3600 + 30 + 30 + 60;
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds($longWindow - 1));
+        $this->assertRefused('concurrent_call_limit', '30');
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds($longWindow + 1));
+        $this->originate($this->token)->assertStatus(202);
+    }
+
     public function test_an_external_origin_row_stops_counting_after_its_own_cap_plus_ring_timeout_plus_a_minute(): void
     {
         $this->limits(concurrent: 1);
         $this->rows(1, 'connected', ['origin_type' => CallOriginationPartyType::EXTERNAL, 'call_cap_seconds' => 3600]);
 
-        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(3600 + 30 + 60 - 1));
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(3600 + 30 + 30 + 60 - 1));
         $this->assertRefused('concurrent_call_limit', '30');
 
-        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(3600 + 30 + 60 + 1));
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(3600 + 30 + 30 + 60 + 1));
         $this->originate($this->token)->assertStatus(202);
     }
 
@@ -189,10 +257,10 @@ final class OriginateCallLimitsTest extends TestCase
         $this->limits(concurrent: 1);
         $this->rows(1, 'connected', ['call_cap_seconds' => 14400]);
 
-        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(3600 + 30 + 60 + 1));
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(3600 + 30 + 30 + 60 + 1));
         $this->assertRefused('concurrent_call_limit', '30');
 
-        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(14400 + 30 + 60 + 1));
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(14400 + 30 + 30 + 60 + 1));
         $this->originate($this->token)->assertStatus(202);
     }
 
@@ -224,10 +292,10 @@ final class OriginateCallLimitsTest extends TestCase
         Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::SHORT_WINDOW + 5));
         $this->assertRefused('concurrent_call_limit', '30');
 
-        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(14400 + 30 + 60 - 1));
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(14400 + 30 + 30 + 60 - 1));
         $this->assertRefused('concurrent_call_limit', '30');
 
-        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(14400 + 30 + 60 + 1));
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(14400 + 30 + 30 + 60 + 1));
         $this->originate($this->token)->assertStatus(202);
     }
 
@@ -387,11 +455,11 @@ final class OriginateCallLimitsTest extends TestCase
     {
         // The sargable lower bound must never exclude a row the per-row window still counts.
         $this->limits(concurrent: 1);
-        $this->rows(1, 'connected', ['call_cap_seconds' => 14400, 'created_at' => now()->subSeconds(14400 + 30 + 60)]);
+        $this->rows(1, 'connected', ['call_cap_seconds' => 14400, 'created_at' => now()->subSeconds(14400 + 30 + 30 + 60)]);
 
         $this->assertRefused('concurrent_call_limit', '30');
 
-        CallOrigination::query()->update(['created_at' => now()->subSeconds(14400 + 30 + 60 + 1)]);
+        CallOrigination::query()->update(['created_at' => now()->subSeconds(14400 + 30 + 30 + 60 + 1)]);
         $this->originate($this->token)->assertStatus(202);
     }
 
@@ -406,7 +474,7 @@ final class OriginateCallLimitsTest extends TestCase
         $this->assertNotNull($count);
         $this->assertStringContainsString('`created_at` >= ?', $count['query']);
         $bindings = array_map(fn ($binding) => $binding instanceof \DateTimeInterface ? $binding->format('Y-m-d H:i:s') : $binding, $count['bindings']);
-        $this->assertContains(now()->subSeconds(14400 + 30 + 60)->toDateTimeString(), $bindings);
+        $this->assertContains(now()->subSeconds(14400 + 30 + 30 + 60)->toDateTimeString(), $bindings);
     }
 
     public function test_the_per_minute_count_is_a_negation_of_failed_not_a_list_of_statuses(): void

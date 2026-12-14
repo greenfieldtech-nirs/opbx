@@ -31,6 +31,7 @@ class OriginationWorkerComposeTest extends TestCase
         $this->assertStringContainsString('"--tries=1"', $command);
         $this->assertStringContainsString('"--timeout=20"', $command);
 
+        $this->assertContains('stop_grace_period: 30s', $lines);
         $this->assertContains('replicas: 2', $lines);
         $this->assertContains('memory: 256M', $lines);
         $this->assertContains('memory: 128M', $lines);
