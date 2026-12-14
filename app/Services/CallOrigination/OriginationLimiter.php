@@ -25,6 +25,9 @@ class OriginationLimiter
 
     private const WINDOW_SECONDS = 60;
 
+    /** Margin every in-progress window carries past the call's own end, for the sweep that closes stale rows (ADR-0005 decision 10). */
+    private const SWEEP_SLACK_SECONDS = 60;
+
     private const CONCURRENT_RETRY_AFTER_SECONDS = 30;
 
     /**
@@ -92,7 +95,7 @@ class OriginationLimiter
     {
         $ring = OriginationConfig::atLeastOne('ring_timeout');
         $now = now();
-        $slackSeconds = OriginationConfig::atLeastOne('max_queue_seconds') + 60; // queue wait plus the 60 s margin (ADR-0005 decision 10)
+        $slackSeconds = OriginationConfig::atLeastOne('max_queue_seconds') + self::SWEEP_SLACK_SECONDS;
         $slotStatuses = [CallOriginationStatus::QUEUED, CallOriginationStatus::PLACING, CallOriginationStatus::ORIGIN_RINGING, CallOriginationStatus::CONNECTED];
         $shortWindow = $ring + OriginationConfig::providerTimeoutSeconds() + $slackSeconds;
         // shortcut: the bound uses today's configured caps, so a row inserted under a larger cap and kept after the

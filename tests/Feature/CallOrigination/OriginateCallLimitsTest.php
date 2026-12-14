@@ -195,6 +195,26 @@ final class OriginateCallLimitsTest extends TestCase
         $this->originate($this->token)->assertStatus(202);
     }
 
+    public function test_a_queued_row_aged_exactly_the_queued_window_still_counts(): void
+    {
+        $this->limits(concurrent: 1);
+        $this->rows(1, 'placing', ['status' => CallOriginationStatus::QUEUED]);
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::QUEUED_WINDOW));
+
+        $this->assertRefused('concurrent_call_limit', '30');
+    }
+
+    public function test_a_tokenless_placing_row_aged_exactly_the_short_window_still_counts(): void
+    {
+        $this->limits(concurrent: 1);
+        $this->rows(1, 'placing', ['session_token' => null]);
+
+        Carbon::setTestNow(Carbon::parse(self::START)->addSeconds(self::SHORT_WINDOW));
+
+        $this->assertRefused('concurrent_call_limit', '30');
+    }
+
     public function test_a_tokenless_placing_row_counts_through_the_short_window_and_not_after(): void
     {
         $this->limits(concurrent: 1);

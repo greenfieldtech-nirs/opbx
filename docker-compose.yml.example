@@ -225,9 +225,9 @@ services:
           memory: 256M
         reservations:
           memory: 128M
-    # --timeout=20 stays above the job's own 15 s limit; --tries=1 because a placement is never retried blindly.
     # A job can run 20 s; Docker's default 10 s stop would kill it mid-job and leave the row `placing`.
     stop_grace_period: 30s
+    # --timeout=20 stays above the job's own 15 s limit; --tries=1 because a placement is never retried blindly.
     command: ["php", "artisan", "queue:work", "redis", "--queue=call-origination", "--sleep=1", "--tries=1", "--timeout=20", "--max-time=3600"]
     volumes:
       - ./:/var/www/html
