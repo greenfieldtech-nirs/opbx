@@ -104,13 +104,12 @@ while (($line = fgets(STDIN)) !== false) {
                 throw new RuntimeException('unknown op');
         }
     } catch (Throwable $e) {
-        // SQLSTATE 40001: MySQL chose this statement as the deadlock victim. Reported apart, so the race test can still check its invariants.
-        if (in_array($cmd['op'], ['sweep', 'place'], true) && str_contains($e->getMessage(), 'SQLSTATE[40001]')) {
+        // SQLSTATE 40001 on the claim: MySQL chose it as the deadlock victim (not retried). Reported apart, so the race test can still check its invariants.
+        // The sweep retries its own deadlocks (T-057); one that survives the retries is a real error and falls through to the error report below.
+        if ($cmd['op'] === 'place' && str_contains($e->getMessage(), 'SQLSTATE[40001]')) {
             $result['deadlock'] = $cmd['op'];
-            if ($cmd['op'] === 'place') {
-                // As the worker does for a failed job (tries = 1): failed() expires the row if it is still queued.
-                (new PlaceCallOrigination((int) $cmd['id']))->failed($e);
-            }
+            // As the worker does for a failed job (tries = 1): failed() expires the row if it is still queued.
+            (new PlaceCallOrigination((int) $cmd['id']))->failed($e);
             $result['started'] = $started;
             echo json_encode($result)."\n";
 
