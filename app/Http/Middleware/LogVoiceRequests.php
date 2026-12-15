@@ -22,6 +22,9 @@ class LogVoiceRequests
 {
     private const MAX_LOGGED_NUMBERS = 20;
 
+    /** A standalone run of exactly 5 or 6 digits; the letter/digit boundary spares hex tokens and UUID groups. */
+    private const SHORT_DIGIT_RUN_PATTERN = '/(?<![0-9A-Za-z])\d{5,6}(?![0-9A-Za-z])/';
+
     /** Normalised (lowercase, no _ or -) payload keys that always hold a phone number. */
     private const PHONE_KEYS = [
         'from', 'to', 'caller', 'called', 'forwardedfrom', 'destination', 'callerid',
@@ -79,13 +82,28 @@ class LogVoiceRequests
                 in_array($name, self::CORRELATION_KEYS, true) => $value,
                 in_array($name, self::PHONE_KEYS, true) && ! is_array($value) => PhoneNumberMask::mask($value),
                 is_array($value) => $this->maskNumbers($value),
-                is_string($value) => PhoneNumberMask::maskInText($value),
+                is_string($value) => $this->maskString($value, $name),
                 is_int($value) || is_float($value) => $this->maskNumericScalar($value),
                 default => $value,
             };
         }
 
         return $masked;
+    }
+
+    /**
+     * Masks phone numbers in free text, and 5-6 digit runs too unless the key carries an id or an extension.
+     * maskInText leaves those short runs alone (extensions); under an unknown key they may be a PIN or account number.
+     */
+    private function maskString(string $value, string $normalisedKey): string
+    {
+        $masked = PhoneNumberMask::maskInText($value);
+
+        if (str_ends_with($normalisedKey, 'id') || str_ends_with($normalisedKey, 'extension')) {
+            return $masked;
+        }
+
+        return preg_replace(self::SHORT_DIGIT_RUN_PATTERN, '***', $masked) ?? '***';
     }
 
     /** Keeps the numeric type when nothing in the value looks like a phone number. */

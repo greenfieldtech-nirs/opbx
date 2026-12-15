@@ -161,6 +161,69 @@ class SharedLogMaskingTest extends TestCase
         $this->assertSame('***', $this->requestEntryPayload()[$key]);
     }
 
+    #[DataProvider('phoneKeys')]
+    public function test_every_phone_key_keeps_a_short_extension_readable(string $key): void
+    {
+        $this->postJson('/api/voice/route', [$key => '1001']);
+
+        $this->assertSame('1001', $this->requestEntryPayload()[$key]);
+    }
+
+    public function test_short_digit_runs_under_unknown_keys_are_masked_and_ids_stay_readable(): void
+    {
+        $this->postJson('/api/voice/route', [
+            'Digits' => '12345',
+            'Note' => 'call 555012 now',
+            'ring_group_id' => '123456',
+            'dialed_extension' => '10001',
+            'SessionToken' => '123456',
+            'Duration' => 12345,
+            'Token' => 'a12345b',
+            'To' => '+12025550123',
+        ]);
+
+        $payload = $this->requestEntryPayload();
+        $this->assertSame('***', $payload['Digits']);
+        $this->assertSame('call *** now', $payload['Note']);
+        $this->assertSame('123456', $payload['ring_group_id']);
+        $this->assertSame('10001', $payload['dialed_extension']);
+        $this->assertSame('123456', $payload['SessionToken']);
+        $this->assertSame(12345, $payload['Duration']);
+        $this->assertSame('a12345b', $payload['Token']);
+        $this->assertSame('***0123', $payload['To']);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function valuesThatMustStayReadable(): array
+    {
+        return [
+            'time of day' => ['12:30:45', '12:30:45'],
+            'four digit sip code' => ['4860', '4860'],
+            'four digit extension' => ['8000', '8000'],
+            'hex token' => ['deadbeef12345cafe', 'deadbeef12345cafe'],
+            'uuid group' => ['f47ac10b-58cc-4372-a567-0e12345b2c3d', 'f47ac10b-58cc-4372-a567-0e12345b2c3d'],
+            'letter after the run' => ['12345x', '12345x'],
+        ];
+    }
+
+    #[DataProvider('valuesThatMustStayReadable')]
+    public function test_short_digit_mask_leaves_non_matching_values_alone(string $value, string $expected): void
+    {
+        $this->postJson('/api/voice/route', ['Detail' => $value]);
+
+        $this->assertSame($expected, $this->requestEntryPayload()['Detail']);
+    }
+
+    public function test_seven_digit_runs_keep_the_last_four_and_seven_plus_digit_ints_are_masked(): void
+    {
+        $this->postJson('/api/voice/route', ['Detail' => 'ref 1234567 and 98765', 'Reference' => 1234567, 'Count' => 99999]);
+
+        $payload = $this->requestEntryPayload();
+        $this->assertSame('ref ***4567 and ***', $payload['Detail']);
+        $this->assertSame('***4567', $payload['Reference']);
+        $this->assertSame(99999, $payload['Count']);
+    }
+
     public function test_voice_auth_failure_logs_no_number(): void
     {
         $org = Organization::factory()->create(['status' => 'active']);
