@@ -61,7 +61,9 @@ final class SessionTokenWriteFaultTest extends TestCase
 
     private function assertTokenAbsent(string $token, string $where): void
     {
+        $prefix = substr($token, 0, 15);
         $this->assertStringNotContainsString($token, $where);
+        $this->assertStringNotContainsString($prefix, $where);
         foreach ($this->logged as $event) {
             // The voice middleware's own request log carries the inbound payload whatever the write does: not part of this fault.
             if (str_starts_with($event->message, 'Voice app request received')) {
@@ -69,7 +71,9 @@ final class SessionTokenWriteFaultTest extends TestCase
             }
 
             // The voice request's shared call-flow context adds `session_token` to every line of that request: also not part of this fault.
-            $this->assertStringNotContainsString($token, $event->message.json_encode(array_diff_key($event->context, ['session_token' => true])));
+            $logged = $event->message.json_encode(array_diff_key($event->context, ['session_token' => true]));
+            $this->assertStringNotContainsString($token, $logged);
+            $this->assertStringNotContainsString($prefix, $logged);
         }
     }
 
@@ -101,6 +105,7 @@ final class SessionTokenWriteFaultTest extends TestCase
         $this->assertCount(1, $warnings);
         $this->assertSame(QueryException::class, $warnings[0]->context['exception']);
         $this->assertSame('HY000', $warnings[0]->context['sqlstate']);
+        $this->assertSame('accept origin', $warnings[0]->context['operation']);
         $this->assertSame($call->id, $warnings[0]->context['call_origination_id']);
     }
 

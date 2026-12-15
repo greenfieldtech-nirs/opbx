@@ -33,25 +33,44 @@ final class CallOriginationTransitions
     /**
      * The provider accepted the origin leg: placing to origin_ringing and the session token, in ONE update
      * (ADR-0005 decision 8), so a fault can never leave the row ringing without its token. The token is set
-     * once: a row that already holds one is left to its callbacks. A fault logs codes only and throws a message
-     * without the token (SR-12); the row then stays placing, which the connect callback accepts.
+     * once: the row matches only when it holds no token yet, or already holds exactly this one (an early status
+     * callback may have stored it; the comparison is BINARY because the column collation ignores case and
+     * trailing spaces). A different stored token matches no row: the row stays placing for its callbacks and a
+     * warning with the row id is logged. A fault logs codes only and throws a message without the token (SR-12);
+     * the row then stays placing, which the connect callback accepts.
      */
-    public function acceptOrigin(int $id, ?string $token): bool
+    public function acceptOrigin(int $id, #[\SensitiveParameter] ?string $token): bool
     {
         $attributes = ['status' => CallOriginationStatus::ORIGIN_RINGING->value];
         $query = $this->guarded($id, [CallOriginationStatus::PLACING]);
+        $hasToken = $token !== null && $token !== '';
 
-        if ($token !== null && $token !== '') {
+        if ($hasToken) {
             $attributes['session_token'] = $token;
-            $query->whereNull('session_token');
+            $query->where(fn (Builder $stored) => $stored->whereNull('session_token')->orWhereRaw('session_token = BINARY ?', [$token]));
         }
 
         try {
-            return $query->update($attributes) === 1;
+            $accepted = $query->update($attributes) === 1;
         } catch (QueryException $e) {
-            $this->logWriteFault($id, $e);
+            $this->logWriteFault('accept origin', $id, $e);
 
             throw new RuntimeException('Accepting the origin leg failed for call origination '.$id);
+        }
+
+        if (! $accepted && $hasToken) {
+            $this->warnWhenTokenDiffers($id);
+        }
+
+        return $accepted;
+    }
+
+    private function warnWhenTokenDiffers(int $id): void
+    {
+        $row = $this->query($id)->first(['status', 'session_token']);
+
+        if ($row?->status === CallOriginationStatus::PLACING && $row->session_token !== null) {
+            Log::warning('Call origination accept left the row placing: it holds a different session reference', ['call_origination_id' => $id]);
         }
     }
 
@@ -170,7 +189,7 @@ final class CallOriginationTransitions
      * token, and the first token a callback carries is stored. Once a token is stored, a missing,
      * empty or non-string token, or a different one, is a mismatch.
      */
-    public function acceptsSessionToken(CallOrigination $call, mixed $token): bool
+    public function acceptsSessionToken(CallOrigination $call, #[\SensitiveParameter] mixed $token): bool
     {
         if ($token === null || $token === '') {
             return $call->session_token === null;
@@ -179,7 +198,7 @@ final class CallOriginationTransitions
         return is_string($token) && $this->claimSessionToken($call, $token);
     }
 
-    private function claimSessionToken(CallOrigination $call, string $token): bool
+    private function claimSessionToken(CallOrigination $call, #[\SensitiveParameter] string $token): bool
     {
         $stored = $call->session_token;
 
@@ -193,20 +212,21 @@ final class CallOriginationTransitions
     }
 
     /** A failed write's QueryException message holds the token as a SQL binding (SR-12): log codes only and throw a message without it. */
-    private function storeSessionToken(int $id, string $token): void
+    private function storeSessionToken(int $id, #[\SensitiveParameter] string $token): void
     {
         try {
             $this->query($id)->whereNull('session_token')->update(['session_token' => $token]);
         } catch (QueryException $e) {
-            $this->logWriteFault($id, $e);
+            $this->logWriteFault('store session token', $id, $e);
 
             throw new RuntimeException('Storing the session reference failed for call origination '.$id);
         }
     }
 
-    private function logWriteFault(int $id, QueryException $e): void
+    private function logWriteFault(string $operation, int $id, QueryException $e): void
     {
         Log::warning('Call origination session reference write failed', [
+            'operation' => $operation,
             'call_origination_id' => $id,
             'exception' => $e::class,
             'sqlstate' => $e->getCode(),
