@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallOrigination\Concurrency;
 
+use App\Enums\CallOriginationStatus;
 use App\Models\CallOrigination;
 use App\Scopes\OrganizationScope;
 use App\Services\ApiKeyService;
@@ -39,7 +40,7 @@ final class LimitsRaceTest extends OriginationRaceTestCase
     {
         foreach ($states as $state) {
             $factory = $state === 'queued'
-                ? CallOrigination::factory()->state(['status' => \App\Enums\CallOriginationStatus::QUEUED])
+                ? CallOrigination::factory()->state(['status' => CallOriginationStatus::QUEUED])
                 : CallOrigination::factory()->{$state}();
             $factory->create($attributes + ['organization_id' => $this->org->id, 'api_key_id' => $this->keyId]);
         }

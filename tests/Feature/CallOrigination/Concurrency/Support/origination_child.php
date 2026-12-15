@@ -105,10 +105,15 @@ while (($line = fgets(STDIN)) !== false) {
         }
     } catch (Throwable $e) {
         // SQLSTATE 40001: MySQL chose this statement as the deadlock victim. Reported apart, so the race test can still check its invariants.
-        if ($cmd['op'] === 'sweep' && str_contains($e->getMessage(), 'SQLSTATE[40001]')) {
-            $result['deadlock'] = true;
+        if (in_array($cmd['op'], ['sweep', 'place'], true) && str_contains($e->getMessage(), 'SQLSTATE[40001]')) {
+            $result['deadlock'] = $cmd['op'];
+            if ($cmd['op'] === 'place') {
+                // As the worker does for a failed job (tries = 1): failed() expires the row if it is still queued.
+                (new PlaceCallOrigination((int) $cmd['id']))->failed($e);
+            }
             $result['started'] = $started;
             echo json_encode($result)."\n";
+
             continue;
         }
         $result['error'] = $e::class;

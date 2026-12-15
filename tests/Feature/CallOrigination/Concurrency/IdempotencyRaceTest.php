@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\CallOrigination\Concurrency;
 
 use App\Services\ApiKeyService;
+use Illuminate\Support\Facades\Redis;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\Feature\CallOrigination\Concurrency\Support\OriginationRaceTestCase;
@@ -42,7 +43,7 @@ final class IdempotencyRaceTest extends OriginationRaceTestCase
         $children = $this->spawnChildren($n, ['CALL_ORIGINATION_MAX_CONCURRENT' => '1000', 'CALL_ORIGINATION_MAX_PER_MINUTE' => '1000']);
         for ($round = 1; $round <= self::ROUNDS; $round++) {
             // The route throttle is 60 requests a minute per organization (RateLimitPerOrganization), and 5 x 20 would hit it: reset its counters.
-            \Illuminate\Support\Facades\Redis::connection('cache')->flushdb();
+            Redis::connection('cache')->flushdb();
             $command = ['op' => 'http', 'token' => $this->token, 'body' => ['origin' => '101', 'destination' => '102']];
             $results = $this->race($children, array_fill(0, $n, $command + ['key' => "idem-{$n}-{$round}"]));
 

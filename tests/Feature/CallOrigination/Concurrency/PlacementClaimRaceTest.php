@@ -8,7 +8,7 @@ use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationStatus;
 use App\Jobs\PlaceCallOrigination;
 use App\Models\CallOrigination;
-use App\Models\CloudonixSettings;
+use App\Scopes\OrganizationScope;
 use App\Services\ApiKeyService;
 use App\Services\CallOrigination\CallOriginationTransitions;
 use Illuminate\Support\Carbon;
@@ -107,7 +107,7 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
     {
         $children = $this->spawnChildren(2);
         $wins = ['placed' => 0, 'expired' => 0];
-        $deadlocks = 0;
+        $deadlocks = ['sweep' => 0, 'place' => 0];
 
         for ($round = 1; $round <= self::ROUNDS; $round++) {
             $before = $this->providerRequestCount();
@@ -115,9 +115,14 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
 
             $results = $this->race($children, [['op' => 'place', 'id' => $call->id], ['op' => 'sweep']]);
 
-            if ($results[1]['deadlock'] ?? false) {
-                $deadlocks++; // the sweep was rolled back: the claim must have won
-            } else {
+            // MySQL may pick either side as the deadlock victim. A sweep victim is rolled back (the claim wins); a claim victim
+            // fails its job (tries = 1) and the failed() hook expires the still-queued row. Either way the invariants below hold.
+            foreach ($results as $result) {
+                if (isset($result['deadlock'])) {
+                    $deadlocks[$result['deadlock']]++;
+                }
+            }
+            if (! isset($results[1]['deadlock'])) {
                 $this->assertSame(0, $results[1]['exit']);
             }
             $row = $this->row($call->id);
@@ -133,9 +138,9 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
             }
         }
         $this->assertSame(self::ROUNDS, array_sum($wins));
-        if ($deadlocks > 0) {
-            // FINDING (Minor): call-origination:expire-queued is a deadlock victim against the job's claim (SQLSTATE 40001) and exits with an error; the next tick retries it.
-            $this->markTestIncomplete("the sweep deadlocked with the claim in {$deadlocks} of ".self::ROUNDS.' rounds (invariants held in every round)');
+        if (array_sum($deadlocks) > 0) {
+            // FINDING (Minor, T-057): the sweep and the job's claim deadlock (SQLSTATE 40001); remove this tolerance with T-057.
+            $this->markTestIncomplete('deadlock victims in '.self::ROUNDS." rounds: sweep {$deadlocks['sweep']}, claim {$deadlocks['place']} (invariants held in every round)");
         }
     }
 
@@ -150,14 +155,14 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
                 $age = $this->maxQueue() + $offset; // seconds the row has waited
                 $claimed = $this->queued(['created_at' => now()->subSeconds($age)]);
                 $claimable = $transitions->claim($claimed->id, now()->subSeconds($this->maxQueue()));
-                CallOrigination::withoutGlobalScope(\App\Scopes\OrganizationScope::class)->delete();
+                CallOrigination::withoutGlobalScope(OrganizationScope::class)->delete();
 
                 $swept = $this->queued(['created_at' => now()->subSeconds($age)]);
                 Artisan::call('call-origination:expire-queued');
                 $expirable = $this->row($swept->id)->status === CallOriginationStatus::FAILED;
-                CallOrigination::withoutGlobalScope(\App\Scopes\OrganizationScope::class)->delete();
+                CallOrigination::withoutGlobalScope(OrganizationScope::class)->delete();
 
-                $this->assertNotSame($claimable, $expirable, "age cutoff{$offset}: exactly one of claim and sweep takes the row");
+                $this->assertNotSame($claimable, $expirable, "age = max_queue_seconds {$offset}: exactly one of claim and sweep takes the row");
                 $this->assertSame($age <= $this->maxQueue(), $claimable, "age {$age}");
             }
         } finally {
@@ -206,7 +211,7 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
         $this->assertSame(CallOriginationStatus::PLACING, $row->status);
 
         // A signed connect callback stores the token; 300 s is past the short window (no-token placing), so only the long window can count it.
-        CallOrigination::withoutGlobalScope(\App\Scopes\OrganizationScope::class)->whereKey($call->id)->update(['created_at' => now()->subSeconds(300)]);
+        CallOrigination::withoutGlobalScope(OrganizationScope::class)->whereKey($call->id)->update(['created_at' => now()->subSeconds(300)]);
         $this->postConnect($this->row($call->id), ['Session' => 'late-token-1'])->assertOk();
         $row = $this->row($call->id);
         $this->assertSame('late-token-1', $row->session_token);
@@ -228,7 +233,7 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
         $response = $this->withToken($this->token)->postJson('/api/v1/call-originations', ['origin' => '101', 'destination' => '102']);
         $response->assertStatus(202);
         $started = microtime(true);
-        $id = CallOrigination::withoutGlobalScope(\App\Scopes\OrganizationScope::class)->where('uuid', $response->json('data.id'))->value('id');
+        $id = CallOrigination::withoutGlobalScope(OrganizationScope::class)->where('uuid', $response->json('data.id'))->value('id');
 
         while ($this->row($id)->status !== CallOriginationStatus::ORIGIN_RINGING) {
             $this->assertLessThan(5.0, microtime(true) - $started, 'origin_ringing within 5 s');

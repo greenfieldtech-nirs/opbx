@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature\CallOrigination\Concurrency\Support;
 
 use App\Jobs\PlaceCallOrigination;
+use App\Models\CallOrigination;
+use App\Scopes\OrganizationScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -103,15 +105,51 @@ abstract class OriginationRaceTestCase extends ConcurrencyTestCase
     private function stopProvider(): void
     {
         if ($this->provider !== null) {
-            // php -S with workers leaves forked children: terminate the whole group by killing the leader, then the port is freed with the container.
-            proc_terminate($this->provider, 9);
+            // PHP_CLI_SERVER_WORKERS forks workers that outlive a killed leader and keep the port: kill them first (collected by parent pid).
+            $leader = (int) proc_get_status($this->provider)['pid'];
+            $victims = array_merge($this->childPids($leader), [$leader]);
+            foreach ($victims as $pid) {
+                posix_kill($pid, SIGKILL);
+            }
             proc_close($this->provider);
             $this->provider = null;
+            $this->assertNoProviderProcess();
         }
         foreach (['log', 'mode', 'received'] as $file) {
             @unlink("{$this->providerDir}/{$file}");
         }
         @rmdir($this->providerDir);
+    }
+
+    /** @return list<int> direct children of $pid (Linux /proc: field 4 of /proc/N/stat is the parent pid, after the "(comm)" field) */
+    private function childPids(int $pid): array
+    {
+        $children = [];
+        foreach (glob('/proc/[0-9]*/stat') ?: [] as $stat) {
+            $line = (string) @file_get_contents($stat);
+            $after = substr($line, (int) strrpos($line, ')') + 2);
+            if ((int) (explode(' ', $after)[1] ?? 0) === $pid) {
+                $children[] = (int) basename(dirname($stat));
+            }
+        }
+
+        return $children;
+    }
+
+    /** F-1 proof: no `php -S` for this provider's port is left running (a killed process may linger a moment as a zombie with an empty cmdline). */
+    private function assertNoProviderProcess(): void
+    {
+        $needle = '127.0.0.1:'.parse_url($this->providerUrl, PHP_URL_PORT);
+        $deadline = microtime(true) + 3;
+        do {
+            $left = array_filter(glob('/proc/[0-9]*/cmdline') ?: [], fn (string $f) => str_contains(str_replace("\0", ' ', (string) @file_get_contents($f)), "-S {$needle}"));
+            if ($left === []) {
+                return;
+            }
+            usleep(50_000);
+        } while (microtime(true) < $deadline);
+
+        $this->fail('php -S processes for '.$needle.' are still running: '.implode(', ', array_map(fn ($f) => basename(dirname($f)), $left)));
     }
 
     /** Provider requests recorded so far. */
@@ -173,14 +211,14 @@ abstract class OriginationRaceTestCase extends ConcurrencyTestCase
     }
 
     /** One row of the table, whatever organization it belongs to. */
-    protected function row(int $id): \App\Models\CallOrigination
+    protected function row(int $id): CallOrigination
     {
-        return \App\Models\CallOrigination::withoutGlobalScope(\App\Scopes\OrganizationScope::class)->findOrFail($id);
+        return CallOrigination::withoutGlobalScope(OrganizationScope::class)->findOrFail($id);
     }
 
     protected function rowCount(): int
     {
-        return \App\Models\CallOrigination::withoutGlobalScope(\App\Scopes\OrganizationScope::class)->count();
+        return CallOrigination::withoutGlobalScope(OrganizationScope::class)->count();
     }
 
     protected function killChild(int $index): void
