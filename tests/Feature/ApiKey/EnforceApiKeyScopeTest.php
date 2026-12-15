@@ -9,6 +9,7 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Services\ApiKeyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 class EnforceApiKeyScopeTest extends TestCase
@@ -116,6 +117,40 @@ class EnforceApiKeyScopeTest extends TestCase
 
         $this->withToken($token)->getJson('/api/v1/extensions/'.$extension->id)->assertOk();
         $this->withToken($token)->getJson('/api/v1/extensions/999999')->assertNotFound();
+    }
+
+    /** Refused key requests still count toward the organization's limit. */
+    public function test_ungranted_key_requests_count_toward_the_organization_limit(): void
+    {
+        config(['rate_limiting.organization.api' => ['max_attempts' => 3, 'per_minutes' => 1]]);
+        $org = Organization::factory()->create();
+        [, $token] = app(ApiKeyService::class)->create(
+            organizationId: $org->id, name: 'k', permissions: [['resource' => 'business-hours', 'level' => 'read']], createdBy: null,
+        );
+
+        foreach (range(1, 3) as $ignored) {
+            $this->withToken($token)->getJson('/api/v1/extensions/999999')->assertForbidden();
+        }
+
+        $this->withToken($token)->getJson('/api/v1/extensions/999999')->assertStatus(429);
+    }
+
+    /** Pins the effective order: authenticate, operate-as, tenant scope, limiter, scope check, then binding. */
+    public function test_middleware_run_in_the_order_that_keeps_the_scope_check_before_binding(): void
+    {
+        $route = Route::getRoutes()->getByName('extensions.show');
+        $order = array_map(
+            fn (string $name): string => class_basename(explode(':', $name)[0]),
+            app('router')->gatherRouteMiddleware($route),
+        );
+
+        $positions = array_flip($order);
+        $this->assertLessThan($positions['ApplyOperateAsOrganization'], $positions['ResolveApiKey']);
+        $this->assertLessThan($positions['ApplyOperateAsOrganization'], $positions['Authenticate']);
+        $this->assertLessThan($positions['EnsureTenantScope'], $positions['ApplyOperateAsOrganization']);
+        $this->assertLessThan($positions['RateLimitPerOrganization'], $positions['EnsureTenantScope']);
+        $this->assertLessThan($positions['EnforceApiKeyScope'], $positions['RateLimitPerOrganization']);
+        $this->assertLessThan($positions['SubstituteBindings'], $positions['EnforceApiKeyScope']);
     }
 
     /**
