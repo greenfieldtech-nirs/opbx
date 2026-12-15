@@ -51,6 +51,16 @@ final class OriginLegRequestTest extends TestCase
         ], $payload);
     }
 
+    public function test_an_external_origin_without_a_rule_never_builds_a_leg(): void
+    {
+        $call = $this->placingCall();
+        $call->forceFill(['origin_type' => CallOriginationPartyType::EXTERNAL, 'origin' => '+12025550123'])->save();
+
+        $this->expectException(\LogicException::class);
+
+        app(OriginLegRequest::class)->payload($call);
+    }
+
     public function test_the_urls_are_signed_for_their_own_purpose(): void
     {
         $call = $this->placingCall();

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\CallOrigination;
 
+use App\Enums\CallOriginationPartyType;
 use App\Models\CallOrigination;
 use App\Models\OutboundWhitelist;
 use App\Services\VoiceRouting\OutboundCallerIdResolver;
+use LogicException;
 
 /** The origin-leg application-call payload with its signed connect and status URLs (ADR-0001 decision 1). */
 class OriginLegRequest
@@ -33,7 +35,10 @@ class OriginLegRequest
         ];
 
         if ($originRule === null) {
-            return $leg;
+            // Fail closed (F-7): an outside origin is only ever dialed on the rule its policy decision returned.
+            return $call->origin_type === CallOriginationPartyType::EXTENSION
+                ? $leg
+                : throw new LogicException('An outside origin needs the rule of its policy decision.');
         }
 
         return [

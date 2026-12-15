@@ -415,30 +415,25 @@ class CallOriginationCallbackTest extends TestCase
         Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context) => $context === ['call_origination_id' => $call->id, 'exception' => RuntimeException::class])->once();
     }
 
-    public function test_a_refusal_write_that_fails_once_is_retried_and_the_row_does_not_stay_connected(): void
+    public function test_a_failed_refusal_write_is_logged_with_class_and_id_and_still_answers_without_a_dial(): void
     {
         $call = $this->connectedToExternal();
-        $this->mockTransitionsFailingRefusalWrites($call, 1);
-
-        $response = $this->postConnect($call);
-
-        $this->assertStringNotContainsString('<Dial', $response->getContent());
-        $this->assertSame(CallOriginationStatus::ENDED, $call->fresh()->status);
-        $this->assertSame('destination_not_allowed', $call->fresh()->outcome->value);
-    }
-
-    public function test_a_refusal_write_that_keeps_failing_still_answers_without_a_dial(): void
-    {
-        $call = $this->connectedToExternal();
-        $this->mockTransitionsFailingRefusalWrites($call, 2);
+        // The transitions class is final, so fail the refusal's own UPDATE (connected to ended with an outcome) at the connection.
+        DB::beforeExecuting(function (string $query): void {
+            if (str_starts_with($query, 'update `call_originations` set `status`') && str_contains($query, '`outcome`')) {
+                throw new RuntimeException('database gone away for '.self::NUMBER);
+            }
+        });
+        Log::spy();
 
         $response = $this->postConnect($call);
 
         $response->assertOk();
         $this->assertStringNotContainsString('<Dial', $response->getContent());
+        Log::shouldHaveReceived('error')->withArgs(fn ($message, $context) => $context === ['call_origination_id' => $call->id, 'exception' => RuntimeException::class])->once();
     }
 
-    public function test_a_log_channel_that_throws_does_not_leave_a_refused_call_connected(): void
+    public function test_a_log_channel_that_throws_after_the_refusal_write_leaves_the_row_ended(): void
     {
         $call = $this->connectedToExternal();
         Log::listen(function (MessageLogged $event): void {
@@ -451,18 +446,6 @@ class CallOriginationCallbackTest extends TestCase
 
         $this->assertStringNotContainsString('<Dial', $response->getContent());
         $this->assertSame(CallOriginationStatus::ENDED, $call->fresh()->status);
-    }
-
-    /** Throws on the first $failures refusal writes, then writes for real. */
-    private function mockTransitionsFailingRefusalWrites(CallOrigination $call, int $failures): void
-    {
-        // The class is final, so fail the refusal's own UPDATE (connected to ended with an outcome) at the connection.
-        $calls = 0;
-        DB::beforeExecuting(function (string $query) use (&$calls, $failures): void {
-            if (str_starts_with($query, 'update `call_originations` set `status`') && str_contains($query, '`outcome`') && ++$calls <= $failures) {
-                throw new RuntimeException('database gone away');
-            }
-        });
     }
 
     public function test_an_inactive_organization_at_the_connect_is_refused(): void

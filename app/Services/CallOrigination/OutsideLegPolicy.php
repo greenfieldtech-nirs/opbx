@@ -13,7 +13,8 @@ use App\Services\VoiceRouting\OutboundRoutingService;
 
 /**
  * Decides whether an external number may be called: an active whitelist rule with a trunk, and no active blacklist entry (SR-06).
- * Also the one re-check of a stored row, shared by the job (before placing) and the connect step (at answer time).
+ * Also the one re-check of a stored row (authority and destination), shared by the job (before placing) and the connect step (at answer time).
+ * The origin is checked in the job only (ADR-0005, ATP-9).
  */
 class OutsideLegPolicy
 {
@@ -48,7 +49,11 @@ class OutsideLegPolicy
     {
         return match ($call->origin_type) {
             CallOriginationPartyType::EXTENSION => null,
-            CallOriginationPartyType::EXTERNAL => $this->evaluateOrigin($call->organization_id, $call->origin),
+            // shortcut: only M3 (external origin to an extension) is served; M4 refuses until T-017 adds its connect branch.
+            CallOriginationPartyType::EXTERNAL => $call->destination_type === CallOriginationPartyType::EXTENSION
+                ? $this->evaluateOrigin($call->organization_id, $call->origin)
+                : OutsideLegDecision::refused(CallOriginationOutcome::ORIGIN_NOT_ALLOWED),
+            // Unreachable today (the POST never stores it); fails closed if a row ever carries it.
             CallOriginationPartyType::OWN_DID => OutsideLegDecision::refused(CallOriginationOutcome::ORIGIN_NOT_ALLOWED),
         };
     }
