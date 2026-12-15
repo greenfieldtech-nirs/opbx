@@ -51,9 +51,13 @@ class CxmlBuilder
      * @param  string|null  $record  Recording mode: "record-from-answer" or "record-from-ringing" (omit for no recording)
      * @param  string|null  $recordingStatusCallback  URL Cloudonix notifies once the recording is ready
      */
-    public function dial(string|array $targets, ?int $timeout = null, ?string $action = null, ?string $trunks = null, ?string $callerId = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null): self
+    public function dial(string|array $targets, ?int $timeout = null, ?string $action = null, ?string $trunks = null, ?string $callerId = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null, ?int $timeLimit = null): self
     {
         $dial = $this->document->createElement('Dial');
+
+        if ($timeLimit !== null) {
+            $dial->setAttribute('timeLimit', (string) $timeLimit);
+        }
 
         if ($timeout !== null) {
             $dial->setAttribute('timeout', (string) $timeout);
@@ -485,10 +489,10 @@ class CxmlBuilder
      * @param  string|null  $record  Recording mode: "record-from-answer" or "record-from-ringing" (omit for no recording)
      * @param  string|null  $recordingStatusCallback  URL Cloudonix notifies once the recording is ready
      */
-    public static function simpleDial(string $destination, ?string $callerId = null, ?int $timeout = null, ?string $trunks = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null): string
+    public static function simpleDial(string $destination, ?string $callerId = null, ?int $timeout = null, ?string $trunks = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null, ?int $timeLimit = null): string
     {
         $builder = new self;
-        $builder->dial($destination, $timeout, null, $trunks, $callerId, $callerName, $record, $recordingStatusCallback);
+        $builder->dial($destination, $timeout, null, $trunks, $callerId, $callerName, $record, $recordingStatusCallback, $timeLimit);
 
         return $builder->build();
     }

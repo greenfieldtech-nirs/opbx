@@ -49,10 +49,7 @@ class OutsideLegPolicy
     {
         return match ($call->origin_type) {
             CallOriginationPartyType::EXTENSION => null,
-            // shortcut: only M3 (external origin to an extension) is served; M4 refuses until T-017 adds its connect branch.
-            CallOriginationPartyType::EXTERNAL => $call->destination_type === CallOriginationPartyType::EXTENSION
-                ? $this->evaluateOrigin($call->organization_id, $call->origin)
-                : OutsideLegDecision::refused(CallOriginationOutcome::ORIGIN_NOT_ALLOWED),
+            CallOriginationPartyType::EXTERNAL => $this->evaluateOrigin($call->organization_id, $call->origin),
             // Unreachable today (the POST never stores it); fails closed if a row ever carries it.
             CallOriginationPartyType::OWN_DID => OutsideLegDecision::refused(CallOriginationOutcome::ORIGIN_NOT_ALLOWED),
         };
@@ -92,8 +89,17 @@ class OutsideLegPolicy
     /** An own DID needs no rule, unless it was removed or deactivated since the POST (F-5): the POST's classifier decides. */
     public function destinationRefusal(CallOrigination $call): ?CallOriginationOutcome
     {
+        return $this->destinationDecision($call)?->refusal;
+    }
+
+    /**
+     * The destination of a stored row as it is now. Null when it is inside (an extension or an active own DID): the connect routes it inbound.
+     * An allowed decision carries the rule the connect dials on, so the connect needs no second lookup.
+     */
+    public function destinationDecision(CallOrigination $call): ?OutsideLegDecision
+    {
         return $this->destinationIsOutside($call)
-            ? $this->evaluateDestination($call->organization_id, $call->destination)->refusal
+            ? $this->evaluateDestination($call->organization_id, $call->destination)
             : null;
     }
 

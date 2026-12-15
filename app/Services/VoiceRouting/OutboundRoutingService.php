@@ -122,13 +122,27 @@ class OutboundRoutingService
             'whitelist_entry_id' => $whitelistEntry->id,
         ]);
 
+        return response(
+            $this->dialViaRule($orgId, $to, $whitelistEntry, $fromExtension),
+            200,
+            ['Content-Type' => 'application/xml']
+        );
+    }
+
+    /**
+     * The CXML that dials $to on the rule's trunk, with the caller ID and recording the organization configured.
+     * The caller must already have decided the call may go (rule found, trunk set, number not blocked).
+     * A null $from (an external origin, T-017a) skips the extension's own caller ID.
+     */
+    public function dialViaRule(int $orgId, string $to, OutboundWhitelist $rule, ?Extension $from, ?int $timeLimit = null): string
+    {
         // Resolve the outbound caller ID to present.
-        // Precedence: extension's selected DID -> whitelist rule's selected DID -> "Unknown".
+        // Precedence: extension's selected DID -> whitelist rule's selected DID -> organization default DID -> "Unknown".
         // ponytail: callerName always null now, kept for the simpleDial() signature.
-        $resolved = $this->callerIdResolver->resolve($fromExtension, $whitelistEntry, $orgId);
+        $resolved = $this->callerIdResolver->resolve($from, $rule, $orgId);
 
         Log::info('OutboundRoutingService: Resolved outbound caller ID', [
-            'from' => PhoneNumberMask::mask($from),
+            'from_extension_id' => $from?->id,
             'org_id' => $orgId,
             'caller_id' => PhoneNumberMask::mask($resolved['callerId']),
             'caller_name' => $resolved['callerName'],
@@ -136,18 +150,15 @@ class OutboundRoutingService
 
         $recording = $this->recordingDecision->resolve($orgId, 'outbound');
 
-        return response(
-            CxmlBuilder::simpleDial(
-                $to,
-                $resolved['callerId'],
-                null,
-                $trunkName,
-                $resolved['callerName'],
-                $recording->record,
-                $recording->recordingStatusCallback,
-            ),
-            200,
-            ['Content-Type' => 'application/xml']
+        return CxmlBuilder::simpleDial(
+            $to,
+            $resolved['callerId'],
+            null,
+            $rule->outbound_trunk_name,
+            $resolved['callerName'],
+            $recording->record,
+            $recording->recordingStatusCallback,
+            $timeLimit,
         );
     }
 

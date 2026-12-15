@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Voice;
 
 use App\Enums\CallOriginationOutcome;
+use App\Enums\CallOriginationPartyType;
 use App\Http\Controllers\Controller;
 use App\Models\CallOrigination;
+use App\Models\OutboundWhitelist;
 use App\Scopes\OrganizationScope;
 use App\Services\CallOrigination\CallOriginationTransitions;
 use App\Services\CallOrigination\OriginationUrlSigner;
+use App\Services\CallOrigination\OutsideLegDecision;
 use App\Services\CallOrigination\OutsideLegPolicy;
 use App\Services\CallQueue\ExtensionPresenceTracker;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Services\VoiceRouting\OutboundRoutingService;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -39,6 +43,7 @@ class CallOriginationCallbackController extends Controller
         private readonly CallOriginationTransitions $transitions,
         private readonly VoiceRoutingManager $routing,
         private readonly OutsideLegPolicy $policy,
+        private readonly OutboundRoutingService $outboundRouting,
     ) {}
 
     /** The origin answered: serve the destination's CXML, once. Errors are CXML with HTTP 200. */
@@ -63,12 +68,10 @@ class CallOriginationCallbackController extends Controller
             return $this->cxml(CxmlBuilder::simpleHangup());
         }
 
-        $refusal = $this->connectRefusal($call);
+        $answer = $this->outsideDestinationAnswer($call, $this->connectDecision($call));
 
-        if ($refusal !== null) {
-            $this->recordRefusal($call, $refusal);
-
-            return $this->cxml(CxmlBuilder::unavailable(OutsideLegPolicy::refusalPrompt($refusal)));
+        if ($answer !== null) {
+            return $answer;
         }
 
         // The row decides who calls whom and for which tenant; the verified token is the only
@@ -110,15 +113,65 @@ class CallOriginationCallbackController extends Controller
         return response('', 204);
     }
 
-    /** Why the call may no longer go on, or null. A fault in the check refuses too: the connect fails closed (the log holds the class and id only, never a number). */
-    private function connectRefusal(CallOrigination $call): ?CallOriginationOutcome
+    /**
+     * The authority, then the destination, as they are now. Null: the destination is inside (an extension or an active own DID, D-1) and routes inbound.
+     * Otherwise the decision for the outside number: a refusal, or the rule to dial on (the dial uses this decision's rule, never another lookup).
+     * A fault in the check refuses too: the connect fails closed (the log holds the class and id only, never a number).
+     */
+    private function connectDecision(CallOrigination $call): ?OutsideLegDecision
     {
         try {
-            return OrganizationScope::bypass(fn (): ?CallOriginationOutcome => $this->policy->recheck($call));
+            return OrganizationScope::bypass(function () use ($call): ?OutsideLegDecision {
+                $refusal = $this->policy->recheck($call);
+
+                return $refusal === null ? $this->policy->destinationDecision($call) : OutsideLegDecision::refused($refusal);
+            });
         } catch (Throwable $e) {
             Log::warning('Call origination connect re-check failed', ['call_origination_id' => $call->id, 'exception' => $e::class]);
 
-            return CallOriginationOutcome::INTERNAL_ERROR;
+            return OutsideLegDecision::refused(CallOriginationOutcome::INTERNAL_ERROR);
+        }
+    }
+
+    /**
+     * The answer when the connect ends here, or null when the call routes inbound as before.
+     * A refusal ends the row. An allowed external origin (M4) dials on the decision's rule; with no rule it refuses (F-7).
+     * An allowed extension origin (M2) is dialed by normal outbound routing, which finds its own rule and the extension's caller ID.
+     */
+    private function outsideDestinationAnswer(CallOrigination $call, ?OutsideLegDecision $decision): ?SymfonyResponse
+    {
+        if ($decision === null) {
+            return null;
+        }
+
+        $isM4 = $decision->isAllowed() && $call->origin_type === CallOriginationPartyType::EXTERNAL;
+
+        $dial = $isM4 && $decision->rule !== null ? $this->m4Dial($call, $decision->rule) : null;
+
+        if ($dial !== null) {
+            return $this->cxml($dial);
+        }
+
+        $refusal = $decision->refusal ?? ($isM4 ? CallOriginationOutcome::INTERNAL_ERROR : null);
+
+        if ($refusal === null) {
+            return null;
+        }
+
+        $this->recordRefusal($call, $refusal);
+
+        return $this->cxml(CxmlBuilder::unavailable(OutsideLegPolicy::refusalPrompt($refusal)));
+    }
+
+    /** The M4 Dial, capped at the call's own time limit like the origin leg. A fault builds no Dial: the caller refuses and ends the row (fail closed). */
+    private function m4Dial(CallOrigination $call, OutboundWhitelist $rule): ?string
+    {
+        try {
+            return OrganizationScope::bypass(fn (): string => $this->outboundRouting->dialViaRule($call->organization_id, $call->destination, $rule, null, $call->call_cap_seconds));
+        } catch (Throwable $e) {
+            Log::error('Call origination connect dial could not be built', ['call_origination_id' => $call->id, 'exception' => $e::class]);
+
+            return null;
         }
     }
 
