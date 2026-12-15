@@ -17,11 +17,9 @@ use App\Services\CloudonixClient\ApplicationCallResult;
 use App\Services\CloudonixClient\CloudonixCallsClient;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -153,15 +151,7 @@ class PlaceCallOrigination implements ShouldQueue
     private function accepted(CallOriginationTransitions $transitions, CallOrigination $call, ApplicationCallResult $result): void
     {
         $transitions->markOriginRinging($call->id);
-
-        try {
-            $transitions->acceptsSessionToken($call, $result->token);
-        } catch (QueryException $e) {
-            // The message carries the SQL bindings, so it must not reach failed_jobs or the log (SR-12). The original is not chained.
-            Log::error('PlaceCallOrigination: storing the session reference failed', ['call_origination_id' => $call->id, 'exception' => $e::class]);
-
-            throw new RuntimeException('PlaceCallOrigination: storing the session reference failed for call origination '.$call->id);
-        }
+        $transitions->acceptsSessionToken($call, $result->token);
     }
 
     private function refused(CallOriginationTransitions $transitions, CallOrigination $call): void

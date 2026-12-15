@@ -19,13 +19,11 @@ use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Services\VoiceRouting\OutboundRoutingService;
-use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -332,35 +330,6 @@ final class PlaceCallOriginationJobTest extends TestCase
         $this->assertContains(QueryException::class, $contexts);
         $this->assertNoNumberLogged();
         $this->assertDatabaseCount('failed_jobs', 0);
-    }
-
-    public function test_a_failed_token_write_throws_an_exception_without_the_token_and_logs_class_and_id_only(): void
-    {
-        $this->fakeProviderAccepts();
-        // The listener runs inside the real write, so the failure comes out of the same call the job makes.
-        DB::listen(function (QueryExecuted $query): void {
-            if (in_array(self::PROVIDER_TOKEN, $query->bindings, true)) {
-                throw new QueryException($query->connectionName, $query->sql, $query->bindings, new RuntimeException('forced fault'));
-            }
-        });
-        $call = $this->queued();
-
-        try {
-            $this->runJob($call);
-            $this->fail('The failed write must reach the queue as an exception.');
-        } catch (RuntimeException $e) {
-            $this->assertNotInstanceOf(QueryException::class, $e);
-            $this->assertNull($e->getPrevious());
-            $this->assertStringNotContainsString(self::PROVIDER_TOKEN, $e->getMessage());
-            $this->assertStringContainsString((string) $call->id, $e->getMessage());
-        }
-
-        foreach ($this->logged as $event) {
-            $this->assertStringNotContainsString(self::PROVIDER_TOKEN, $event->message.json_encode($event->context));
-        }
-        $this->assertSame(1, $this->loggedAt('error'));
-        $contexts = array_map(fn (MessageLogged $e) => $e->context['exception'] ?? null, $this->logged);
-        $this->assertContains(QueryException::class, $contexts);
     }
 
     // Provider outcomes

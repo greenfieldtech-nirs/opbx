@@ -11,7 +11,10 @@ use App\Scopes\OrganizationScope;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use RuntimeException;
 
 /**
  * The state machine writes of ADR-0003 decision 6. Every write is one guarded conditional
@@ -156,12 +159,29 @@ final class CallOriginationTransitions
         $stored = $call->session_token;
 
         if ($stored === null) {
-            $this->query($call->id)->whereNull('session_token')->update(['session_token' => $token]);
+            $this->storeSessionToken($call->id, $token);
             // Read back and compare in PHP: the column collation ignores case and trailing spaces.
             $stored = $this->query($call->id)->value('session_token');
         }
 
         return is_string($stored) && hash_equals($stored, $token);
+    }
+
+    /** A failed write's QueryException message holds the token as a SQL binding (SR-12): log codes only and throw a message without it. */
+    private function storeSessionToken(int $id, string $token): void
+    {
+        try {
+            $this->query($id)->whereNull('session_token')->update(['session_token' => $token]);
+        } catch (QueryException $e) {
+            Log::warning('Call origination session reference write failed', [
+                'call_origination_id' => $id,
+                'exception' => $e::class,
+                'sqlstate' => $e->getCode(),
+                'driver_code' => $e->errorInfo[1] ?? null,
+            ]);
+
+            throw new RuntimeException('Storing the session reference failed for call origination '.$id);
+        }
     }
 
     /** @return array<string, mixed> */
