@@ -234,7 +234,7 @@ final class OriginateCallM3Test extends TestCase
         $this->rule();
         $this->fromExternal()->assertStatus(202);
 
-        $this->postJson($this->originLegPayload()['callback'], ['status' => 'no-answer', 'token' => self::PROVIDER_TOKEN])->assertNoContent();
+        $this->postJson($this->originLegPayload()['callback'], ['status' => 'cancel', 'token' => self::PROVIDER_TOKEN])->assertNoContent();
 
         $call = CallOrigination::firstOrFail();
         $this->assertSame('ended', $call->status->value);

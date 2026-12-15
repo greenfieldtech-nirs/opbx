@@ -16,13 +16,13 @@ use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Models\QueueCall;
-use App\Services\CallOrigination\CallOriginationTransitions;
 use App\Services\CallOrigination\OutsideLegPolicy;
 use App\Services\CallQueue\ConferenceOfferService;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use Mockery;
@@ -456,18 +456,12 @@ class CallOriginationCallbackTest extends TestCase
     /** Throws on the first $failures refusal writes, then writes for real. */
     private function mockTransitionsFailingRefusalWrites(CallOrigination $call, int $failures): void
     {
-        $real = new CallOriginationTransitions;
+        // The class is final, so fail the refusal's own UPDATE (connected to ended with an outcome) at the connection.
         $calls = 0;
-        $this->mock(CallOriginationTransitions::class, function ($mock) use ($real, &$calls, $failures) {
-            $mock->shouldReceive('connect')->andReturnUsing(fn (int $id) => $real->connect($id));
-            $mock->shouldReceive('acceptsSessionToken')->andReturnUsing(fn ($row, $token) => $real->acceptsSessionToken($row, $token));
-            $mock->shouldReceive('refuseDestination')->andReturnUsing(function (int $id, $reason) use ($real, &$calls, $failures) {
-                if (++$calls <= $failures) {
-                    throw new RuntimeException('database gone away');
-                }
-
-                return $real->refuseDestination($id, $reason);
-            });
+        DB::beforeExecuting(function (string $query) use (&$calls, $failures): void {
+            if (str_starts_with($query, 'update `call_originations` set `status`') && str_contains($query, '`outcome`') && ++$calls <= $failures) {
+                throw new RuntimeException('database gone away');
+            }
         });
     }
 
