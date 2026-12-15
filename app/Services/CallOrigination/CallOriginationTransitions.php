@@ -12,6 +12,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use RuntimeException;
@@ -23,6 +24,8 @@ use RuntimeException;
  */
 final class CallOriginationTransitions
 {
+    private const SWEEP_ATTEMPTS = 3;
+
     /** The provider accepted the origin leg: placing to origin_ringing, unless a callback got there first. */
     public function markOriginRinging(int $id): bool
     {
@@ -45,13 +48,18 @@ final class CallOriginationTransitions
             ->update($this->failedAttributes(CallOriginationOutcome::EXPIRED)) === 1;
     }
 
-    /** The sweep: every queued call, in every organization, created before the cutoff. Returns the count. Whole-second comparison, as in claim(). */
+    /**
+     * The sweep: every queued call, in every organization, created before the cutoff. Returns the count. Whole-second comparison, as in claim().
+     * The caller computes the cutoff once, so every attempt of the retried update uses the same one (ADR-0005). The update can deadlock
+     * with a job's claim (SQLSTATE 40001); the transaction wrapper retries it, up to SWEEP_ATTEMPTS, then rethrows.
+     * (Laravel retries only at the outermost transaction level: inside an outer transaction the error propagates.)
+     */
     public function expireOlderThan(CarbonInterface $cutoff): int
     {
-        return CallOrigination::withoutGlobalScope(OrganizationScope::class)
+        return DB::transaction(fn (): int => CallOrigination::withoutGlobalScope(OrganizationScope::class)
             ->where('status', CallOriginationStatus::QUEUED->value)
             ->where('created_at', '<', $cutoff)
-            ->update($this->failedAttributes(CallOriginationOutcome::EXPIRED));
+            ->update($this->failedAttributes(CallOriginationOutcome::EXPIRED)), self::SWEEP_ATTEMPTS);
     }
 
     /** @var list<CallOriginationOutcome> */

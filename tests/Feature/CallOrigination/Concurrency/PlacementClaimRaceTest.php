@@ -107,7 +107,7 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
     {
         $children = $this->spawnChildren(2);
         $wins = ['placed' => 0, 'expired' => 0];
-        $deadlocks = ['sweep' => 0, 'place' => 0];
+        $claimDeadlocks = 0;
 
         for ($round = 1; $round <= self::ROUNDS; $round++) {
             $before = $this->providerRequestCount();
@@ -115,16 +115,10 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
 
             $results = $this->race($children, [['op' => 'place', 'id' => $call->id], ['op' => 'sweep']]);
 
-            // MySQL may pick either side as the deadlock victim. A sweep victim is rolled back (the claim wins); a claim victim
-            // fails its job (tries = 1) and the failed() hook expires the still-queued row. Either way the invariants below hold.
-            foreach ($results as $result) {
-                if (isset($result['deadlock'])) {
-                    $deadlocks[$result['deadlock']]++;
-                }
-            }
-            if (! isset($results[1]['deadlock'])) {
-                $this->assertSame(0, $results[1]['exit']);
-            }
+            // The sweep retries a deadlock (T-057), so it always exits 0. MySQL may still pick the claim as the victim: the claim is
+            // not retried, its job fails (tries = 1) and the failed() hook expires the still-queued row. The invariants below hold either way.
+            $this->assertSame(0, $results[1]['exit'], "round {$round}: the sweep exits cleanly");
+            $claimDeadlocks += isset($results[0]['deadlock']) ? 1 : 0;
             $row = $this->row($call->id);
             $requests = $this->providerRequestCount() - $before;
             if ($row->status === CallOriginationStatus::ORIGIN_RINGING) {
@@ -138,9 +132,9 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
             }
         }
         $this->assertSame(self::ROUNDS, array_sum($wins));
-        if (array_sum($deadlocks) > 0) {
-            // FINDING (Minor, T-057): the sweep and the job's claim deadlock (SQLSTATE 40001); remove this tolerance with T-057.
-            $this->markTestIncomplete('deadlock victims in '.self::ROUNDS." rounds: sweep {$deadlocks['sweep']}, claim {$deadlocks['place']} (invariants held in every round)");
+        if ($claimDeadlocks > 0) {
+            // The claim is not retried (ADR-0005); a claim victim is the one deadlock outcome left.
+            $this->markTestIncomplete('claim deadlock victims in '.self::ROUNDS." rounds: {$claimDeadlocks} (invariants held in every round)");
         }
     }
 
