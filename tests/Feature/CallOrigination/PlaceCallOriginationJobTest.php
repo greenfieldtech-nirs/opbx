@@ -18,7 +18,7 @@ use App\Models\Extension;
 use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
-use App\Services\CallOrigination\OutsideLegPolicy;
+use App\Services\VoiceRouting\OutboundRoutingService;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -316,7 +316,7 @@ final class PlaceCallOriginationJobTest extends TestCase
     public function test_a_lookup_error_holding_the_number_fails_internal_error_without_leaking_it(): void
     {
         Http::fake();
-        $this->mock(OutsideLegPolicy::class)->shouldReceive('evaluateDestination')
+        $this->mock(OutboundRoutingService::class)->shouldReceive('findOutboundWhitelistEntry')
             ->andThrow(new QueryException('mysql', 'select * from t where n = ?', [self::NUMBER], new RuntimeException('x')));
         $call = $this->queuedExternal();
 

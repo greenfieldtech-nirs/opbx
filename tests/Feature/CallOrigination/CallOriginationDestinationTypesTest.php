@@ -121,11 +121,7 @@ class CallOriginationDestinationTypesTest extends TestCase
 
     private function originationTo(): CallOrigination
     {
-        return CallOrigination::factory()->originRinging()->create([
-            'organization_id' => $this->org->id,
-            'origin' => '101',
-            'destination' => self::DESTINATION,
-        ]);
+        return $this->placingCall(null, 'originRinging', ['destination' => self::DESTINATION]);
     }
 
     private function dialedInternally(CallOrigination $call): TestResponse

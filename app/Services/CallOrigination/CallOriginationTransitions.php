@@ -84,6 +84,33 @@ final class CallOriginationTransitions
             ->update(['status' => CallOriginationStatus::CONNECTED->value, 'answered_at' => now()]) === 1;
     }
 
+    /** @var list<CallOriginationOutcome> */
+    private const CONNECT_REFUSAL_OUTCOMES = [
+        CallOriginationOutcome::CANCELLED,
+        CallOriginationOutcome::DESTINATION_NOT_ALLOWED,
+        CallOriginationOutcome::DESTINATION_BLOCKED,
+        CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED,
+        CallOriginationOutcome::INTERNAL_ERROR,
+    ];
+
+    /**
+     * The connect step refused the origin's answered call: connected to ended with the refusal as outcome.
+     *
+     * @throws InvalidArgumentException when the reason is not a connect refusal; nothing is written
+     */
+    public function refuseDestination(int $id, CallOriginationOutcome $reason): bool
+    {
+        if (! in_array($reason, self::CONNECT_REFUSAL_OUTCOMES, true)) {
+            throw new InvalidArgumentException("{$reason->value} is not a connect refusal outcome");
+        }
+
+        return $this->guarded($id, [CallOriginationStatus::CONNECTED])->update([
+            'status' => CallOriginationStatus::ENDED->value,
+            'outcome' => $reason->value,
+            'ended_at' => now(),
+        ]) === 1;
+    }
+
     /**
      * The call is over. A row that was already connected ends as answered whatever the
      * provider status said; the CASE reads the old status because MySQL assigns SET

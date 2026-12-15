@@ -6,13 +6,10 @@ namespace App\Jobs;
 
 use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationPartyType;
-use App\Enums\OriginationValueKind;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Scopes\OrganizationScope;
 use App\Services\CallOrigination\CallOriginationTransitions;
-use App\Services\CallOrigination\OriginationAuthorization;
-use App\Services\CallOrigination\OriginationClassifier;
 use App\Services\CallOrigination\OriginationConfig;
 use App\Services\CallOrigination\OriginLegRequest;
 use App\Services\CallOrigination\OutsideLegPolicy;
@@ -52,8 +49,6 @@ class PlaceCallOrigination implements ShouldQueue
 
     public function handle(
         CallOriginationTransitions $transitions,
-        OriginationAuthorization $authorization,
-        OriginationClassifier $classifier,
         OutsideLegPolicy $policy,
         OriginLegRequest $originLegRequest,
     ): void {
@@ -66,13 +61,13 @@ class PlaceCallOrigination implements ShouldQueue
         }
 
         // The only gate to the provider. An exception here fails the job, and failed() expires the still-queued row.
-        if (! $transitions->claim($call->id, now()->subSeconds(config('call_origination.max_queue_seconds')))) {
+        if (! $transitions->claim($call->id, now()->subSeconds(OriginationConfig::maxQueueSeconds()))) {
             $transitions->expire($call->id);
 
             return;
         }
 
-        $prepared = $this->prepare($call, $authorization, $classifier, $policy, $originLegRequest);
+        $prepared = $this->prepare($call, $policy, $originLegRequest);
 
         if ($prepared instanceof CallOriginationOutcome) {
             // If this write throws, the row stays placing and holds its limit slot: the same fail-closed end as an unknown outcome (ADR-0005 decision 4).
@@ -101,13 +96,11 @@ class PlaceCallOrigination implements ShouldQueue
      */
     private function prepare(
         CallOrigination $call,
-        OriginationAuthorization $authorization,
-        OriginationClassifier $classifier,
         OutsideLegPolicy $policy,
         OriginLegRequest $originLegRequest,
     ): CallOriginationOutcome|array {
         try {
-            return $this->refusal($call, $authorization, $classifier, $policy) ?? [
+            return $this->refusal($call, $policy) ?? [
                 new CloudonixCallsClient(CloudonixSettings::forOrganization($call->organization_id)),
                 $originLegRequest->payload($call),
             ];
@@ -118,14 +111,12 @@ class PlaceCallOrigination implements ShouldQueue
         }
     }
 
-    private function refusal(
-        CallOrigination $call,
-        OriginationAuthorization $authorization,
-        OriginationClassifier $classifier,
-        OutsideLegPolicy $policy,
-    ): ?CallOriginationOutcome {
-        if (! $authorization->allows($call)) {
-            return CallOriginationOutcome::CANCELLED;
+    private function refusal(CallOrigination $call, OutsideLegPolicy $policy): ?CallOriginationOutcome
+    {
+        $lostAuthority = $policy->authorityRefusal($call);
+
+        if ($lostAuthority !== null) {
+            return $lostAuthority;
         }
 
         // shortcut: outside origins are refused until T-016 adds evaluateOrigin (SR-06).
@@ -133,19 +124,7 @@ class PlaceCallOrigination implements ShouldQueue
             return CallOriginationOutcome::ORIGIN_NOT_ALLOWED;
         }
 
-        return $this->destinationIsExternal($call, $classifier)
-            ? $policy->evaluateDestination($call->organization_id, $call->destination)->refusal
-            : null;
-    }
-
-    /** An own DID needs no rule, unless it was removed or deactivated since the POST (F-5): the POST's classifier decides. */
-    private function destinationIsExternal(CallOrigination $call, OriginationClassifier $classifier): bool
-    {
-        return match ($call->destination_type) {
-            CallOriginationPartyType::EXTERNAL => true,
-            CallOriginationPartyType::OWN_DID => $classifier->classify($call->destination, $call->organization_id)->kind !== OriginationValueKind::OWN_DID,
-            CallOriginationPartyType::EXTENSION => false,
-        };
+        return $policy->destinationRefusal($call);
     }
 
     /** Any failure of the provider call leaves the outcome unknown: the call may have been placed. */
