@@ -187,11 +187,22 @@ class CallOriginationCallbackController extends Controller
     private function recordRefusal(CallOrigination $call, CallOriginationOutcome $refusal): void
     {
         try {
-            if ($this->transitions->refuseDestination($call->id, $refusal)) {
-                Log::info('Call origination connect refused: no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
-            }
+            $recorded = $this->transitions->refuseDestination($call->id, $refusal);
         } catch (Throwable $e) {
             Log::error('Call origination connect refusal could not be recorded', ['call_origination_id' => $call->id, 'exception' => $e::class]);
+
+            return;
+        }
+
+        if (! $recorded) {
+            return;
+        }
+
+        // Outside the write's try: a logging fault must not read as a failed write, and must not change the answer.
+        try {
+            Log::info('Call origination connect refused: no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
+        } catch (Throwable $e) {
+            report($e);
         }
     }
 
