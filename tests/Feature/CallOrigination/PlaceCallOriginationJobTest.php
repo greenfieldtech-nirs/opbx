@@ -18,12 +18,15 @@ use App\Models\Extension;
 use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
+use App\Services\CallOrigination\CallOriginationTransitions;
 use App\Services\VoiceRouting\OutboundRoutingService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -126,6 +129,129 @@ final class PlaceCallOriginationJobTest extends TestCase
         $this->assertSame('connected', $payload['execute']);
         $this->assertSame(self::PROVIDER_TOKEN, $call->refresh()->session_token);
         $this->assertEnds($call, CallOriginationStatus::ORIGIN_RINGING);
+    }
+
+    public function test_the_accepted_placement_moves_the_row_and_stores_the_token_in_one_update(): void
+    {
+        $this->fakeProviderAccepts();
+        $call = $this->queued();
+        $updates = [];
+        DB::listen(function (QueryExecuted $query) use (&$updates): void {
+            if (str_starts_with($query->sql, 'update `call_originations`') && str_contains($query->sql, '`session_token`')) {
+                $updates[] = $query->sql;
+            }
+        });
+
+        $this->runJob($call);
+
+        $this->assertCount(1, $updates);
+        $this->assertStringContainsString('`status`', $updates[0]);
+        $this->assertSame(self::PROVIDER_TOKEN, $call->refresh()->session_token);
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->status);
+    }
+
+    public function test_a_row_a_callback_already_moved_is_left_alone_and_the_job_ends_without_error(): void
+    {
+        $call = $this->queued(['status' => CallOriginationStatus::CONNECTED, 'session_token' => 'callback-token']);
+
+        $accepted = app(CallOriginationTransitions::class)->acceptOrigin($call->id, self::PROVIDER_TOKEN);
+
+        $this->assertFalse($accepted);
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::CONNECTED, $call->status);
+        $this->assertSame('callback-token', $call->session_token);
+    }
+
+    /** The status guard alone must hold: a token-less row in any other state takes neither the status nor the token. */
+    public function test_a_token_less_row_in_any_state_but_placing_is_not_touched_by_an_accept(): void
+    {
+        foreach ([CallOriginationStatus::QUEUED, CallOriginationStatus::ORIGIN_RINGING, CallOriginationStatus::CONNECTED, CallOriginationStatus::ENDED, CallOriginationStatus::FAILED] as $state) {
+            $call = $this->queued(['status' => $state, 'session_token' => null]);
+
+            $accepted = app(CallOriginationTransitions::class)->acceptOrigin($call->id, self::PROVIDER_TOKEN);
+
+            $call->refresh();
+            $this->assertFalse($accepted, $state->value);
+            $this->assertSame($state, $call->status);
+            $this->assertNull($call->session_token, $state->value);
+        }
+    }
+
+    public function test_the_token_is_set_once_a_second_accept_does_not_overwrite_it(): void
+    {
+        $call = $this->queued(['status' => CallOriginationStatus::PLACING]);
+        $transitions = app(CallOriginationTransitions::class);
+
+        $first = $transitions->acceptOrigin($call->id, self::PROVIDER_TOKEN);
+        $second = $transitions->acceptOrigin($call->id, 'another-token');
+
+        $this->assertTrue($first);
+        $this->assertFalse($second);
+        $this->assertSame(self::PROVIDER_TOKEN, $call->refresh()->session_token);
+    }
+
+    public function test_the_whole_job_on_a_row_a_callback_already_connected_changes_nothing_and_places_nothing(): void
+    {
+        $this->fakeProviderAccepts();
+        $call = $this->queued(['status' => CallOriginationStatus::CONNECTED, 'session_token' => 'callback-token']);
+
+        $this->runJob($call);
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::CONNECTED, $call->status);
+        $this->assertSame('callback-token', $call->session_token);
+        $this->assertNull($call->outcome);
+        Http::assertNothingSent();
+    }
+
+    public function test_a_placing_row_that_already_holds_the_same_token_moves_to_origin_ringing_and_keeps_it(): void
+    {
+        $call = $this->queued(['status' => CallOriginationStatus::PLACING, 'session_token' => self::PROVIDER_TOKEN]);
+
+        $this->assertTrue(app(CallOriginationTransitions::class)->acceptOrigin($call->id, self::PROVIDER_TOKEN));
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::ORIGIN_RINGING, $call->status);
+        $this->assertSame(self::PROVIDER_TOKEN, $call->session_token);
+    }
+
+    public function test_a_placing_row_that_holds_a_different_token_keeps_it_stays_placing_and_warns_without_the_token(): void
+    {
+        $call = $this->queued(['status' => CallOriginationStatus::PLACING, 'session_token' => 'stored-first']);
+
+        $this->assertFalse(app(CallOriginationTransitions::class)->acceptOrigin($call->id, self::PROVIDER_TOKEN));
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::PLACING, $call->status);
+        $this->assertSame('stored-first', $call->session_token);
+        $this->assertTrue(app(CallOriginationTransitions::class)->connect($call->id));
+        $warnings = array_values(array_filter($this->logged, fn (MessageLogged $e) => str_starts_with($e->message, 'Call origination accept left the row placing')));
+        $this->assertCount(1, $warnings);
+        $this->assertSame($call->id, $warnings[0]->context['call_origination_id']);
+        foreach ($this->logged as $event) {
+            $logged = $event->message.json_encode($event->context);
+            $this->assertStringNotContainsString(self::PROVIDER_TOKEN, $logged);
+            $this->assertStringNotContainsString(substr(self::PROVIDER_TOKEN, 0, 15), $logged);
+            $this->assertStringNotContainsString(substr('stored-first', 0, 15), $logged);
+        }
+    }
+
+    public function test_a_token_differing_only_in_case_is_a_different_token(): void
+    {
+        $call = $this->queued(['status' => CallOriginationStatus::PLACING, 'session_token' => 'AbC']);
+
+        $this->assertFalse(app(CallOriginationTransitions::class)->acceptOrigin($call->id, 'abc'));
+        $this->assertSame(CallOriginationStatus::PLACING, $call->refresh()->status);
+        $this->assertSame('AbC', $call->session_token);
+    }
+
+    public function test_a_token_less_acceptance_still_moves_the_row_to_origin_ringing(): void
+    {
+        $call = $this->queued(['status' => CallOriginationStatus::PLACING]);
+
+        $this->assertTrue(app(CallOriginationTransitions::class)->acceptOrigin($call->id, null));
+        $this->assertEnds($call, CallOriginationStatus::ORIGIN_RINGING);
+        $this->assertNull($call->session_token);
     }
 
     public function test_an_external_destination_with_a_rule_places_one_request(): void

@@ -61,7 +61,9 @@ final class SessionTokenWriteFaultTest extends TestCase
 
     private function assertTokenAbsent(string $token, string $where): void
     {
+        $prefix = substr($token, 0, 15);
         $this->assertStringNotContainsString($token, $where);
+        $this->assertStringNotContainsString($prefix, $where);
         foreach ($this->logged as $event) {
             // The voice middleware's own request log carries the inbound payload whatever the write does: not part of this fault.
             if (str_starts_with($event->message, 'Voice app request received')) {
@@ -69,7 +71,9 @@ final class SessionTokenWriteFaultTest extends TestCase
             }
 
             // The voice request's shared call-flow context adds `session_token` to every line of that request: also not part of this fault.
-            $this->assertStringNotContainsString($token, $event->message.json_encode(array_diff_key($event->context, ['session_token' => true])));
+            $logged = $event->message.json_encode(array_diff_key($event->context, ['session_token' => true]));
+            $this->assertStringNotContainsString($token, $logged);
+            $this->assertStringNotContainsString($prefix, $logged);
         }
     }
 
@@ -94,12 +98,55 @@ final class SessionTokenWriteFaultTest extends TestCase
             $this->assertTokenAbsent(self::PROVIDER_TOKEN, (string) $e);
         }
 
-        $this->assertNull($call->refresh()->session_token);
+        $call->refresh();
+        $this->assertNull($call->session_token);
+        $this->assertSame(CallOriginationStatus::PLACING, $call->status);
         $warnings = $this->writeFaultWarnings();
         $this->assertCount(1, $warnings);
         $this->assertSame(QueryException::class, $warnings[0]->context['exception']);
         $this->assertSame('HY000', $warnings[0]->context['sqlstate']);
+        $this->assertSame('accept origin', $warnings[0]->context['operation']);
         $this->assertSame($call->id, $warnings[0]->context['call_origination_id']);
+    }
+
+    public function test_a_row_left_placing_by_the_fault_is_connected_by_a_later_signed_callback_which_stores_the_token(): void
+    {
+        $this->fakeProviderAccepts();
+        $key = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']])[0];
+        $call = CallOrigination::factory()->create([
+            'organization_id' => $this->org->id, 'api_key_id' => $key->id, 'status' => CallOriginationStatus::QUEUED,
+        ]);
+
+        try {
+            app()->call([new PlaceCallOrigination($call->id), 'handle']);
+        } catch (RuntimeException) {
+        }
+        $this->dropFault();
+
+        $this->postConnect($call, ['Session' => self::PROVIDER_TOKEN]);
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::CONNECTED, $call->status);
+        $this->assertSame(self::PROVIDER_TOKEN, $call->session_token);
+    }
+
+    public function test_a_status_callback_on_the_row_left_placing_by_the_fault_ends_it(): void
+    {
+        $this->fakeProviderAccepts();
+        $key = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']])[0];
+        $call = CallOrigination::factory()->create([
+            'organization_id' => $this->org->id, 'api_key_id' => $key->id, 'status' => CallOriginationStatus::QUEUED,
+        ]);
+
+        try {
+            app()->call([new PlaceCallOrigination($call->id), 'handle']);
+        } catch (RuntimeException) {
+        }
+        $this->dropFault();
+
+        $this->postStatus($call, ['status' => 'busy'])->assertNoContent();
+
+        $this->assertSame(CallOriginationStatus::ENDED, $call->refresh()->status);
     }
 
     public function test_a_failed_token_write_in_the_callback_carries_no_token_in_the_response_or_logs(): void

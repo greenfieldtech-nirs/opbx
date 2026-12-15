@@ -137,8 +137,8 @@ class PlaceCallOrigination implements ShouldQueue
 
     private function accepted(CallOriginationTransitions $transitions, CallOrigination $call, ApplicationCallResult $result): void
     {
-        $transitions->markOriginRinging($call->id);
-        $transitions->acceptsSessionToken($call, $result->token);
+        // false: a callback moved the row first, which is not an error.
+        $transitions->acceptOrigin($call->id, $result->token);
     }
 
     private function refused(CallOriginationTransitions $transitions, CallOrigination $call): void
