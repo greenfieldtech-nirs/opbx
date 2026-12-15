@@ -177,7 +177,7 @@ class SharedLogMaskingTest extends TestCase
             'ring_group_id' => '123456',
             'dialed_extension' => '10001',
             'SessionToken' => '123456',
-            'Duration' => 12345,
+            'Duration' => 1234,
             'Token' => 'a12345b',
             'To' => '+12025550123',
         ]);
@@ -188,7 +188,7 @@ class SharedLogMaskingTest extends TestCase
         $this->assertSame('123456', $payload['ring_group_id']);
         $this->assertSame('10001', $payload['dialed_extension']);
         $this->assertSame('123456', $payload['SessionToken']);
-        $this->assertSame(12345, $payload['Duration']);
+        $this->assertSame(1234, $payload['Duration']);
         $this->assertSame('a12345b', $payload['Token']);
         $this->assertSame('***0123', $payload['To']);
     }
@@ -216,12 +216,96 @@ class SharedLogMaskingTest extends TestCase
 
     public function test_seven_digit_runs_keep_the_last_four_and_seven_plus_digit_ints_are_masked(): void
     {
-        $this->postJson('/api/voice/route', ['Detail' => 'ref 1234567 and 98765', 'Reference' => 1234567, 'Count' => 99999]);
+        $this->postJson('/api/voice/route', ['Detail' => 'ref 1234567 and 98765', 'Reference' => 1234567, 'Count' => 9999]);
 
         $payload = $this->requestEntryPayload();
         $this->assertSame('ref ***4567 and ***', $payload['Detail']);
         $this->assertSame('***4567', $payload['Reference']);
-        $this->assertSame(99999, $payload['Count']);
+        $this->assertSame(9999, $payload['Count']);
+    }
+
+    /** @return array<string, array{string, mixed}> */
+    public static function secretKeyValues(): array
+    {
+        return [
+            'digits string' => ['Digits', '1234567890'],
+            'digits int' => ['Digits', 123456],
+            'pin' => ['pin', '4321'],
+            'otp' => ['OTP', '987654'],
+            'code' => ['code', 1234],
+        ];
+    }
+
+    #[DataProvider('secretKeyValues')]
+    public function test_secret_keys_are_masked_whole_whatever_the_value(string $key, mixed $value): void
+    {
+        $this->postJson('/api/voice/route', [$key => $value]);
+
+        $this->assertSame('***', $this->requestEntryPayload()[$key]);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function keysThatOnlyLookLikeIds(): array
+    {
+        return ['paid' => ['paid'], 'valid' => ['valid'], 'Void' => ['Void']];
+    }
+
+    #[DataProvider('keysThatOnlyLookLikeIds')]
+    public function test_keys_merely_ending_in_id_do_not_keep_short_numbers_readable(string $key): void
+    {
+        $this->postJson('/api/voice/route', [$key => '12345']);
+
+        $this->assertSame('***', $this->requestEntryPayload()[$key]);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function idKeys(): array
+    {
+        $keys = ['id', 'ring_group_id', 'ring-group-id', 'ringGroupId', 'RingGroupID', 'member_ids'];
+
+        return array_combine($keys, array_map(fn (string $key) => [$key], $keys));
+    }
+
+    #[DataProvider('idKeys')]
+    public function test_id_keys_keep_short_numbers_readable(string $key): void
+    {
+        $this->postJson('/api/voice/route', [$key => '12345']);
+
+        $this->assertSame('12345', $this->requestEntryPayload()[$key]);
+    }
+
+    public function test_list_elements_inherit_the_id_exemption_of_their_key(): void
+    {
+        $this->postJson('/api/voice/route', ['member_ids' => ['12345', 23456], 'Members' => ['12345', 23456]]);
+
+        $payload = $this->requestEntryPayload();
+        $this->assertSame(['12345', 23456], $payload['member_ids']);
+        $this->assertSame(['***', '***'], $payload['Members']);
+    }
+
+    public function test_list_elements_inherit_the_secret_key(): void
+    {
+        $this->postJson('/api/voice/route', ['pin' => ['1234', 5678]]);
+
+        $this->assertSame(['***', '***'], $this->requestEntryPayload()['pin']);
+    }
+
+    public function test_five_digit_int_under_an_unknown_key_is_masked_like_its_string_form(): void
+    {
+        $this->postJson('/api/voice/route', ['Account' => 123456, 'ring_group_id' => 123456]);
+
+        $payload = $this->requestEntryPayload();
+        $this->assertSame('***', $payload['Account']);
+        $this->assertSame(123456, $payload['ring_group_id']);
+    }
+
+    public function test_phone_key_ending_in_id_is_still_masked_as_a_phone_key(): void
+    {
+        $this->postJson('/api/voice/route', ['CallerId' => '15550100123', 'caller_id' => 'anonymous']);
+
+        $payload = $this->requestEntryPayload();
+        $this->assertSame('***0123', $payload['CallerId']);
+        $this->assertSame('***', $payload['caller_id']);
     }
 
     public function test_voice_auth_failure_logs_no_number(): void
