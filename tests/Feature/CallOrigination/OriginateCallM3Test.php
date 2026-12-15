@@ -453,6 +453,7 @@ final class OriginateCallM3Test extends TestCase
         $this->assertSame($expected, $this->connectRecordAttribute());
     }
 
+    // Pins the full-body replacement in connect() (caller input is dropped); a structural guard, not a test of the manager.
     public function test_a_category_field_in_the_connect_body_does_not_change_the_recording(): void
     {
         $this->rule();
@@ -461,6 +462,20 @@ final class OriginateCallM3Test extends TestCase
 
         $dial = $this->postJson($this->originLegPayload()['url'], ['Session' => self::PROVIDER_TOKEN, '_call_category' => 'internal'])->assertOk()->getContent();
 
+        $this->assertStringNotContainsString('record=', $dial);
+    }
+
+    // Pins the query clear in connect(): the signed URL still verifies with an extra parameter, so only the clear drops it.
+    public function test_a_category_query_parameter_on_the_signed_connect_url_does_not_change_the_recording(): void
+    {
+        $this->rule();
+        $this->setRecordingMode('internal');
+        $this->fromExternal(destination: '102')->assertStatus(202);
+
+        $url = $this->originLegPayload()['url'].'&_call_category=internal';
+        $dial = $this->postJson($url, ['Session' => self::PROVIDER_TOKEN, '_call_category' => 'internal'])->assertOk()->getContent();
+
+        $this->assertStringContainsString('<Dial', $dial);
         $this->assertStringNotContainsString('record=', $dial);
     }
 
