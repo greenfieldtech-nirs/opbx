@@ -10,15 +10,18 @@ use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\InboundBlacklist;
+use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Scopes\OrganizationScope;
 use App\Services\CallOrigination\OutsideLegDecision;
 use App\Services\CallOrigination\OutsideLegPolicy;
+use App\Services\VoiceRouting\OutboundRoutingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
+use RuntimeException;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
 
@@ -161,7 +164,102 @@ final class OriginateCallM4Test extends TestCase
         $this->assertSame(self::DESTINATION_TRUNK, (string) $dial['trunks']);
         $this->assertSame('+12025550111', (string) $dial['callerId']);
         $this->assertSame(self::DESTINATION, trim((string) $dial->Number));
+        $this->assertSame('3600', (string) $dial['timeLimit']);
         $this->assertSame('connected', CallOrigination::firstOrFail()->status->value);
+    }
+
+    public function test_an_extension_origin_dial_to_an_outside_number_carries_no_time_limit(): void
+    {
+        $this->destinationRule();
+
+        $this->originate($this->token, ['origin' => '101', 'destination' => self::DESTINATION])->assertStatus(202);
+
+        $dial = simplexml_load_string($this->connectCxml())->Dial;
+        $this->assertSame(self::DESTINATION, trim((string) $dial->Number));
+        $this->assertNull($dial['timeLimit']);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function authorityLostBeforeTheConnect(): array
+    {
+        return ['external grant removed' => ['remove grant'], 'api key revoked' => ['revoke key']];
+    }
+
+    #[DataProvider('authorityLostBeforeTheConnect')]
+    public function test_authority_lost_after_the_202_gets_unavailable_with_no_dial(string $loss): void
+    {
+        $this->originRule();
+        $this->destinationRule();
+        $this->callOut()->assertStatus(202);
+        match ($loss) {
+            'remove grant' => $this->key->permissions()->where('resource', 'call-originations-external')->delete(),
+            'revoke key' => $this->key->forceFill(['revoked_at' => now()])->save(),
+        };
+
+        $this->assertConnectRefused($this->connectCxml(), 'cancelled');
+    }
+
+    public function test_another_organizations_rule_does_not_allow_the_dial_at_the_connect(): void
+    {
+        $this->originRule();
+        $own = $this->destinationRule();
+        $this->callOut()->assertStatus(202);
+        $own->update(['status' => 'inactive']);
+        OutboundWhitelist::factory()->create([
+            'organization_id' => Organization::factory()->create()->id, 'destination_country' => 'GB', 'destination_prefix' => null,
+            'outbound_trunk_name' => 'foreign-carrier', 'status' => 'active',
+        ]);
+
+        $this->assertConnectRefused($this->connectCxml(), 'destination_not_allowed');
+    }
+
+    public function test_another_organizations_blacklist_does_not_block_the_dial_at_the_connect(): void
+    {
+        $this->originRule();
+        $this->destinationRule();
+        $this->callOut()->assertStatus(202);
+        InboundBlacklist::create([
+            'organization_id' => Organization::factory()->create()->id, 'match_type' => 'exact', 'caller_id_pattern' => self::DESTINATION,
+            'is_global' => true, 'rejection_strategy' => 'drop', 'status' => 'active',
+        ]);
+
+        $dial = simplexml_load_string($this->connectCxml())->Dial;
+
+        $this->assertSame(self::DESTINATION_TRUNK, (string) $dial['trunks']);
+    }
+
+    public function test_a_did_released_after_the_202_becomes_a_checked_outside_dial_on_the_rule(): void
+    {
+        $this->originRule();
+        $this->destinationRule();
+        $did = $this->did(self::DESTINATION);
+        $this->callOut()->assertStatus(202);
+        $did->delete();
+
+        $dial = simplexml_load_string($this->connectCxml())->Dial;
+
+        $this->assertSame(self::DESTINATION_TRUNK, (string) $dial['trunks']);
+        $this->assertSame('3600', (string) $dial['timeLimit']);
+    }
+
+    public function test_a_rule_whose_region_no_longer_matches_the_destination_at_the_connect_gets_no_dial(): void
+    {
+        $this->originRule();
+        $rule = $this->destinationRule();
+        $this->callOut()->assertStatus(202);
+        $rule->update(['destination_country' => 'FR']);
+
+        $this->assertConnectRefused($this->connectCxml(), 'destination_not_allowed');
+    }
+
+    public function test_a_fault_building_the_dial_fails_closed_and_ends_the_row(): void
+    {
+        $this->originRule();
+        $this->destinationRule();
+        $this->callOut()->assertStatus(202);
+        $this->partialMock(OutboundRoutingService::class)->shouldReceive('dialViaRule')->andThrow(new RuntimeException('boom'));
+
+        $this->assertConnectRefused($this->connectCxml(), 'internal_error');
     }
 
     public function test_the_connect_caller_id_falls_back_to_the_organization_default_did(): void

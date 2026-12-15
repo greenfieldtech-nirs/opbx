@@ -8,6 +8,7 @@ use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationPartyType;
 use App\Http\Controllers\Controller;
 use App\Models\CallOrigination;
+use App\Models\OutboundWhitelist;
 use App\Scopes\OrganizationScope;
 use App\Services\CallOrigination\CallOriginationTransitions;
 use App\Services\CallOrigination\OriginationUrlSigner;
@@ -145,8 +146,10 @@ class CallOriginationCallbackController extends Controller
 
         $isM4 = $decision->isAllowed() && $call->origin_type === CallOriginationPartyType::EXTERNAL;
 
-        if ($isM4 && $decision->rule !== null) {
-            return $this->cxml($this->outboundRouting->dialViaRule($call->organization_id, $call->destination, $decision->rule, null));
+        $dial = $isM4 && $decision->rule !== null ? $this->m4Dial($call, $decision->rule) : null;
+
+        if ($dial !== null) {
+            return $this->cxml($dial);
         }
 
         $refusal = $decision->refusal ?? ($isM4 ? CallOriginationOutcome::INTERNAL_ERROR : null);
@@ -158,6 +161,18 @@ class CallOriginationCallbackController extends Controller
         $this->recordRefusal($call, $refusal);
 
         return $this->cxml(CxmlBuilder::unavailable(OutsideLegPolicy::refusalPrompt($refusal)));
+    }
+
+    /** The M4 Dial, capped at the call's own time limit like the origin leg. A fault builds no Dial: the caller refuses and ends the row (fail closed). */
+    private function m4Dial(CallOrigination $call, OutboundWhitelist $rule): ?string
+    {
+        try {
+            return OrganizationScope::bypass(fn (): string => $this->outboundRouting->dialViaRule($call->organization_id, $call->destination, $rule, null, $call->call_cap_seconds));
+        } catch (Throwable $e) {
+            Log::error('Call origination connect dial could not be built', ['call_origination_id' => $call->id, 'exception' => $e::class]);
+
+            return null;
+        }
     }
 
     /**

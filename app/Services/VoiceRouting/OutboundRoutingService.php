@@ -134,7 +134,7 @@ class OutboundRoutingService
      * The caller must already have decided the call may go (rule found, trunk set, number not blocked).
      * A null $from (an external origin, T-017a) skips the extension's own caller ID.
      */
-    public function dialViaRule(int $orgId, string $to, OutboundWhitelist $rule, ?Extension $from): string
+    public function dialViaRule(int $orgId, string $to, OutboundWhitelist $rule, ?Extension $from, ?int $timeLimit = null): string
     {
         // Resolve the outbound caller ID to present.
         // Precedence: extension's selected DID -> whitelist rule's selected DID -> organization default DID -> "Unknown".
@@ -158,6 +158,7 @@ class OutboundRoutingService
             $resolved['callerName'],
             $recording->record,
             $recording->recordingStatusCallback,
+            $timeLimit,
         );
     }
 
