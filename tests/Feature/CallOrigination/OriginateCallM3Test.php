@@ -1,0 +1,428 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\CallOrigination;
+
+use App\Enums\ExtensionType;
+use App\Jobs\PlaceCallOrigination;
+use App\Models\ApiKey;
+use App\Models\CallOrigination;
+use App\Models\CallQueue;
+use App\Models\CallQueueAgent;
+use App\Models\DidNumber;
+use App\Models\Extension;
+use App\Models\InboundBlacklist;
+use App\Models\Organization;
+use App\Models\OutboundWhitelist;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
+use Tests\TestCase;
+
+/** External origin to an extension: the origin is rung first on its rule's trunk, then routed to the destination (S-006, SR-05, SR-06). */
+final class OriginateCallM3Test extends TestCase
+{
+    use FakesCloudonixOrigination;
+    use RefreshDatabase;
+
+    private const ORIGIN = '+12025550123';
+
+    private const OTHER_NUMBER = '+12025550177';
+
+    private const TRUNK = 'carrier-a';
+
+    private ApiKey $key;
+
+    private string $token;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpOrigination();
+        Http::fake([
+            '*/calls/*/application' => Http::response(['token' => self::PROVIDER_TOKEN], 200),
+            'http://acd-worker:8084/*' => Http::response(['position' => 1], 200),
+        ]);
+        [$this->key, $this->token] = $this->keyWith([
+            ['resource' => 'call-originations', 'level' => 'write'],
+            ['resource' => 'call-originations-external', 'level' => 'write'],
+        ]);
+        $this->queueExtension500();
+    }
+
+    private function queueExtension500(): void
+    {
+        $queue = CallQueue::factory()->create(['organization_id' => $this->org->id, 'moh_recording_id' => null]);
+        $agent = Extension::withoutGlobalScopes()->where('organization_id', $this->org->id)->where('extension_number', '102')->firstOrFail();
+        CallQueueAgent::factory()->create(['organization_id' => $this->org->id, 'call_queue_id' => $queue->id, 'user_id' => $agent->user_id]);
+        Extension::factory()->create([
+            'organization_id' => $this->org->id,
+            'extension_number' => '500',
+            'type' => ExtensionType::QUEUE,
+            'configuration' => ['call_queue_id' => $queue->id],
+        ]);
+    }
+
+    private function rule(array $attributes = []): OutboundWhitelist
+    {
+        return OutboundWhitelist::factory()->create($attributes + [
+            'organization_id' => $this->org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => null,
+            'outbound_trunk_name' => self::TRUNK,
+            'status' => 'active',
+        ]);
+    }
+
+    private function did(string $number): DidNumber
+    {
+        return DidNumber::factory()->create(['organization_id' => $this->org->id, 'phone_number' => $number, 'status' => 'active']);
+    }
+
+    private function blacklist(string $number): InboundBlacklist
+    {
+        return InboundBlacklist::create([
+            'organization_id' => $this->org->id, 'match_type' => 'exact', 'caller_id_pattern' => $number,
+            'is_global' => true, 'rejection_strategy' => 'drop', 'status' => 'active',
+        ]);
+    }
+
+    private function fromExternal(?string $token = null, string $destination = '500'): TestResponse
+    {
+        return $this->originate($token ?? $this->token, ['origin' => self::ORIGIN, 'destination' => $destination]);
+    }
+
+    /** @return array<string, mixed> the one origin-leg request the job sent */
+    private function originLegPayload(): array
+    {
+        $requests = array_values(array_filter($this->providerRequests(), fn (Request $r) => str_contains($r->url(), '/application')));
+        $this->assertCount(1, $requests);
+
+        return $requests[0]->data();
+    }
+
+    private function runJob(int $id): void
+    {
+        app()->call([new PlaceCallOrigination($id), 'handle']);
+    }
+
+    private function assertRefusedAtPost(TestResponse $response, int $status, string $code): void
+    {
+        $response->assertStatus($status)->assertJsonPath('error.code', $code);
+        $this->assertNoProviderRequest();
+        $this->assertSame(0, CallOrigination::count());
+    }
+
+    public function test_the_origin_is_rung_on_the_rules_trunk_with_the_rule_did_as_caller_id(): void
+    {
+        $this->rule(['default_caller_id_did_id' => $this->did('+12025550111')->id]);
+
+        $this->fromExternal()->assertStatus(202);
+
+        $payload = $this->originLegPayload();
+        $this->assertSame(self::ORIGIN, $payload['destination']);
+        $this->assertSame(self::TRUNK, $payload['trunk']);
+        $this->assertSame(3600, $payload['timeLimit']);
+        $this->assertSame('+12025550111', $payload['caller-id']);
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('external', $call->origin_type->value);
+        $this->assertSame('origin_ringing', $call->status->value);
+    }
+
+    public function test_caller_id_falls_back_to_the_organization_default_did(): void
+    {
+        $this->rule();
+        $this->org->forceFill(['settings' => ['default_outbound_caller_id_did_id' => $this->did('+12025550113')->id]])->save();
+
+        $this->fromExternal()->assertStatus(202);
+
+        $this->assertSame('+12025550113', $this->originLegPayload()['caller-id']);
+    }
+
+    public function test_caller_id_is_unknown_when_nothing_is_configured(): void
+    {
+        $this->rule();
+
+        $this->fromExternal()->assertStatus(202);
+
+        $this->assertSame('Unknown', $this->originLegPayload()['caller-id']);
+    }
+
+    public function test_m1_and_m2_payloads_carry_no_trunk_and_the_internal_time_limit(): void
+    {
+        $this->rule();
+
+        $this->originate($this->token, ['origin' => '101', 'destination' => '102'])->assertStatus(202);
+        $this->originate($this->token, ['origin' => '101', 'destination' => self::OTHER_NUMBER])->assertStatus(202);
+
+        $payloads = array_map(fn (Request $r) => $r->data(), $this->providerRequests());
+        $this->assertCount(2, $payloads);
+        foreach ($payloads as $payload) {
+            $this->assertSame('101', $payload['destination']);
+            $this->assertArrayNotHasKey('trunk', $payload);
+            $this->assertSame(14400, $payload['timeLimit']);
+        }
+    }
+
+    /** @return array<string, array{list<array{resource: string, level: string}>}> */
+    public static function keysWithoutTheExternalWrite(): array
+    {
+        return [
+            'no external permission' => [[['resource' => 'call-originations', 'level' => 'write']]],
+            'external at read only' => [[['resource' => 'call-originations', 'level' => 'write'], ['resource' => 'call-originations-external', 'level' => 'read']]],
+        ];
+    }
+
+    #[DataProvider('keysWithoutTheExternalWrite')]
+    public function test_a_key_without_the_external_write_is_refused_and_keeps_m1_and_m2(array $permissions): void
+    {
+        $this->rule();
+        $token = $this->keyWith($permissions)[1];
+
+        $this->assertRefusedAtPost($this->fromExternal($token), 403, 'external_origin_not_permitted');
+
+        $this->originate($token, ['origin' => '101', 'destination' => '102'])->assertStatus(202);
+        $this->originate($token, ['origin' => '101', 'destination' => self::OTHER_NUMBER])->assertStatus(202);
+    }
+
+    public function test_an_origin_without_a_rule_is_origin_not_allowed(): void
+    {
+        $this->assertRefusedAtPost($this->fromExternal(), 422, 'origin_not_allowed');
+    }
+
+    public function test_a_blacklisted_origin_is_origin_blocked(): void
+    {
+        $this->rule();
+        $this->blacklist(self::ORIGIN);
+
+        $this->assertRefusedAtPost($this->fromExternal(), 422, 'origin_blocked');
+    }
+
+    public function test_a_rule_without_a_trunk_is_a_misconfigured_route_on_the_origin_field(): void
+    {
+        $this->rule(['outbound_trunk_name' => '']);
+
+        $response = $this->fromExternal();
+
+        $this->assertRefusedAtPost($response, 422, 'outbound_route_misconfigured');
+        $response->assertJsonPath('error.details.field', 'origin');
+    }
+
+    public function test_the_connect_url_routes_the_destination_like_a_dialed_call(): void
+    {
+        $this->rule();
+        $this->fromExternal()->assertStatus(202);
+        $call = CallOrigination::firstOrFail();
+
+        $connected = $this->postJson($this->originLegPayload()['url'], ['Session' => self::PROVIDER_TOKEN])->assertOk();
+
+        $routed = $this->postJson('/api/voice/route', [
+            'CallSid' => self::PROVIDER_TOKEN, 'Session' => self::PROVIDER_TOKEN,
+            'From' => self::ORIGIN, 'To' => '500', 'Domain' => self::DOMAIN, 'Direction' => 'subscriber',
+        ], ['Authorization' => 'Bearer '.self::KEY]);
+        $this->assertSame($routed->getContent(), $connected->getContent());
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/queue/enqueue') && $r['callId'] === self::PROVIDER_TOKEN);
+        $this->assertSame('connected', $call->fresh()->status->value);
+    }
+
+    public function test_a_no_answer_ends_the_row_and_fetches_no_destination_cxml(): void
+    {
+        $this->rule();
+        $this->fromExternal()->assertStatus(202);
+
+        $this->postJson($this->originLegPayload()['callback'], ['status' => 'cancel', 'token' => self::PROVIDER_TOKEN])->assertNoContent();
+
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('ended', $call->status->value);
+        $this->assertSame('no_answer', $call->outcome->value);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/queue/enqueue'));
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function unusableCaps(): array
+    {
+        return ['zero' => [0], 'empty' => [''], 'non-numeric' => ['abc']];
+    }
+
+    #[DataProvider('unusableCaps')]
+    public function test_an_unusable_external_cap_never_reaches_the_time_limit(mixed $configured): void
+    {
+        config(['call_origination.max_external_call_seconds' => $configured]);
+        $this->rule();
+
+        $this->fromExternal()->assertStatus(202);
+
+        $this->assertSame(1, $this->originLegPayload()['timeLimit']);
+        $this->assertSame(1, CallOrigination::firstOrFail()->call_cap_seconds);
+    }
+
+    /** The POST accepts and queues; the job decides again before the origin is rung. */
+    private function queuedExternalCall(): CallOrigination
+    {
+        Queue::fake();
+        $this->fromExternal()->assertStatus(202);
+
+        return CallOrigination::firstOrFail();
+    }
+
+    public function test_a_rule_removed_between_the_202_and_the_job_ends_failed_origin_not_allowed(): void
+    {
+        $rule = $this->rule();
+        $call = $this->queuedExternalCall();
+        $rule->delete();
+
+        $this->runJob($call->id);
+
+        $this->assertSame('failed', $call->fresh()->status->value);
+        $this->assertSame('origin_not_allowed', $call->fresh()->outcome->value);
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_an_origin_blacklisted_between_the_202_and_the_job_ends_failed_origin_blocked(): void
+    {
+        $this->rule();
+        $call = $this->queuedExternalCall();
+        $this->blacklist(self::ORIGIN);
+
+        $this->runJob($call->id);
+
+        $this->assertSame('origin_blocked', $call->fresh()->outcome->value);
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_the_trunk_cleared_between_the_202_and_the_job_ends_failed_route_misconfigured(): void
+    {
+        $rule = $this->rule();
+        $call = $this->queuedExternalCall();
+        $rule->update(['outbound_trunk_name' => '']);
+
+        $this->runJob($call->id);
+
+        $this->assertSame('outbound_route_misconfigured', $call->fresh()->outcome->value);
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_the_external_grant_removed_between_the_202_and_the_job_cancels_the_call(): void
+    {
+        $this->rule();
+        $call = $this->queuedExternalCall();
+        $this->key->permissions()->where('resource', 'call-originations-external')->delete();
+
+        $this->runJob($call->id);
+
+        $this->assertSame('failed', $call->fresh()->status->value);
+        $this->assertSame('cancelled', $call->fresh()->outcome->value);
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_the_destination_is_checked_before_the_origin(): void
+    {
+        // An M4 row (no rule for either number): the destination refusal comes first.
+        $call = $this->m4Row();
+
+        $this->runJob($call->id);
+
+        $this->assertSame('destination_not_allowed', $call->fresh()->outcome->value);
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_an_external_origin_to_an_external_destination_is_refused_at_the_post_until_m4_exists(): void
+    {
+        $this->rule();
+
+        $this->assertRefusedAtPost($this->fromExternal(null, self::OTHER_NUMBER), 422, 'origin_not_allowed');
+    }
+
+    public function test_an_external_origin_to_an_own_did_is_refused_at_the_post_until_m4_exists(): void
+    {
+        $this->rule();
+        $this->did(self::OTHER_NUMBER);
+
+        $this->assertRefusedAtPost($this->fromExternal(null, self::OTHER_NUMBER), 422, 'origin_not_allowed');
+    }
+
+    /** A row the POST would refuse today (shortcut until T-017), as a stale or hand-made one. */
+    private function m4Row(): CallOrigination
+    {
+        return CallOrigination::factory()->create([
+            'organization_id' => $this->org->id,
+            'api_key_id' => $this->key->id,
+            'status' => 'queued',
+            'origin_type' => 'external',
+            'origin' => self::ORIGIN,
+            'destination_type' => 'external',
+            'destination' => self::OTHER_NUMBER,
+            'call_cap_seconds' => 3600,
+        ]);
+    }
+
+    public function test_an_m4_row_reaching_the_job_is_refused_with_no_provider_request(): void
+    {
+        $this->rule();
+        $call = $this->m4Row();
+
+        $this->runJob($call->id);
+
+        $this->assertSame('failed', $call->fresh()->status->value);
+        $this->assertSame('origin_not_allowed', $call->fresh()->outcome->value);
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_an_origin_in_a_region_the_rule_does_not_allow_is_origin_not_allowed(): void
+    {
+        $this->rule(['destination_country' => 'US']);
+
+        $response = $this->originate($this->token, ['origin' => '+14165550123', 'destination' => '500']);
+
+        $this->assertRefusedAtPost($response, 422, 'origin_not_allowed');
+    }
+
+    public function test_another_organizations_rule_does_not_allow_the_origin(): void
+    {
+        $this->rule(['organization_id' => Organization::factory()->create()->id]);
+
+        $this->assertRefusedAtPost($this->fromExternal(), 422, 'origin_not_allowed');
+    }
+
+    public function test_another_organizations_blacklist_entry_does_not_block_the_origin(): void
+    {
+        $this->rule();
+        InboundBlacklist::create([
+            'organization_id' => Organization::factory()->create()->id, 'match_type' => 'exact', 'caller_id_pattern' => self::ORIGIN,
+            'is_global' => true, 'rejection_strategy' => 'drop', 'status' => 'active',
+        ]);
+
+        $this->fromExternal()->assertStatus(202);
+    }
+
+    public function test_another_organizations_did_is_never_the_caller_id(): void
+    {
+        $foreign = DidNumber::factory()->create(['organization_id' => Organization::factory()->create()->id, 'phone_number' => '+12025550188', 'status' => 'active']);
+        $this->rule(['default_caller_id_did_id' => $foreign->id]);
+        $this->org->forceFill(['settings' => ['default_outbound_caller_id_did_id' => $foreign->id]])->save();
+
+        $this->fromExternal()->assertStatus(202);
+
+        $this->assertSame('Unknown', $this->originLegPayload()['caller-id']);
+    }
+
+    public function test_the_external_grant_removed_between_the_job_and_the_connect_refuses_the_connect(): void
+    {
+        $this->rule();
+        $this->fromExternal()->assertStatus(202);
+        $this->key->permissions()->where('resource', 'call-originations-external')->delete();
+
+        $connected = $this->postJson($this->originLegPayload()['url'], ['Session' => self::PROVIDER_TOKEN])->assertOk();
+
+        $this->assertStringNotContainsString('<Dial', $connected->getContent());
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('ended', $call->status->value);
+        $this->assertSame('cancelled', $call->outcome->value);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/queue/enqueue'));
+    }
+}

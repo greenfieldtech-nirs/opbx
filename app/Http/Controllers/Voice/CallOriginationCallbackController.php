@@ -66,9 +66,7 @@ class CallOriginationCallbackController extends Controller
         $refusal = $this->connectRefusal($call);
 
         if ($refusal !== null) {
-            if ($this->transitions->refuseDestination($call->id, $refusal)) {
-                Log::info('Call origination connect refused: no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
-            }
+            $this->recordRefusal($call, $refusal);
 
             return $this->cxml(CxmlBuilder::unavailable(OutsideLegPolicy::refusalPrompt($refusal)));
         }
@@ -121,6 +119,21 @@ class CallOriginationCallbackController extends Controller
             Log::warning('Call origination connect re-check failed', ['call_origination_id' => $call->id, 'exception' => $e::class]);
 
             return CallOriginationOutcome::INTERNAL_ERROR;
+        }
+    }
+
+    /**
+     * Ends the connected row with the refusal. A fault in the write or its log line is logged (class and id only)
+     * and the answer stays unavailable with no Dial (T-050 N-4).
+     */
+    private function recordRefusal(CallOrigination $call, CallOriginationOutcome $refusal): void
+    {
+        try {
+            if ($this->transitions->refuseDestination($call->id, $refusal)) {
+                Log::info('Call origination connect refused: no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
+            }
+        } catch (Throwable $e) {
+            Log::error('Call origination connect refusal could not be recorded', ['call_origination_id' => $call->id, 'exception' => $e::class]);
         }
     }
 

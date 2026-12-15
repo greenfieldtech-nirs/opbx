@@ -62,6 +62,11 @@ final class CallOriginationException extends RuntimeException
         return self::unprocessable(CallOriginationErrorCode::ORIGIN_NOT_ALLOWED, 'This origin is not allowed.', 'origin');
     }
 
+    public static function originBlocked(): self
+    {
+        return self::unprocessable(CallOriginationErrorCode::ORIGIN_BLOCKED, 'This origin is blocked.', 'origin');
+    }
+
     public static function outboundRouteMisconfigured(string $field): self
     {
         return self::unprocessable(CallOriginationErrorCode::OUTBOUND_ROUTE_MISCONFIGURED, 'The outbound rule for this number has no trunk.', $field);
