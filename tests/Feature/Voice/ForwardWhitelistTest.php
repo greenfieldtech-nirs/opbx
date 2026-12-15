@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Voice;
+
+use App\Enums\ExtensionType;
+use App\Models\CloudonixSettings;
+use App\Models\DidNumber;
+use App\Models\Extension;
+use App\Models\IvrMenu;
+use App\Models\IvrMenuOption;
+use App\Models\Organization;
+use App\Models\OutboundWhitelist;
+use App\Services\RoutingSentryService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Redis;
+use Tests\TestCase;
+
+/** T-059a: a Forward extension or a USER `forward_to` dials an outside number only when a whitelist rule matches it. */
+class ForwardWhitelistTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const API_KEY = 'forward-whitelist-api-key';
+
+    private const NUMBER = '+12025550123';
+
+    private const CALL_SID = 'CA-forward-whitelist';
+
+    private Organization $organization;
+
+    private DidNumber $did;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Redis::del('ivr:call:'.self::CALL_SID);
+        $this->organization = Organization::factory()->create(['status' => 'active']);
+        CloudonixSettings::factory()->create([
+            'organization_id' => $this->organization->id,
+            'domain_name' => 'forward.example.com',
+            'domain_requests_api_key' => self::API_KEY,
+        ]);
+        $this->did = DidNumber::factory()->create([
+            'organization_id' => $this->organization->id,
+            'phone_number' => '+12125550100',
+            'status' => 'active',
+        ]);
+        $this->mock(RoutingSentryService::class, fn ($mock) => $mock->shouldReceive('checkInbound')->andReturn(['allowed' => true]));
+    }
+
+    protected function tearDown(): void
+    {
+        Redis::del('ivr:call:'.self::CALL_SID);
+        parent::tearDown();
+    }
+
+    public function test_a_forward_extension_dials_a_whitelisted_number_exactly_as_before(): void
+    {
+        $this->whitelistUs();
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', self::NUMBER));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('<Number>'.self::NUMBER.'</Number>', $xml);
+        $this->assertStringNotContainsString('trunks=', $xml);
+        $this->assertStringNotContainsString('callerId=', $xml);
+    }
+
+    public function test_a_forward_extension_with_no_rule_answers_like_one_with_no_forward_to(): void
+    {
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', self::NUMBER));
+        $skipped = $this->inboundCall();
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2101', ''));
+
+        $unconfigured = $this->inboundCall();
+
+        $this->assertSame($unconfigured, $skipped);
+        $this->assertStringNotContainsString('12025550123', $skipped);
+        $this->assertStringNotContainsString('<Dial', $skipped);
+    }
+
+    public function test_a_forward_extension_reached_through_an_ivr_option_is_skipped_the_same_way(): void
+    {
+        $menu = IvrMenu::factory()->active()->create(['organization_id' => $this->organization->id, 'max_turns' => 3]);
+        IvrMenuOption::create([
+            'ivr_menu_id' => $menu->id, 'input_digits' => '2', 'description' => 'Forward',
+            'destination_type' => 'extension', 'destination_id' => $this->extensionOf(ExtensionType::FORWARD, '2100', self::NUMBER)->id, 'priority' => 1,
+        ]);
+        $this->did->update(['routing_type' => 'ivr_menu', 'routing_config' => ['ivr_menu_id' => $menu->id]]);
+        $this->inboundCall();
+
+        $xml = $this->postJson(route('voice.ivr-input', ['menu_id' => $menu->id], false), $this->payload(['Digits' => '2']), $this->headers())
+            ->assertOk()->getContent();
+
+        $this->assertStringContainsString('Forward destination not configured', $xml);
+        $this->assertStringNotContainsString('12025550123', $xml);
+    }
+
+    public function test_a_user_forward_with_no_rule_rings_the_users_own_extension(): void
+    {
+        $this->routeDidTo($this->extensionOf(ExtensionType::USER, '2001', self::NUMBER));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('<Number>2001</Number>', $xml);
+        $this->assertStringNotContainsString('12025550123', $xml);
+    }
+
+    public function test_a_user_forward_with_a_rule_is_dialed_as_before(): void
+    {
+        $this->whitelistUs();
+        $this->routeDidTo($this->extensionOf(ExtensionType::USER, '2001', self::NUMBER));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('<Number>'.self::NUMBER.'</Number>', $xml);
+        $this->assertStringNotContainsString('<Number>2001</Number>', $xml);
+    }
+
+    public function test_a_user_forward_to_a_sip_uri_needs_no_rule(): void
+    {
+        $this->routeDidTo($this->extensionOf(ExtensionType::USER, '2001', 'sip:+12025550123@gateway.example.com'));
+
+        $this->assertStringContainsString('sip:+12025550123@gateway.example.com', $this->inboundCall());
+    }
+
+    public function test_a_skipped_forward_writes_one_masked_warning_and_no_log_holds_the_number(): void
+    {
+        $extension = $this->extensionOf(ExtensionType::FORWARD, '2100', self::NUMBER);
+        $this->routeDidTo($extension);
+        $logged = $this->captureLogs();
+
+        $this->inboundCall();
+
+        $warnings = array_values(array_filter($logged->getArrayCopy(), fn (array $line) => $line[0] === 'warning' && str_starts_with($line[1], 'Forward skipped')));
+        $this->assertCount(1, $warnings);
+        $this->assertSame(
+            ['source' => 'forward_extension', 'extension_id' => $extension->id, 'organization_id' => $this->organization->id, 'forward_to' => '***0123'],
+            $warnings[0][2],
+        );
+        foreach ($logged->getArrayCopy() as $line) {
+            $this->assertStringNotContainsString('12025550123', json_encode($line));
+        }
+    }
+
+    public function test_a_skipped_user_forward_logs_the_user_forward_source(): void
+    {
+        $extension = $this->extensionOf(ExtensionType::USER, '2001', self::NUMBER);
+        $this->routeDidTo($extension);
+        $logged = $this->captureLogs();
+
+        $this->inboundCall();
+
+        $warnings = array_values(array_filter($logged->getArrayCopy(), fn (array $line) => $line[0] === 'warning' && str_starts_with($line[1], 'Forward skipped')));
+        $this->assertCount(1, $warnings);
+        $this->assertSame('user_forward', $warnings[0][2]['source']);
+        $this->assertSame($extension->id, $warnings[0][2]['extension_id']);
+    }
+
+    public function test_an_allowed_forward_writes_no_skip_line(): void
+    {
+        $this->whitelistUs();
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', self::NUMBER));
+        $logged = $this->captureLogs();
+
+        $this->inboundCall();
+
+        $this->assertSame([], array_filter($logged->getArrayCopy(), fn (array $line) => str_starts_with($line[1], 'Forward skipped')));
+    }
+
+    private function extensionOf(ExtensionType $type, string $number, string $forwardTo): Extension
+    {
+        return Extension::factory()->create([
+            'organization_id' => $this->organization->id,
+            'extension_number' => $number,
+            'type' => $type,
+            'status' => 'active',
+            'configuration' => ['forward_to' => $forwardTo],
+        ]);
+    }
+
+    private function routeDidTo(Extension $extension): void
+    {
+        $this->did->update(['routing_type' => 'extension', 'routing_config' => ['extension_id' => $extension->id]]);
+    }
+
+    private function whitelistUs(): void
+    {
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $this->organization->id,
+            'destination_country' => 'US',
+            'destination_prefix' => null,
+            'outbound_trunk_name' => 'trunk-us',
+            'status' => 'active',
+        ]);
+    }
+
+    private function inboundCall(): string
+    {
+        return $this->postJson(route('voice.route'), $this->payload(), $this->headers())->assertOk()->getContent();
+    }
+
+    /** @return array<string, string> */
+    private function payload(array $overrides = []): array
+    {
+        return $overrides + [
+            'From' => '+19875550111', 'To' => $this->did->phone_number, 'Direction' => 'inbound',
+            'CallSid' => self::CALL_SID, 'Domain' => 'forward.example.com',
+        ];
+    }
+
+    /** @return array<string, string> */
+    private function headers(): array
+    {
+        return ['Authorization' => 'Bearer '.self::API_KEY, 'Accept' => 'application/xml'];
+    }
+
+    /** Records every log line as [level, message, context]. */
+    private function captureLogs(): \ArrayObject
+    {
+        $logged = new \ArrayObject;
+        $spy = Log::spy();
+        foreach (['debug', 'info', 'notice', 'warning', 'error'] as $level) {
+            $spy->shouldReceive($level)->andReturnUsing(
+                function (string $message, array $context = []) use ($logged, $level) {
+                    $logged[] = [$level, $message, $context];
+                }
+            );
+        }
+
+        return $logged;
+    }
+}

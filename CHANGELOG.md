@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-15 (Forwards to outside numbers need an outbound whitelist rule)
+
+Call forwarding to an outside phone number now follows the Outbound Whitelist, the same as calls your users dial. This covers Forward extensions, a user extension's "forward to" number, Forward extensions in ring groups, and call-tracking campaigns that forward. When no active whitelist rule matches the number, the forward is skipped:
+
+- a user extension rings its own phones instead;
+- a ring group moves on to its next member or its fallback;
+- a Forward extension or a forwarding campaign plays the "unavailable" message.
+
+Saving a forward with no matching rule shows a warning. **Before you upgrade:** check every forward to an outside number and add a matching rule on the Outbound Whitelist page. Without a rule, those calls stop being forwarded.
+
 ### Changed - 2026-12-12 (Auto-dialer dials only whitelisted numbers)
 
 - **Behavior change (toll-fraud control).** Campaigns now dial only numbers that an active outbound whitelist rule allows, using the rule's trunk (or Cloudonix default routing when the rule has no trunk). The check runs at dial time for each number, so a rule you deactivate or delete stops the remaining numbers of a running campaign. **Add outbound whitelist rules for the countries or prefixes your campaigns call before upgrading.** A refused number is shown in the campaign's destination list as **Invalid** with the reason `not_whitelisted`, is never retried, and no call is placed.

@@ -10,11 +10,17 @@ use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class UserRoutingStrategy implements RoutingStrategy
 {
+    public function __construct(
+        private readonly ForwardRoutingStrategy $forwardStrategy,
+        private readonly ForwardTargetPolicy $forwardPolicy,
+    ) {}
+
     public function canHandle(ExtensionType $type): bool
     {
         return $type === ExtensionType::USER;
@@ -46,11 +52,12 @@ class UserRoutingStrategy implements RoutingStrategy
         $config = $extension->configuration ?? [];
         $forwardTo = $config['forward_to'] ?? null;
 
-        if ($forwardTo) {
-            // Delegate to forwarding logic
-            $forwardStrategy = new ForwardRoutingStrategy;
-
-            return $forwardStrategy->route($request, $did, $destination);
+        // A forward with no matching whitelist rule is skipped: the user's own phones ring instead.
+        if ($forwardTo && $this->forwardPolicy->allowsAtDial((int) $extension->organization_id, (string) $forwardTo, [
+            'source' => 'user_forward',
+            'extension_id' => $extension->id,
+        ])) {
+            return $this->forwardStrategy->route($request, $did, $destination);
         }
 
         // E.164 normalization for caller ID if needed, or use From

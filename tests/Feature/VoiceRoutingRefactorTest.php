@@ -10,6 +10,7 @@ use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\Organization;
+use App\Models\OutboundWhitelist;
 use App\Models\RingGroup;
 use App\Models\User;
 use App\Scopes\OrganizationScope;
@@ -446,6 +447,11 @@ class VoiceRoutingRefactorTest extends TestCase
     #[Test]
     public function it_routes_forward_to_external_phone_number()
     {
+        // The forward is dialed only when a whitelist rule matches it (T-059a).
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $this->organization->id, 'destination_country' => '+1', 'destination_prefix' => null, 'status' => 'active',
+        ]);
+
         $forwardExtension = Extension::factory()->create([
             'organization_id' => $this->organization->id,
             'extension_number' => '2038',
