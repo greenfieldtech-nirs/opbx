@@ -125,6 +125,25 @@ final class SessionTokenWriteFaultTest extends TestCase
         $this->assertSame(self::PROVIDER_TOKEN, $call->session_token);
     }
 
+    public function test_a_status_callback_on_the_row_left_placing_by_the_fault_ends_it(): void
+    {
+        $this->fakeProviderAccepts();
+        $key = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']])[0];
+        $call = CallOrigination::factory()->create([
+            'organization_id' => $this->org->id, 'api_key_id' => $key->id, 'status' => CallOriginationStatus::QUEUED,
+        ]);
+
+        try {
+            app()->call([new PlaceCallOrigination($call->id), 'handle']);
+        } catch (RuntimeException) {
+        }
+        $this->dropFault();
+
+        $this->postStatus($call, ['status' => 'busy'])->assertNoContent();
+
+        $this->assertSame(CallOriginationStatus::ENDED, $call->refresh()->status);
+    }
+
     public function test_a_failed_token_write_in_the_callback_carries_no_token_in_the_response_or_logs(): void
     {
         $call = $this->placingCall();
