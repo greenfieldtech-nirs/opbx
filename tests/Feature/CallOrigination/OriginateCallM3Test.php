@@ -10,11 +10,13 @@ use App\Models\ApiKey;
 use App\Models\CallOrigination;
 use App\Models\CallQueue;
 use App\Models\CallQueueAgent;
+use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
+use App\Scopes\OrganizationScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -397,5 +399,81 @@ final class OriginateCallM3Test extends TestCase
         $this->assertSame('ended', $call->status->value);
         $this->assertSame('cancelled', $call->outcome->value);
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/queue/enqueue'));
+    }
+
+    private function setRecordingMode(string $mode): void
+    {
+        CloudonixSettings::withoutGlobalScope(OrganizationScope::class)
+            ->where('organization_id', $this->org->id)
+            ->firstOrFail()
+            ->update(['call_recording_mode' => $mode]);
+    }
+
+    /** The connect answer's Dial `record` attribute, or null when the Dial carries none. */
+    private function connectRecordAttribute(): ?string
+    {
+        $dial = simplexml_load_string($this->postJson($this->originLegPayload()['url'], ['Session' => self::PROVIDER_TOKEN])->assertOk()->getContent());
+        $record = $dial->Dial['record'];
+
+        return $record === null ? null : (string) $record;
+    }
+
+    /** @return array<string, array{string, string|null}> */
+    public static function recordingModesForAnOutsideOrigin(): array
+    {
+        return [
+            'outbound mode records' => ['outbound', 'record-from-answer'],
+            'internal mode alone does not record' => ['internal', null],
+            'inbound mode does not record' => ['inbound', null],
+            'disabled records nothing' => ['disabled', null],
+        ];
+    }
+
+    #[DataProvider('recordingModesForAnOutsideOrigin')]
+    public function test_the_connect_recording_follows_the_outbound_mode_for_an_extension_destination(string $mode, ?string $expected): void
+    {
+        $this->rule();
+        $this->setRecordingMode($mode);
+        $this->fromExternal(destination: '102')->assertStatus(202);
+
+        $this->assertSame($expected, $this->connectRecordAttribute());
+    }
+
+    #[DataProvider('recordingModesForAnOutsideOrigin')]
+    public function test_the_connect_recording_follows_the_outbound_mode_for_an_own_did_destination(string $mode, ?string $expected): void
+    {
+        $this->rule();
+        $this->did(self::OTHER_NUMBER)->update([
+            'routing_type' => 'extension',
+            'routing_config' => ['extension_id' => Extension::withoutGlobalScopes()->where('organization_id', $this->org->id)->where('extension_number', '102')->firstOrFail()->id],
+        ]);
+        $this->setRecordingMode($mode);
+        $this->fromExternal(destination: self::OTHER_NUMBER)->assertStatus(202);
+
+        $this->assertSame($expected, $this->connectRecordAttribute());
+    }
+
+    public function test_a_category_field_in_the_connect_body_does_not_change_the_recording(): void
+    {
+        $this->rule();
+        $this->setRecordingMode('internal');
+        $this->fromExternal(destination: '102')->assertStatus(202);
+
+        $dial = $this->postJson($this->originLegPayload()['url'], ['Session' => self::PROVIDER_TOKEN, '_call_category' => 'internal'])->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('record=', $dial);
+    }
+
+    public function test_a_category_field_in_a_subscriber_webhook_does_not_make_it_outbound(): void
+    {
+        $this->setRecordingMode('outbound');
+
+        $routed = $this->postJson('/api/voice/route', [
+            'CallSid' => 'webhook-1', 'Session' => 'webhook-1', '_call_category' => 'outbound',
+            'From' => '101', 'To' => '102', 'Domain' => self::DOMAIN, 'Direction' => 'subscriber',
+        ], ['Authorization' => 'Bearer '.self::KEY])->assertOk()->getContent();
+
+        $this->assertStringContainsString('<Dial', $routed);
+        $this->assertStringNotContainsString('record=', $routed);
     }
 }

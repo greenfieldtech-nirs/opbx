@@ -100,8 +100,9 @@ class VoiceRoutingManager
 
         // Extension-to-extension traffic - recorded under call_recording_mode
         // 'internal'. Read downstream by whichever Dial-building strategy
-        // ultimately handles this request.
-        $request->merge(['_call_category' => 'internal']);
+        // ultimately handles this request. The category comes from a request attribute
+        // (set server-side by the origination connect), never from the body a caller sends.
+        $request->merge(['_call_category' => $request->attributes->get('origination_category', 'internal')]);
 
         Log::info('VoiceRoutingManager: Subscriber direction call', [
             'to' => PhoneNumberMask::mask($to),

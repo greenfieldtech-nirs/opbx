@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
@@ -250,5 +251,27 @@ final class OriginateCallM1Test extends TestCase
             ->assertJsonPath('error.details.field', 'destination');
         $this->assertNoProviderRequest();
         $this->assertSame(0, CallOrigination::count());
+    }
+
+    /** @return array<string, array{string, string|null}> */
+    public static function recordingModesForAnExtensionOrigin(): array
+    {
+        return [
+            'internal mode records' => ['internal', 'record-from-answer'],
+            'outbound mode alone does not record' => ['outbound', null],
+        ];
+    }
+
+    #[DataProvider('recordingModesForAnExtensionOrigin')]
+    public function test_the_connect_recording_still_follows_the_internal_mode(string $mode, ?string $expected): void
+    {
+        $this->fakeProviderAccepts();
+        CloudonixSettings::forOrganization($this->org->id)->update(['call_recording_mode' => $mode]);
+        $this->originate($this->grantedToken())->assertStatus(202);
+
+        $cxml = $this->postJson($this->sentPayload()['url'], ['Session' => self::PROVIDER_TOKEN])->assertOk()->getContent();
+
+        $record = simplexml_load_string($cxml)->Dial['record'];
+        $this->assertSame($expected, $record === null ? null : (string) $record);
     }
 }
