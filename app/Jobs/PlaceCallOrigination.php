@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\CallOriginationOutcome;
-use App\Enums\CallOriginationPartyType;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Scopes\OrganizationScope;
@@ -100,31 +99,19 @@ class PlaceCallOrigination implements ShouldQueue
         OriginLegRequest $originLegRequest,
     ): CallOriginationOutcome|array {
         try {
-            return $this->refusal($call, $policy) ?? [
+            // The shared authority and destination re-check first, then the origin (ADR-0005 decision 2 order).
+            $refusal = $policy->recheck($call);
+            $origin = $refusal === null ? $policy->originDecision($call) : null;
+
+            return $refusal ?? $origin?->refusal ?? [
                 new CloudonixCallsClient(CloudonixSettings::forOrganization($call->organization_id)),
-                $originLegRequest->payload($call),
+                $originLegRequest->payload($call, $origin?->rule),
             ];
         } catch (Throwable $e) {
             Log::error('PlaceCallOrigination: failed before the provider call', ['call_origination_id' => $call->id, 'exception' => $e::class]);
 
             return CallOriginationOutcome::INTERNAL_ERROR;
         }
-    }
-
-    private function refusal(CallOrigination $call, OutsideLegPolicy $policy): ?CallOriginationOutcome
-    {
-        $lostAuthority = $policy->authorityRefusal($call);
-
-        if ($lostAuthority !== null) {
-            return $lostAuthority;
-        }
-
-        // shortcut: outside origins are refused until T-016 adds evaluateOrigin (SR-06).
-        if ($call->origin_type !== CallOriginationPartyType::EXTENSION) {
-            return CallOriginationOutcome::ORIGIN_NOT_ALLOWED;
-        }
-
-        return $policy->destinationRefusal($call);
     }
 
     /** Any failure of the provider call leaves the outcome unknown: the call may have been placed. */

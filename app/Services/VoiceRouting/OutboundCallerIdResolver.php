@@ -43,10 +43,10 @@ final class OutboundCallerIdResolver
      *
      * @return array{callerId: string, callerName: ?string}
      */
-    public function resolve(Extension $fromExtension, OutboundWhitelist $whitelistEntry, int $orgId): array
+    public function resolve(?Extension $fromExtension, OutboundWhitelist $whitelistEntry, int $orgId): array
     {
-        // Step 1 — the extension's explicitly selected caller ID DID.
-        $extensionCallerId = $this->activeDidPhoneNumber($fromExtension->default_caller_id_did_id, $orgId);
+        // Step 1 — the extension's explicitly selected caller ID DID (skipped for an external origin, which has no extension).
+        $extensionCallerId = $this->activeDidPhoneNumber($fromExtension?->default_caller_id_did_id, $orgId);
 
         if ($extensionCallerId !== null) {
             Log::info('OutboundCallerIdResolver: resolved from extension caller ID', [
@@ -88,7 +88,7 @@ final class OutboundCallerIdResolver
         // Step 4 — nothing configured; present "Unknown".
         Log::info('OutboundCallerIdResolver: no caller ID configured, presenting Unknown', [
             'org_id' => $orgId,
-            'extension_id' => $fromExtension->id,
+            'extension_id' => $fromExtension?->id,
             'whitelist_entry_id' => $whitelistEntry->id,
         ]);
 

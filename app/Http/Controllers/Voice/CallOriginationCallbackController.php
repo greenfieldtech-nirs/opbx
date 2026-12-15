@@ -28,6 +28,8 @@ class CallOriginationCallbackController extends Controller
 {
     // Non-terminal and outcome-specific provider statuses; "is the session over" is decided by
     // ExtensionPresenceTracker::endsSession, the one terminal-status list.
+    private const REFUSAL_WRITE_ATTEMPTS = 2;
+
     private const RINGING_STATUSES = ['ringing', 'ring', 'progress'];
 
     private const BUSY_STATUSES = ['busy'];
@@ -66,9 +68,7 @@ class CallOriginationCallbackController extends Controller
         $refusal = $this->connectRefusal($call);
 
         if ($refusal !== null) {
-            if ($this->transitions->refuseDestination($call->id, $refusal)) {
-                Log::info('Call origination connect refused: no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
-            }
+            $this->recordRefusal($call, $refusal);
 
             return $this->cxml(CxmlBuilder::unavailable(OutsideLegPolicy::refusalPrompt($refusal)));
         }
@@ -118,9 +118,38 @@ class CallOriginationCallbackController extends Controller
         try {
             return OrganizationScope::bypass(fn (): ?CallOriginationOutcome => $this->policy->recheck($call));
         } catch (Throwable $e) {
-            Log::warning('Call origination connect re-check failed', ['call_origination_id' => $call->id, 'exception' => $e::class]);
+            $this->logQuietly('warning', 'Call origination connect re-check failed', ['call_origination_id' => $call->id, 'exception' => $e::class]);
 
             return CallOriginationOutcome::INTERNAL_ERROR;
+        }
+    }
+
+    /**
+     * Ends the connected row with the refusal. The write is tried twice and the log never throws, so the answer
+     * is still unavailable and a refused call is not left connected for a status callback to call answered (T-050 N-4).
+     */
+    private function recordRefusal(CallOrigination $call, CallOriginationOutcome $refusal): void
+    {
+        for ($attempt = 1; $attempt <= self::REFUSAL_WRITE_ATTEMPTS; $attempt++) {
+            try {
+                if ($this->transitions->refuseDestination($call->id, $refusal)) {
+                    $this->logQuietly('info', 'Call origination connect refused: no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
+                }
+
+                return;
+            } catch (Throwable $e) {
+                $this->logQuietly('error', 'Call origination connect refusal could not be recorded', ['call_origination_id' => $call->id, 'exception' => $e::class, 'attempt' => $attempt]);
+            }
+        }
+    }
+
+    /** A failing log channel must not decide the answer to the provider or the row's state. */
+    private function logQuietly(string $level, string $message, array $context): void
+    {
+        try {
+            Log::$level($message, $context);
+        } catch (Throwable) {
+            // Nothing else can report a failure of the log itself.
         }
     }
 

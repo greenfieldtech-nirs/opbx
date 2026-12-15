@@ -292,7 +292,7 @@ final class PlaceCallOriginationJobTest extends TestCase
 
     // Origin
 
-    public function test_a_row_with_an_outside_origin_is_refused_until_the_origin_checks_exist(): void
+    public function test_a_row_with_an_outside_origin_and_no_rule_is_refused(): void
     {
         Http::fake();
         $key = $this->keyWith([

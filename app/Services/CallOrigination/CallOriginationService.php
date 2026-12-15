@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\CallOrigination;
 
+use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationPartyType;
 use App\Enums\CallOriginationStatus;
 use App\Enums\OriginationValueKind;
@@ -24,6 +25,7 @@ class CallOriginationService
         private readonly OriginationIdempotency $idempotency,
         private readonly OriginationLimiter $limiter,
         private readonly OriginationAuthorization $authorization,
+        private readonly OutsideLegPolicy $outsideLegs,
     ) {}
 
     /**
@@ -44,33 +46,39 @@ class CallOriginationService
             throw CallOriginationException::sameOriginAndDestination();
         }
 
-        $originExtension = $this->originExtension($organizationId, $classifiedOrigin);
+        [$originNumber, $originType, $capSeconds] = $this->originLeg($organizationId, $classifiedOrigin);
         [$destinationNumber, $destinationType] = $this->destinationLeg($key, $classifiedDestination);
 
         // Ahead of every limit (T-019): a replay must not be refused by, or counted against, a limit.
-        $placeNew = fn (): CallOrigination => $this->placeNew($key, $originExtension, $destinationNumber, $destinationType);
+        $placeNew = fn (): CallOrigination => $this->placeNew($key, $originNumber, $originType, $capSeconds, $destinationNumber, $destinationType);
 
         return $idempotencyKey === null
             ? [$placeNew(), false]
             : $this->idempotency->replayOrPlace($key, $idempotencyKey, $classifiedOrigin, $classifiedDestination, $placeNew);
     }
 
-    private function placeNew(ApiKey $key, Extension $originExtension, string $destinationNumber, CallOriginationPartyType $destinationType): CallOrigination
-    {
+    private function placeNew(
+        ApiKey $key,
+        string $originNumber,
+        CallOriginationPartyType $originType,
+        int $capSeconds,
+        string $destinationNumber,
+        CallOriginationPartyType $destinationType,
+    ): CallOrigination {
         // Before the row exists: a refusal here must leave nothing behind.
         $this->requireVoiceConfigured($key->organization_id);
 
         // Lock order is fixed: idempotency (held by the caller), then limits (taken inside admit).
         // The extension's own numbers, not the request strings: the lookup collation is not byte-exact (SR-22).
-        $call = $this->limiter->admit($key->organization_id, function () use ($key, $originExtension, $destinationNumber, $destinationType): CallOrigination {
+        $call = $this->limiter->admit($key->organization_id, function () use ($key, $originNumber, $originType, $capSeconds, $destinationNumber, $destinationType): CallOrigination {
             $call = new CallOrigination([
                 'organization_id' => $key->organization_id,
                 'api_key_id' => $key->id,
-                'origin_type' => CallOriginationPartyType::EXTENSION,
+                'origin_type' => $originType,
                 'destination_type' => $destinationType,
-                'origin' => $originExtension->extension_number,
+                'origin' => $originNumber,
                 'destination' => $destinationNumber,
-                'call_cap_seconds' => OriginationConfig::atLeastOne('max_call_seconds'),
+                'call_cap_seconds' => $capSeconds,
             ]);
             // Not fillable (only the state machine moves it), so set explicitly rather than rely on the column default.
             $call->status = CallOriginationStatus::QUEUED;
@@ -144,13 +152,44 @@ class CallOriginationService
             : $classified;
     }
 
+    /**
+     * Checks the origin and returns the number to store, its party type and the call's time cap.
+     * An own DID is not a placeable origin: refused like "no rule".
+     *
+     * @return array{0: string, 1: CallOriginationPartyType, 2: int}
+     */
+    private function originLeg(int $organizationId, ClassifiedValue $origin): array
+    {
+        return match ($origin->kind) {
+            OriginationValueKind::EXTENSION => [
+                $this->originExtension($organizationId, $origin)->extension_number,
+                CallOriginationPartyType::EXTENSION,
+                OriginationConfig::atLeastOne('max_call_seconds'),
+            ],
+            OriginationValueKind::EXTERNAL => [
+                $this->externalOrigin($organizationId, $origin),
+                CallOriginationPartyType::EXTERNAL,
+                OriginationConfig::atLeastOne('max_external_call_seconds'),
+            ],
+            default => throw CallOriginationException::originNotAllowed(),
+        };
+    }
+
+    /** The POST's early answer; the job decides again with its own lookup before the origin is rung. */
+    private function externalOrigin(int $organizationId, ClassifiedValue $origin): string
+    {
+        $refusal = $this->outsideLegs->evaluateOrigin($organizationId, $origin->number)->refusal;
+
+        return match ($refusal) {
+            null => $origin->number,
+            CallOriginationOutcome::ORIGIN_BLOCKED => throw CallOriginationException::originBlocked(),
+            CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED => throw CallOriginationException::outboundRouteMisconfigured('origin'),
+            default => throw CallOriginationException::originNotAllowed(),
+        };
+    }
+
     private function originExtension(int $organizationId, ClassifiedValue $origin): Extension
     {
-        // shortcut: no external origin until T-016 adds the whitelist check; refused like "no rule".
-        if ($origin->kind !== OriginationValueKind::EXTENSION) {
-            throw CallOriginationException::originNotAllowed();
-        }
-
         $extension = $this->extensionOf($organizationId, $origin, 'origin');
 
         return match (true) {

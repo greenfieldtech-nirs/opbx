@@ -16,11 +16,13 @@ use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Models\QueueCall;
+use App\Services\CallOrigination\CallOriginationTransitions;
 use App\Services\CallOrigination\OutsideLegPolicy;
 use App\Services\CallQueue\ConferenceOfferService;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use Mockery;
@@ -411,6 +413,62 @@ class CallOriginationCallbackTest extends TestCase
         $this->assertConnectRefused($call, 'internal_error', 'Outbound calls to this destination are not allowed');
 
         Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context) => $context === ['call_origination_id' => $call->id, 'exception' => RuntimeException::class])->once();
+    }
+
+    public function test_a_refusal_write_that_fails_once_is_retried_and_the_row_does_not_stay_connected(): void
+    {
+        $call = $this->connectedToExternal();
+        $this->mockTransitionsFailingRefusalWrites($call, 1);
+
+        $response = $this->postConnect($call);
+
+        $this->assertStringNotContainsString('<Dial', $response->getContent());
+        $this->assertSame(CallOriginationStatus::ENDED, $call->fresh()->status);
+        $this->assertSame('destination_not_allowed', $call->fresh()->outcome->value);
+    }
+
+    public function test_a_refusal_write_that_keeps_failing_still_answers_without_a_dial(): void
+    {
+        $call = $this->connectedToExternal();
+        $this->mockTransitionsFailingRefusalWrites($call, 2);
+
+        $response = $this->postConnect($call);
+
+        $response->assertOk();
+        $this->assertStringNotContainsString('<Dial', $response->getContent());
+    }
+
+    public function test_a_log_channel_that_throws_does_not_leave_a_refused_call_connected(): void
+    {
+        $call = $this->connectedToExternal();
+        Log::listen(function (MessageLogged $event): void {
+            if (str_starts_with($event->message, 'Call origination connect refused')) {
+                throw new RuntimeException('log channel down');
+            }
+        });
+
+        $response = $this->postConnect($call);
+
+        $this->assertStringNotContainsString('<Dial', $response->getContent());
+        $this->assertSame(CallOriginationStatus::ENDED, $call->fresh()->status);
+    }
+
+    /** Throws on the first $failures refusal writes, then writes for real. */
+    private function mockTransitionsFailingRefusalWrites(CallOrigination $call, int $failures): void
+    {
+        $real = new CallOriginationTransitions;
+        $calls = 0;
+        $this->mock(CallOriginationTransitions::class, function ($mock) use ($real, &$calls, $failures) {
+            $mock->shouldReceive('connect')->andReturnUsing(fn (int $id) => $real->connect($id));
+            $mock->shouldReceive('acceptsSessionToken')->andReturnUsing(fn ($row, $token) => $real->acceptsSessionToken($row, $token));
+            $mock->shouldReceive('refuseDestination')->andReturnUsing(function (int $id, $reason) use ($real, &$calls, $failures) {
+                if (++$calls <= $failures) {
+                    throw new RuntimeException('database gone away');
+                }
+
+                return $real->refuseDestination($id, $reason);
+            });
+        });
     }
 
     public function test_an_inactive_organization_at_the_connect_is_refused(): void
