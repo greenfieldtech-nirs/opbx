@@ -15,6 +15,8 @@ Call forwarding to an outside phone number now follows the Outbound Whitelist, t
 - a ring group moves on to its next member or its fallback;
 - a Forward extension or a forwarding campaign plays the "unavailable" message.
 
+Forwards to `sip:` addresses are no longer dialed; change them to a phone number (with a whitelist rule) or an extension before upgrading.
+
 Saving a forward with no matching rule shows a warning. **Before you upgrade:** check every forward to an outside number and add a matching rule on the Outbound Whitelist page. Without a rule, those calls stop being forwarded.
 
 ### Changed - 2026-12-12 (Auto-dialer dials only whitelisted numbers)

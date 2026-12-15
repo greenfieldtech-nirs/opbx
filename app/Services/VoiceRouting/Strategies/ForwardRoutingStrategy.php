@@ -38,29 +38,21 @@ class ForwardRoutingStrategy implements RoutingStrategy
             return $this->destinationNotConfigured();
         }
 
+        // A forward is dialed only as an extension number or as an outside number a whitelist rule matches; a SIP address is never dialed.
+        if (! $this->forwardPolicy->allowsAtDial((int) $extension->organization_id, $forwardTo, [
+            'source' => 'forward_extension',
+            'extension_id' => $extension->id,
+        ])) {
+            return $this->destinationNotConfigured();
+        }
+
         $recording = app(CallRecordingDecisionService::class)->resolve(
             (int) $request->input('_organization_id'),
             $request->input('_call_category', 'inbound')
         );
 
-        // Case 1: SIP URI (starts with sip:)
-        if (str_starts_with(strtolower($forwardTo), 'sip:')) {
-            return response(
-                CxmlBuilder::dialExtension($forwardTo, null, $recording->record, $recording->recordingStatusCallback),
-                200,
-                ['Content-Type' => 'application/xml']
-            );
-        }
-
-        // Case 2: External phone number (E.164 format, starts with +); dialed only when a whitelist rule matches
-        if (preg_match('/^\+[1-9]\d{1,14}$/', $forwardTo)) {
-            if (! $this->forwardPolicy->allowsAtDial((int) $extension->organization_id, $forwardTo, [
-                'source' => 'forward_extension',
-                'extension_id' => $extension->id,
-            ])) {
-                return $this->destinationNotConfigured();
-            }
-
+        // Case 1: External phone number (E.164 format, starts with +)
+        if (preg_match('/^\+[1-9]\d{6,14}$/', $forwardTo)) {
             return response(
                 CxmlBuilder::simpleDial($forwardTo, null, null, null, null, $recording->record, $recording->recordingStatusCallback),
                 200,
@@ -68,7 +60,7 @@ class ForwardRoutingStrategy implements RoutingStrategy
             );
         }
 
-        // Case 3: Internal extension number
+        // Case 2: Internal extension number
         $organizationId = $extension->organization_id;
 
         $targetExtension = Extension::where('organization_id', $organizationId)

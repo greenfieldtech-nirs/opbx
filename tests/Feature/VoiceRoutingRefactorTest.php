@@ -482,7 +482,7 @@ class VoiceRoutingRefactorTest extends TestCase
     }
 
     #[Test]
-    public function it_routes_forward_to_sip_uri()
+    public function it_does_not_dial_a_forward_to_a_sip_uri()
     {
         $forwardExtension = Extension::factory()->create([
             'organization_id' => $this->organization->id,
@@ -509,7 +509,7 @@ class VoiceRoutingRefactorTest extends TestCase
         $response->assertHeader('Content-Type', 'application/xml');
 
         $content = $response->getContent();
-        $this->assertStringContainsString('<Dial', $content);
-        $this->assertStringContainsString('<Sip>sip:+12127773456@sip.gateway.com:5060</Sip>', $content);
+        $this->assertStringNotContainsString('<Dial', $content);
+        $this->assertStringNotContainsString('sip.gateway.com', $content);
     }
 }

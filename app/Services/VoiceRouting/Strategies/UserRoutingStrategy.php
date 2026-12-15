@@ -53,6 +53,8 @@ class UserRoutingStrategy implements RoutingStrategy
         $forwardTo = $config['forward_to'] ?? null;
 
         // A forward with no matching whitelist rule is skipped: the user's own phones ring instead.
+        // The pre-check is needed here because ForwardRoutingStrategy would answer "unavailable", not fall through;
+        // its own lookup repeats this one silently when the forward is allowed.
         if ($forwardTo && $this->forwardPolicy->allowsAtDial((int) $extension->organization_id, (string) $forwardTo, [
             'source' => 'user_forward',
             'extension_id' => $extension->id,

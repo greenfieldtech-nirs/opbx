@@ -16,6 +16,7 @@ use App\Services\RoutingSentryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** T-059a: a Forward extension or a USER `forward_to` dials an outside number only when a whitelist rule matches it. */
@@ -82,6 +83,17 @@ class ForwardWhitelistTest extends TestCase
         $this->assertStringNotContainsString('<Dial', $skipped);
     }
 
+    public function test_a_forward_extension_to_a_short_plus_value_is_never_dialed(): void
+    {
+        $this->whitelistUs();
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', '+123456'));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringNotContainsString('<Number>', $xml);
+        $this->assertStringNotContainsString('<Dial', $xml);
+    }
+
     public function test_a_forward_extension_reached_through_an_ivr_option_is_skipped_the_same_way(): void
     {
         $menu = IvrMenu::factory()->active()->create(['organization_id' => $this->organization->id, 'max_turns' => 3]);
@@ -120,11 +132,50 @@ class ForwardWhitelistTest extends TestCase
         $this->assertStringNotContainsString('<Number>2001</Number>', $xml);
     }
 
-    public function test_a_user_forward_to_a_sip_uri_needs_no_rule(): void
+    /** @return array<string, array{0: string}> */
+    public static function sipForwards(): array
     {
-        $this->routeDidTo($this->extensionOf(ExtensionType::USER, '2001', 'sip:+12025550123@gateway.example.com'));
+        return ['lower case' => ['sip:+12025550123@gateway.example.com'], 'upper case' => ['SIP:+12025550123@gateway.example.com']];
+    }
 
-        $this->assertStringContainsString('sip:+12025550123@gateway.example.com', $this->inboundCall());
+    #[DataProvider('sipForwards')]
+    public function test_a_user_forward_to_a_sip_uri_is_skipped_even_with_a_rule(string $forwardTo): void
+    {
+        $this->whitelistUs();
+        $this->routeDidTo($this->extensionOf(ExtensionType::USER, '2001', $forwardTo));
+        $logged = $this->captureLogs();
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('<Number>2001</Number>', $xml);
+        $this->assertStringNotContainsString('gateway.example.com', $xml);
+        $this->assertSingleMaskedSkipWarning($logged, 'user_forward');
+    }
+
+    #[DataProvider('sipForwards')]
+    public function test_a_forward_extension_to_a_sip_uri_answers_unavailable_even_with_a_rule(string $forwardTo): void
+    {
+        $this->whitelistUs();
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', $forwardTo));
+        $logged = $this->captureLogs();
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('Forward destination not configured', $xml);
+        $this->assertStringNotContainsString('<Dial', $xml);
+        $this->assertStringNotContainsString('gateway.example.com', $xml);
+        $this->assertSingleMaskedSkipWarning($logged, 'forward_extension');
+    }
+
+    private function assertSingleMaskedSkipWarning(\ArrayObject $logged, string $source): void
+    {
+        $warnings = array_values(array_filter($logged->getArrayCopy(), fn (array $line) => $line[0] === 'warning' && str_starts_with($line[1], 'Forward skipped')));
+        $this->assertCount(1, $warnings);
+        $this->assertSame($source, $warnings[0][2]['source']);
+        $this->assertSame('***0123', $warnings[0][2]['forward_to']);
+        foreach ($logged->getArrayCopy() as $line) {
+            $this->assertStringNotContainsString('gateway.example.com', json_encode($line));
+        }
     }
 
     public function test_a_skipped_forward_writes_one_masked_warning_and_no_log_holds_the_number(): void

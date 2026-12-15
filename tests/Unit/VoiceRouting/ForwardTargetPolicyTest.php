@@ -32,11 +32,37 @@ class ForwardTargetPolicyTest extends TestCase
     public static function targetsInsideThePbx(): array
     {
         return [
-            'sip uri' => ['sip:1001@x'],
-            'upper case sip uri with many digits' => ['SIP:+12025550123@gateway.example'],
             'extension number' => ['1001'],
             'six digits' => ['123456'],
         ];
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function sipAddresses(): array
+    {
+        return [
+            'sip uri' => ['sip:1001@x'],
+            'upper case sip uri carrying a full number' => ['SIP:+12025550123@gateway.example'],
+            'sips uri' => ['sips:1001@x'],
+        ];
+    }
+
+    #[DataProvider('sipAddresses')]
+    public function test_a_sip_address_is_refused_even_when_a_rule_exists(string $target): void
+    {
+        $this->rule('US');
+
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, $target));
+    }
+
+    public function test_a_refused_sip_address_is_logged_masked_and_never_in_full(): void
+    {
+        Log::spy();
+
+        $this->assertFalse($this->policy()->allowsAtDial($this->organization->id, 'SIP:+12025550123@gateway.example', ['source' => 'user_forward']));
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            fn (string $message, array $context) => $context['forward_to'] === '***0123' && ! str_contains(json_encode($context), 'gateway'),
+        );
     }
 
     #[DataProvider('targetsInsideThePbx')]
@@ -46,6 +72,25 @@ class ForwardTargetPolicyTest extends TestCase
 
         $this->assertTrue($this->policy()->isAllowed($this->organization->id, $target));
         $this->assertSame([], DB::getQueryLog());
+    }
+
+    #[DataProvider('shortPlusTargets')]
+    public function test_a_plus_target_is_outside_at_any_length_and_needs_a_rule(string $target): void
+    {
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, $target));
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function shortPlusTargets(): array
+    {
+        return ['six digits' => ['+123456'], 'two digits' => ['+12']];
+    }
+
+    public function test_a_junk_plus_number_is_refused_even_when_a_rule_for_its_assigned_region_exists(): void
+    {
+        $this->rule('GB');
+
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, '+44999'));
     }
 
     public function test_an_outside_number_with_an_active_matching_rule_is_allowed(): void

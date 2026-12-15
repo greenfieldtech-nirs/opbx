@@ -21,6 +21,11 @@ class ForwardTargetPolicy
     /** Pure check, no log: used when a forward is saved. */
     public function isAllowed(int $organizationId, string $target): bool
     {
+        // A forward is a number: SIP addresses are never dialed (owner decision, 2026-12-15).
+        if ($this->isSipAddress($target)) {
+            return false;
+        }
+
         if (! $this->isOutsideNumber($target)) {
             return true;
         }
@@ -48,12 +53,15 @@ class ForwardTargetPolicy
         return false;
     }
 
+    private function isSipAddress(string $target): bool
+    {
+        return str_starts_with(strtolower($target), 'sip:') || str_starts_with(strtolower($target), 'sips:');
+    }
+
     private function isOutsideNumber(string $target): bool
     {
-        if (str_starts_with(strtolower($target), 'sip:')) {
-            return false;
-        }
-
-        return strlen(preg_replace('/\D/', '', $target) ?? '') >= self::MIN_OUTSIDE_DIGITS;
+        // A leading + always means a number to dial out, however short: the dial branch must not see it as free.
+        return str_starts_with($target, '+')
+            || strlen(preg_replace('/\D/', '', $target) ?? '') >= self::MIN_OUTSIDE_DIGITS;
     }
 }
