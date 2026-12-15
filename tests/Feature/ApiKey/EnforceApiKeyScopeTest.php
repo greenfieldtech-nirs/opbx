@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\ApiKey;
 
+use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\ApiKeyService;
@@ -84,6 +85,37 @@ class EnforceApiKeyScopeTest extends TestCase
         $token = $this->keyFor([['resource' => 'business-hours', 'level' => 'write']]);
 
         $this->withToken($token)->getJson('/api/v1/profile')->assertStatus(403);
+    }
+
+    /**
+     * The scope check runs before route-model binding, so a key without the grant
+     * cannot tell an existing record from a missing one.
+     */
+    public function test_ungranted_key_gets_the_same_403_for_existing_and_missing_ids(): void
+    {
+        $org = Organization::factory()->create();
+        $extension = Extension::factory()->create(['organization_id' => $org->id]);
+        [, $token] = app(ApiKeyService::class)->create(
+            organizationId: $org->id, name: 'k', permissions: [['resource' => 'business-hours', 'level' => 'read']], createdBy: null,
+        );
+
+        $existing = $this->withToken($token)->getJson('/api/v1/extensions/'.$extension->id)->assertForbidden()->getContent();
+        $missing = $this->withToken($token)->getJson('/api/v1/extensions/999999')->assertForbidden()->getContent();
+
+        $this->assertSame($existing, $missing);
+    }
+
+    /** Proves the key principal was already resolved when the scope check ran. */
+    public function test_granted_key_still_gets_200_for_existing_and_404_for_missing_ids(): void
+    {
+        $org = Organization::factory()->create();
+        $extension = Extension::factory()->create(['organization_id' => $org->id]);
+        [, $token] = app(ApiKeyService::class)->create(
+            organizationId: $org->id, name: 'k', permissions: [['resource' => 'extensions', 'level' => 'read']], createdBy: null,
+        );
+
+        $this->withToken($token)->getJson('/api/v1/extensions/'.$extension->id)->assertOk();
+        $this->withToken($token)->getJson('/api/v1/extensions/999999')->assertNotFound();
     }
 
     /**
