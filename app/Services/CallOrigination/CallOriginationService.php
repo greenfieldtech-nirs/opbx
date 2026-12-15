@@ -49,11 +49,6 @@ class CallOriginationService
         [$originNumber, $originType, $capSeconds] = $this->originLeg($organizationId, $classifiedOrigin);
         [$destinationNumber, $destinationType] = $this->destinationLeg($key, $classifiedDestination);
 
-        // shortcut: only M3 (external origin to an extension) is served; M4 and an own-DID destination refuse until T-017 adds the connect branch.
-        if ($originType !== CallOriginationPartyType::EXTENSION && $destinationType !== CallOriginationPartyType::EXTENSION) {
-            throw CallOriginationException::originNotAllowed();
-        }
-
         // Ahead of every limit (T-019): a replay must not be refused by, or counted against, a limit.
         $placeNew = fn (): CallOrigination => $this->placeNew($key, $originNumber, $originType, $capSeconds, $destinationNumber, $destinationType);
 

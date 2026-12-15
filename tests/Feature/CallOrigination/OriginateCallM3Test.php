@@ -331,22 +331,7 @@ final class OriginateCallM3Test extends TestCase
         $this->assertNoProviderRequest();
     }
 
-    public function test_an_external_origin_to_an_external_destination_is_refused_at_the_post_until_m4_exists(): void
-    {
-        $this->rule();
-
-        $this->assertRefusedAtPost($this->fromExternal(null, self::OTHER_NUMBER), 422, 'origin_not_allowed');
-    }
-
-    public function test_an_external_origin_to_an_own_did_is_refused_at_the_post_until_m4_exists(): void
-    {
-        $this->rule();
-        $this->did(self::OTHER_NUMBER);
-
-        $this->assertRefusedAtPost($this->fromExternal(null, self::OTHER_NUMBER), 422, 'origin_not_allowed');
-    }
-
-    /** A row the POST would refuse today (shortcut until T-017), as a stale or hand-made one. */
+    /** An external-to-external row built directly, with no rule for either number. */
     private function m4Row(): CallOrigination
     {
         return CallOrigination::factory()->create([
@@ -359,18 +344,6 @@ final class OriginateCallM3Test extends TestCase
             'destination' => self::OTHER_NUMBER,
             'call_cap_seconds' => 3600,
         ]);
-    }
-
-    public function test_an_m4_row_reaching_the_job_is_refused_with_no_provider_request(): void
-    {
-        $this->rule();
-        $call = $this->m4Row();
-
-        $this->runJob($call->id);
-
-        $this->assertSame('failed', $call->fresh()->status->value);
-        $this->assertSame('origin_not_allowed', $call->fresh()->outcome->value);
-        $this->assertNoProviderRequest();
     }
 
     public function test_an_origin_in_a_region_the_rule_does_not_allow_is_origin_not_allowed(): void
