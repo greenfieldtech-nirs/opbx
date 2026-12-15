@@ -11,6 +11,7 @@ use App\Models\Organization;
 use Carbon\Carbon;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** ATP-3: a queued call never stays queued past max_queue_seconds + 1 min, with or without its job. */
@@ -112,6 +113,27 @@ final class ExpireQueuedCallOriginationsTest extends TestCase
         $this->assertNotNull($event);
         $this->assertSame('* * * * *', $event->expression);
         $this->assertTrue($event->withoutOverlapping);
+        $this->assertSame(5, $event->expiresAt);
         $this->assertTrue($event->onOneServer);
+    }
+
+    public static function rowsTheSweepLeavesAlone(): array
+    {
+        return [
+            'origin ringing' => [CallOriginationStatus::ORIGIN_RINGING],
+            'connected' => [CallOriginationStatus::CONNECTED],
+            'ended' => [CallOriginationStatus::ENDED],
+        ];
+    }
+
+    #[DataProvider('rowsTheSweepLeavesAlone')]
+    public function test_an_old_row_in_any_other_state_is_left_untouched(CallOriginationStatus $status): void
+    {
+        $call = $this->rowCreated(86400, $status);
+
+        $this->sweep();
+
+        $this->assertSame($status, $call->fresh()->status);
+        $this->assertNull($call->fresh()->outcome);
     }
 }

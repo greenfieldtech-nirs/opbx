@@ -36,13 +36,19 @@ trait BuildsOriginationCallbacks
         return $org;
     }
 
-    /** @param  array<string, mixed>  $attributes */
-    private function placingCall(?Organization $org = null, string $state = 'placing', array $attributes = []): CallOrigination
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @param  list<array{resource: string, level: string}>|null  $permissions  the key's grants; both origination grants by default
+     */
+    private function placingCall(?Organization $org = null, string $state = 'placing', array $attributes = [], ?array $permissions = null): CallOrigination
     {
         $org ??= $this->org;
-        // The connect step re-checks the key's authority, so the row needs a live key with the grant.
+        // The connect step re-checks the key's authority, so the row needs a live key with the grants.
         [$key] = app(ApiKeyService::class)->create(
-            organizationId: $org->id, name: 'crm', permissions: [['resource' => 'call-originations', 'level' => 'write'], ['resource' => 'call-originations-external', 'level' => 'write']], createdBy: null,
+            organizationId: $org->id,
+            name: 'crm',
+            permissions: $permissions ?? [['resource' => 'call-originations', 'level' => 'write'], ['resource' => 'call-originations-external', 'level' => 'write']],
+            createdBy: null,
         );
 
         return CallOrigination::factory()->{$state}()->create($attributes + [

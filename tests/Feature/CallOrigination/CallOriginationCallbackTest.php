@@ -6,6 +6,7 @@ namespace Tests\Feature\CallOrigination;
 
 use App\Enums\CallOriginationPartyType;
 use App\Enums\CallOriginationStatus;
+use App\Enums\ExtensionType;
 use App\Models\ApiKey;
 use App\Models\CallOrigination;
 use App\Models\CallQueue;
@@ -15,6 +16,7 @@ use App\Models\InboundBlacklist;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Models\QueueCall;
+use App\Services\CallOrigination\OutsideLegPolicy;
 use App\Services\CallQueue\ConferenceOfferService;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use Carbon\Carbon;
@@ -22,6 +24,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Feature\CallOrigination\Support\BuildsOriginationCallbacks;
 use Tests\TestCase;
 
@@ -152,7 +156,7 @@ class CallOriginationCallbackTest extends TestCase
 
     public function test_an_exception_inside_connect_still_answers_cxml(): void
     {
-        $this->mock(VoiceRoutingManager::class, fn ($mock) => $mock->shouldReceive('handleInbound')->andThrow(new \RuntimeException('routing exploded')));
+        $this->mock(VoiceRoutingManager::class, fn ($mock) => $mock->shouldReceive('handleInbound')->andThrow(new RuntimeException('routing exploded')));
 
         $response = $this->postConnect($this->placingCall());
 
@@ -367,6 +371,46 @@ class CallOriginationCallbackTest extends TestCase
         ApiKey::findOrFail($call->api_key_id)->forceFill(['revoked_at' => now()])->save();
 
         $this->assertConnectRefused($call, 'cancelled', 'Goodbye');
+    }
+
+    public function test_a_key_that_lost_the_origination_grant_is_refused_at_the_connect(): void
+    {
+        $call = $this->placingCall(null, 'placing', [], [['resource' => 'call-originations-external', 'level' => 'write']]);
+
+        $this->assertConnectRefused($call, 'cancelled', 'Goodbye');
+    }
+
+    public static function outwardDialingTypes(): array
+    {
+        return ['forward' => [ExtensionType::FORWARD], 'custom logic' => [ExtensionType::CUSTOM_LOGIC]];
+    }
+
+    #[DataProvider('outwardDialingTypes')]
+    public function test_a_key_that_lost_the_external_grant_is_refused_for_a_destination_that_dials_outward(ExtensionType $type): void
+    {
+        Extension::withoutGlobalScopes()->where('organization_id', $this->org->id)->where('extension_number', '102')->update(['type' => $type]);
+        $call = $this->placingCall(null, 'placing', [], [['resource' => 'call-originations', 'level' => 'write']]);
+
+        $this->assertConnectRefused($call, 'cancelled', 'Goodbye');
+    }
+
+    public function test_an_own_did_that_moved_to_another_organization_is_refused_without_a_rule(): void
+    {
+        DidNumber::factory()->create(['organization_id' => Organization::factory()->create()->id, 'phone_number' => self::NUMBER, 'status' => 'active']);
+        $call = $this->connectedToExternal(['destination_type' => CallOriginationPartyType::OWN_DID]);
+
+        $this->assertConnectRefused($call, 'destination_not_allowed', 'Outbound calls to this destination are not allowed');
+    }
+
+    public function test_a_fault_in_the_recheck_refuses_the_connect_and_logs_only_the_class_and_id(): void
+    {
+        $this->partialMock(OutsideLegPolicy::class)->shouldReceive('recheck')->andThrow(new RuntimeException('lookup failed for '.self::NUMBER));
+        Log::spy();
+        $call = $this->connectedToExternal();
+
+        $this->assertConnectRefused($call, 'internal_error', 'Outbound calls to this destination are not allowed');
+
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context) => $context === ['call_origination_id' => $call->id, 'exception' => RuntimeException::class])->once();
     }
 
     public function test_an_inactive_organization_at_the_connect_is_refused(): void

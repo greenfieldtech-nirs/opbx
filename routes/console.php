@@ -91,5 +91,5 @@ Schedule::command('platform:health-check')
 // Queued call originations never stay queued past max_queue_seconds, even when their job was lost (ADR-0005).
 Schedule::command('call-origination:expire-queued')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(5)
     ->onOneServer();
