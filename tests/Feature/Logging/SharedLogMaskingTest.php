@@ -308,6 +308,63 @@ class SharedLogMaskingTest extends TestCase
         $this->assertSame('***', $payload['caller_id']);
     }
 
+    /** @return array<string, array{string, mixed, mixed}> */
+    public static function edgeValues(): array
+    {
+        return [
+            'null under unknown key' => ['Misc', null, null],
+            'bool under unknown key' => ['Misc', true, true],
+            'null under secret key' => ['Digits', null, null],
+            'negative 6 digit int' => ['Misc', -123456, '-***'],
+            'negative 4 digit int' => ['Misc', -1234, -1234],
+            'sip code int' => ['Misc', 486, 486],
+            'epoch seconds int' => ['timestamp', 1765800000, '***0000'],
+            'kebab caller id' => ['Caller-ID', '12345', '12345'],
+            'call sid stays' => ['CallSid', '123456', '123456'],
+            'extension number key' => ['dialed_extension', 12345, 12345],
+            // Known limit: an all-caps id key is not recognised, so it errs on the masking side.
+            'all caps id key' => ['RINGGROUPID', '12345', '***'],
+        ];
+    }
+
+    #[DataProvider('edgeValues')]
+    public function test_edge_values_are_masked_or_kept_as_designed(string $key, mixed $value, mixed $expected): void
+    {
+        $this->postJson('/api/voice/route', [$key => $value]);
+
+        $this->assertSame($expected, $this->requestEntryPayload()[$key]);
+    }
+
+    public function test_secret_key_holding_a_nested_map_masks_every_leaf(): void
+    {
+        $this->postJson('/api/voice/route', ['pin' => ['a' => ['b' => '12', 'c' => [1, 'x']], 'd' => 7]]);
+
+        $this->assertSame(['a' => ['b' => '***', 'c' => ['***', '***']], 'd' => '***'], $this->requestEntryPayload()['pin']);
+    }
+
+    public function test_id_key_keeps_nested_map_values_readable_but_phone_leaf_is_still_masked(): void
+    {
+        $this->postJson('/api/voice/route', ['member_ids' => ['x' => '12345', 'To' => '+12025550123', 'pin' => '12345']]);
+
+        $this->assertSame(['x' => '12345', 'To' => '***0123', 'pin' => '***'], $this->requestEntryPayload()['member_ids']);
+    }
+
+    public function test_very_long_digit_string_is_masked_without_error(): void
+    {
+        $this->postJson('/api/voice/route', ['Blob' => str_repeat('7', 200000), 'Note' => str_repeat('12345 ', 20000)]);
+
+        $payload = $this->requestEntryPayload();
+        $this->assertStringNotContainsString('7777777', $payload['Blob']);
+        $this->assertStringNotContainsString('12345', $payload['Note']);
+    }
+
+    public function test_session_data_json_string_has_short_digit_runs_masked(): void
+    {
+        $this->postJson('/api/voice/route', ['session_data' => json_encode(['call_queue_id' => 12345, 'call_id' => 'call-1'])]);
+
+        $this->assertStringNotContainsString('12345', $this->requestEntryPayload()['session_data']);
+    }
+
     public function test_voice_auth_failure_logs_no_number(): void
     {
         $org = Organization::factory()->create(['status' => 'active']);
