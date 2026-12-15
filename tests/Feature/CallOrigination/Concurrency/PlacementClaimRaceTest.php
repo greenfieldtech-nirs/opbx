@@ -117,7 +117,7 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
 
             // The sweep retries a deadlock (T-057), so it always exits 0. MySQL may still pick the claim as the victim: the claim is
             // not retried, its job fails (tries = 1) and the failed() hook expires the still-queued row. The invariants below hold either way.
-            $this->assertSame(0, $results[1]['exit'], "round {$round}: the sweep exits cleanly");
+            $this->assertSame(0, $results[1]['exit'] ?? null, "round {$round}: the sweep exits cleanly (error: ".($results[1]['error'] ?? 'none').')');
             $claimDeadlocks += isset($results[0]['deadlock']) ? 1 : 0;
             $row = $this->row($call->id);
             $requests = $this->providerRequestCount() - $before;

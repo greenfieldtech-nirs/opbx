@@ -30,6 +30,9 @@ final class ExpireQueuedDeadlockRetryTest extends TestCase
 
     private const MAX_QUEUE_SECONDS = 30;
 
+    /** @var list<int> organizations this test committed */
+    private array $organizationIds = [];
+
     /** @var list<array<int, mixed>> bindings of every sweep UPDATE the database was asked to run */
     private array $sweepBindings = [];
 
@@ -40,18 +43,28 @@ final class ExpireQueuedDeadlockRetryTest extends TestCase
         Carbon::setTestNow(self::NOW);
     }
 
+    /** Removes exactly the committed rows this test created (Organization soft-deletes, so forceDelete) and proves none are left. */
     protected function tearDown(): void
     {
-        Carbon::setTestNow();
-        CallOrigination::withoutGlobalScope(OrganizationScope::class)->delete();
-        Organization::query()->delete();
-        parent::tearDown();
+        try {
+            CallOrigination::withoutGlobalScope(OrganizationScope::class)->whereIn('organization_id', $this->organizationIds)->delete();
+            Organization::withTrashed()->whereKey($this->organizationIds)->forceDelete();
+
+            $this->assertSame(0, CallOrigination::withoutGlobalScope(OrganizationScope::class)->whereIn('organization_id', $this->organizationIds)->count());
+            $this->assertSame(0, Organization::withTrashed()->whereKey($this->organizationIds)->count());
+        } finally {
+            Carbon::setTestNow();
+            parent::tearDown();
+        }
     }
 
     private function staleQueuedRow(): CallOrigination
     {
+        $organization = Organization::factory()->create();
+        $this->organizationIds[] = $organization->id;
+
         return CallOrigination::factory()->create([
-            'organization_id' => Organization::factory()->create()->id,
+            'organization_id' => $organization->id,
             'status' => CallOriginationStatus::QUEUED,
             'created_at' => now()->subSeconds(self::MAX_QUEUE_SECONDS + 1),
         ]);
@@ -79,11 +92,6 @@ final class ExpireQueuedDeadlockRetryTest extends TestCase
         });
     }
 
-    private function cutoffBinding(array $bindings): mixed
-    {
-        return end($bindings);
-    }
-
     public function test_the_sweep_retries_after_a_first_attempt_deadlock_and_expires_the_same_rows(): void
     {
         $call = $this->staleQueuedRow();
@@ -105,7 +113,7 @@ final class ExpireQueuedDeadlockRetryTest extends TestCase
         $this->artisan('call-origination:expire-queued')->assertSuccessful();
 
         $this->assertCount(3, $this->sweepBindings);
-        $cutoffs = array_map($this->cutoffBinding(...), $this->sweepBindings);
+        $cutoffs = array_map(fn (array $bindings) => $bindings[array_key_last($bindings)], $this->sweepBindings);
         $this->assertCount(1, array_unique($cutoffs), 'the cutoff does not move between attempts');
     }
 
