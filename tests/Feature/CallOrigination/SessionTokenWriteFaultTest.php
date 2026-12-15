@@ -94,12 +94,35 @@ final class SessionTokenWriteFaultTest extends TestCase
             $this->assertTokenAbsent(self::PROVIDER_TOKEN, (string) $e);
         }
 
-        $this->assertNull($call->refresh()->session_token);
+        $call->refresh();
+        $this->assertNull($call->session_token);
+        $this->assertSame(CallOriginationStatus::PLACING, $call->status);
         $warnings = $this->writeFaultWarnings();
         $this->assertCount(1, $warnings);
         $this->assertSame(QueryException::class, $warnings[0]->context['exception']);
         $this->assertSame('HY000', $warnings[0]->context['sqlstate']);
         $this->assertSame($call->id, $warnings[0]->context['call_origination_id']);
+    }
+
+    public function test_a_row_left_placing_by_the_fault_is_connected_by_a_later_signed_callback_which_stores_the_token(): void
+    {
+        $this->fakeProviderAccepts();
+        $key = $this->keyWith([['resource' => 'call-originations', 'level' => 'write']])[0];
+        $call = CallOrigination::factory()->create([
+            'organization_id' => $this->org->id, 'api_key_id' => $key->id, 'status' => CallOriginationStatus::QUEUED,
+        ]);
+
+        try {
+            app()->call([new PlaceCallOrigination($call->id), 'handle']);
+        } catch (RuntimeException) {
+        }
+        $this->dropFault();
+
+        $this->postConnect($call, ['Session' => self::PROVIDER_TOKEN]);
+
+        $call->refresh();
+        $this->assertSame(CallOriginationStatus::CONNECTED, $call->status);
+        $this->assertSame(self::PROVIDER_TOKEN, $call->session_token);
     }
 
     public function test_a_failed_token_write_in_the_callback_carries_no_token_in_the_response_or_logs(): void

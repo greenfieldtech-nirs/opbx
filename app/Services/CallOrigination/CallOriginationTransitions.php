@@ -30,6 +30,31 @@ final class CallOriginationTransitions
             ->update(['status' => CallOriginationStatus::ORIGIN_RINGING->value]) === 1;
     }
 
+    /**
+     * The provider accepted the origin leg: placing to origin_ringing and the session token, in ONE update
+     * (ADR-0005 decision 8), so a fault can never leave the row ringing without its token. The token is set
+     * once: a row that already holds one is left to its callbacks. A fault logs codes only and throws a message
+     * without the token (SR-12); the row then stays placing, which the connect callback accepts.
+     */
+    public function acceptOrigin(int $id, ?string $token): bool
+    {
+        $attributes = ['status' => CallOriginationStatus::ORIGIN_RINGING->value];
+        $query = $this->guarded($id, [CallOriginationStatus::PLACING]);
+
+        if ($token !== null && $token !== '') {
+            $attributes['session_token'] = $token;
+            $query->whereNull('session_token');
+        }
+
+        try {
+            return $query->update($attributes) === 1;
+        } catch (QueryException $e) {
+            $this->logWriteFault($id, $e);
+
+            throw new RuntimeException('Accepting the origin leg failed for call origination '.$id);
+        }
+    }
+
     /** A worker takes a queued call, unless it waited past the cutoff (computed in PHP by the caller). Whole-second comparison: the bound cutoff and created_at are both 'Y-m-d H:i:s'. */
     public function claim(int $id, CarbonInterface $cutoff): bool
     {
@@ -173,15 +198,20 @@ final class CallOriginationTransitions
         try {
             $this->query($id)->whereNull('session_token')->update(['session_token' => $token]);
         } catch (QueryException $e) {
-            Log::warning('Call origination session reference write failed', [
-                'call_origination_id' => $id,
-                'exception' => $e::class,
-                'sqlstate' => $e->getCode(),
-                'driver_code' => $e->errorInfo[1] ?? null,
-            ]);
+            $this->logWriteFault($id, $e);
 
             throw new RuntimeException('Storing the session reference failed for call origination '.$id);
         }
+    }
+
+    private function logWriteFault(int $id, QueryException $e): void
+    {
+        Log::warning('Call origination session reference write failed', [
+            'call_origination_id' => $id,
+            'exception' => $e::class,
+            'sqlstate' => $e->getCode(),
+            'driver_code' => $e->errorInfo[1] ?? null,
+        ]);
     }
 
     /** @return array<string, mixed> */
