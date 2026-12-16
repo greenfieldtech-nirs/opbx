@@ -41,7 +41,7 @@ The buttons **Grant Read-Only All** and **Grant Write All** in the API key dialo
 
 An external origin (a customer called back first, for example) needs the `call-originations-external` permission on the key as well. A key without it answers `403` `external_origin_not_permitted`.
 
-The same permission is needed when the destination is an extension of type Forward or Custom Logic, because such an extension can dial an outside number.
+The same permission is needed when the destination is an extension of type Forward or Custom Logic, because such an extension can dial an outside number. Without it, the request is refused as if no usable extension had that number (`422` `unknown_extension`).
 
 Only an organization API key can place calls. A signed-in user session and an embed token are refused.
 
@@ -206,11 +206,11 @@ When a limit is reached the API answers `429` with `concurrent_call_limit` or `r
 |----------|---------------|-----------|
 | `401` | The key is wrong or revoked | Check the key |
 | `403` `api_key_required` | A user session or embed token was used | Use an organization API key |
-| `403` `external_origin_not_permitted` | External origin, or a Forward or Custom Logic destination, without `call-originations-external` | Ask the Owner for the grant |
+| `403` `external_origin_not_permitted` | External origin without `call-originations-external` | Ask the Owner for the grant |
 | `403` (message only) | The key has no `call-originations` grant, or it is read-only | Ask the Owner for **Write** |
 | `403` | The organization is suspended | Contact the platform operator |
 | `409` `idempotency_key_reused` | The key was used with a different body | Use a new key for a new call |
-| `422` | A field is missing or malformed, or the numbers are refused before queueing (for example `unknown_extension`, `invalid_number`, `extension_inactive`, `same_origin_and_destination`, `extension_type_cannot_originate`, `voice_not_configured`, or an external origin refused: `origin_not_allowed`, `origin_blocked`, `outbound_route_misconfigured`) | Fix the request. `details.field` names `origin` or `destination` |
+| `422` | A field is missing or malformed, or the numbers are refused before queueing (for example `unknown_extension` (no usable extension has the number: unknown, inactive, an origin that cannot place calls, or a Forward or Custom Logic destination without `call-originations-external`), `invalid_number`, `same_origin_and_destination`, `voice_not_configured`, or an external origin refused: `origin_not_allowed`, `origin_blocked`, `outbound_route_misconfigured`) | Fix the request. `details.field` names `origin` or `destination`, except for `unknown_extension`, which has no `details` and does not say which number failed |
 | `429` `concurrent_call_limit` / `rate_limit` | An organization limit is reached | Wait `Retry-After` seconds |
 | `503` `service_busy` | OPBX could not queue the call in time. Nothing was queued | Retry with the same key |
 
