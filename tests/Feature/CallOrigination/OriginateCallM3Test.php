@@ -404,7 +404,12 @@ final class OriginateCallM3Test extends TestCase
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/queue/enqueue'));
     }
 
-    /** N-2: a FORWARD extension dials an outside number, so it is an outward-dialing destination (D-2). */
+    /**
+     * N-2: a FORWARD extension dials an outside number, so it is an outward-dialing destination (D-2).
+     * These M3 pins do not guard the destination-type rule: on M3 the external origin alone needs the grant.
+     * The rule has its own pins with an extension origin: OriginateCallValidationTest (outwardDestinationTypes, POST),
+     * PlaceCallOriginationJobTest (authorityLost, job) and CallOriginationCallbackTest (outwardDialingTypes, connect).
+     */
     private function forwardExtension(): void
     {
         Extension::factory()->create([

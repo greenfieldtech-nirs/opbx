@@ -433,6 +433,27 @@ class CallOriginationCallbackTest extends TestCase
         Log::shouldHaveReceived('error')->withArgs(fn ($message, $context) => $context === ['call_origination_id' => $call->id, 'exception' => RuntimeException::class])->once();
     }
 
+    public function test_a_failed_refusal_write_logs_one_error_answers_the_refusal_prompt_and_claims_no_refusal(): void
+    {
+        $call = $this->connectedToExternal();
+        DB::beforeExecuting(function (string $query): void {
+            if (str_starts_with($query, 'update `call_originations` set `status`') && str_contains($query, '`outcome`')) {
+                throw new RuntimeException('database gone away');
+            }
+        });
+        Log::spy();
+
+        $response = $this->postConnect($call);
+
+        $response->assertOk();
+        $this->assertStringContainsString('Outbound calls to this destination are not allowed', $response->getContent());
+        $this->assertStringNotContainsString('<Dial', $response->getContent());
+        Log::shouldHaveReceived('error')->once();
+        // A refusal that was not recorded must not be logged as recorded.
+        Log::shouldNotHaveReceived('info', fn ($message) => str_starts_with($message, 'Call origination connect refused'));
+        $this->assertSame(CallOriginationStatus::CONNECTED, $call->fresh()->status);
+    }
+
     public function test_a_log_channel_that_throws_after_the_refusal_write_leaves_the_row_ended(): void
     {
         $call = $this->connectedToExternal();
