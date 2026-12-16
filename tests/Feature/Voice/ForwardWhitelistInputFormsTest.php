@@ -105,15 +105,13 @@ class ForwardWhitelistInputFormsTest extends TestCase
         $this->assertNoOutsideDial($this->inboundCall(), []);
     }
 
-    public function test_a_trailing_newline_with_a_rule_dials_only_the_number_the_rule_allows(): void
+    public function test_a_trailing_newline_with_a_rule_is_not_dialed(): void
     {
-        // Row 14 of the Security bypass table: `$` matches before a final newline, so the gate and the dial see the same digits.
+        // The shared dial check (D modifier) accepts no trailing newline, so the gate and the dial see the same value.
         $this->rules(['US']);
         $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', self::US."\n"));
 
-        $xml = $this->inboundCall();
-
-        $this->assertSame([self::US], $this->numbersIn($xml, true));
+        $this->assertNoOutsideDial($this->inboundCall(), []);
     }
 
     public function test_a_failed_whitelist_lookup_refuses_a_forward_extension_and_dials_nothing(): void
