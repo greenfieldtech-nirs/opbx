@@ -65,8 +65,35 @@ class PhoneNumberMaskTest extends TestCase
         $this->assertSame('[redacted]', PhoneNumberMask::mask(['x']));
     }
 
+    public function test_mask_in_text_stays_fast_on_long_encoded_separator_runs(): void
+    {
+        $text = str_repeat(str_repeat('%20', 5000).'a', 5);
+
+        $start = hrtime(true);
+        $masked = PhoneNumberMask::maskInText($text);
+        $elapsedMs = (hrtime(true) - $start) / 1e6;
+
+        $this->assertSame($text, $masked);
+        $this->assertLessThan(100, $elapsedMs);
+    }
+
+    public function test_mask_in_text_keeps_the_text_and_masks_the_number_when_a_byte_is_invalid_utf8(): void
+    {
+        $this->assertSame('a?b ***0123', PhoneNumberMask::maskInText("a\xffb 5550100123"));
+    }
+
     public function test_mask_in_text_redacts_when_the_regex_engine_fails(): void
     {
-        $this->assertSame('[redacted]', PhoneNumberMask::maskInText("\xff"));
+        $limit = ini_get('pcre.backtrack_limit');
+        $jit = ini_get('pcre.jit');
+        ini_set('pcre.jit', '0');
+        ini_set('pcre.backtrack_limit', '1');
+
+        try {
+            $this->assertSame('[redacted]', PhoneNumberMask::maskInText('call 5550100123 now'));
+        } finally {
+            ini_set('pcre.backtrack_limit', $limit);
+            ini_set('pcre.jit', $jit);
+        }
     }
 }
