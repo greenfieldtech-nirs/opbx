@@ -859,7 +859,7 @@ class IvrRoutingService
     ): mixed {
         return match ($destinationType) {
             IvrDestinationType::EXTENSION => Extension::withoutGlobalScope(OrganizationScope::class)
-                ->where('extension_number', (string) $destinationId)
+                ->where('id', $destinationId)
                 ->where('organization_id', $organizationId)
                 ->first(),
             IvrDestinationType::RING_GROUP => RingGroup::withoutGlobalScope(OrganizationScope::class)

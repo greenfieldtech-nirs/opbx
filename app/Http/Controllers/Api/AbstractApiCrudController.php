@@ -547,6 +547,28 @@ abstract class AbstractApiCrudController extends Controller
     }
 
     /**
+     * Non-blocking warnings returned with a successful save; override to add some.
+     *
+     * @return list<array{code: string, field: string, message: string}>
+     */
+    protected function saveWarnings(Model $model): array
+    {
+        return [];
+    }
+
+    /**
+     * The additive `warnings` response key, present only when there is a warning.
+     *
+     * @return array{warnings?: list<array{code: string, field: string, message: string}>}
+     */
+    private function warningsPayload(Model $model): array
+    {
+        $warnings = $this->saveWarnings($model);
+
+        return $warnings === [] ? [] : ['warnings' => $warnings];
+    }
+
+    /**
      * Get the resource key for JSON responses.
      */
     protected function getResourceKey(): string
@@ -709,6 +731,7 @@ abstract class AbstractApiCrudController extends Controller
             return response()->json([
                 'message' => $this->getCreateSuccessMessage(),
                 'data' => new $resourceClass($model),
+                ...$this->warningsPayload($model),
             ], 201);
         } catch (HttpResponseException|ResourceInUseException|ValidationException|HttpException $e) {
             throw $e;
@@ -831,6 +854,7 @@ abstract class AbstractApiCrudController extends Controller
             return response()->json([
                 'message' => $this->getUpdateSuccessMessage(),
                 'data' => new $resourceClass($model),
+                ...$this->warningsPayload($model),
             ]);
         } catch (HttpResponseException|ResourceInUseException|ValidationException|HttpException $e) {
             throw $e;

@@ -65,6 +65,23 @@ class CallOriginationCallbackTest extends TestCase
         $this->assertNotNull($call->answered_at);
     }
 
+    /** Cloudonix percent-encodes the stored callback URL again, so any %XX in it arrives double-encoded. */
+    #[DataProvider('callIdsOfEveryPaddingLength')]
+    public function test_a_status_callback_whose_url_was_encoded_twice_still_ends_the_call(int $id): void
+    {
+        $call = $this->placingCall(null, 'connected', ['id' => $id]);
+
+        $this->postJson(str_replace('%', '%25', $this->signer()->statusUrl($call)), ['status' => 'connected', 'action' => 'deleted', 'token' => $call->session_token])->assertNoContent();
+
+        $this->assertSame(CallOriginationStatus::ENDED, $call->refresh()->status);
+    }
+
+    /** @return array<string, array{int}> */
+    public static function callIdsOfEveryPaddingLength(): array
+    {
+        return ['nine digits' => [900000001], 'ten digits' => [9000000001], 'eleven digits' => [90000000001]];
+    }
+
     public function test_the_request_body_cannot_change_who_is_called_or_the_tenant(): void
     {
         $other = $this->createOtherOrganizationWithExtension105();

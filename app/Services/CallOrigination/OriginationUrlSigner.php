@@ -52,7 +52,7 @@ final class OriginationUrlSigner
             return null;
         }
 
-        $payload = base64_decode($encodedPayload, true);
+        $payload = base64_decode(strtr($encodedPayload, '-_', '+/'), true);
 
         if (! is_string($payload) || ! hash_equals($this->signature($payload), $signature)) {
             return null;
@@ -85,7 +85,8 @@ final class OriginationUrlSigner
         ], JSON_THROW_ON_ERROR);
 
         return $this->settings->webhookBaseUrl($call->organization_id).route(self::ROUTES[$purpose], [
-            'sd' => base64_encode($payload),
+            // URL-safe and unpadded: Cloudonix percent-encodes the callback URL again, which breaks a '%3D'.
+            'sd' => rtrim(strtr(base64_encode($payload), '+/', '-_'), '='),
             'sig' => $this->signature($payload),
         ], false);
     }
