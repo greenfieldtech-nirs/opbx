@@ -46,13 +46,13 @@ final class OriginateCallCheckOrderTest extends TestCase
     {
         $this->extension('301', ['type' => 'ivr', 'status' => 'inactive']);
 
-        $this->assertAnswers(['origin' => '301', 'destination' => '102'], 422, 'extension_inactive');
+        $this->assertAnswers(['origin' => '301', 'destination' => '102'], 422, 'unknown_extension');
     }
 
     public function test_an_inactive_destination_extension_is_reported_before_the_outward_grant(): void
     {
         $this->extension('302', ['type' => 'forward', 'status' => 'inactive']);
 
-        $this->assertAnswers(['origin' => '101', 'destination' => '302'], 422, 'extension_inactive');
+        $this->assertAnswers(['origin' => '101', 'destination' => '302'], 422, 'unknown_extension');
     }
 }

@@ -117,12 +117,25 @@ final class OriginateCallValidationTest extends TestCase
         $this->assertSame(0, CallOrigination::count());
     }
 
-    public function test_an_inactive_extension_is_refused_as_origin_and_as_destination(): void
+    public function test_every_unusable_extension_answers_one_identical_body_per_field(): void
     {
         $this->extension('201', ['status' => 'inactive']);
+        $this->extension('301', ['type' => ExtensionType::QUEUE->value, 'user_id' => null]);
+        $this->extension('401', ['type' => ExtensionType::FORWARD->value, 'user_id' => null]);
+        $token = $this->grantedToken();
 
-        $this->refused(['origin' => '201', 'destination' => '102'], 'extension_inactive', 'origin');
-        $this->refused(['origin' => '101', 'destination' => '201'], 'extension_inactive', 'destination');
+        $originBodies = array_map(
+            fn (string $origin) => $this->refused(['origin' => $origin, 'destination' => '102'], 'unknown_extension', 'origin', $token)->getContent(),
+            ['999', '201', '301'],
+        );
+        $destinationBodies = array_map(
+            fn (string $destination) => $this->refused(['origin' => '101', 'destination' => $destination], 'unknown_extension', 'destination', $token)->getContent(),
+            ['999', '201', '401'],
+        );
+
+        $this->assertCount(1, array_unique($originBodies));
+        $this->assertCount(1, array_unique($destinationBodies));
+        $this->assertStringContainsString('No usable extension has this number.', $originBodies[0]);
     }
 
     /** @return array<string, array{ExtensionType}> */
@@ -141,7 +154,7 @@ final class OriginateCallValidationTest extends TestCase
     {
         $this->extension('301', ['type' => $type->value, 'user_id' => null]);
 
-        $this->refused(['origin' => '301', 'destination' => '102'], 'extension_type_cannot_originate', 'origin');
+        $this->refused(['origin' => '301', 'destination' => '102'], 'unknown_extension', 'origin');
     }
 
     public function test_origin_equal_to_destination_is_refused_also_after_normalization(): void
@@ -208,11 +221,7 @@ final class OriginateCallValidationTest extends TestCase
         $this->extension('401', ['type' => $type->value, 'user_id' => null]);
         $body = ['origin' => '101', 'destination' => '401'];
 
-        $this->originate($this->grantedToken(), $body)
-            ->assertForbidden()
-            ->assertJsonPath('error.code', 'external_origin_not_permitted');
-        $this->assertNoProviderRequest();
-        $this->assertSame(0, CallOrigination::count());
+        $this->refused($body, 'unknown_extension', 'destination', $this->grantedToken());
 
         $this->originate($this->externalToken(), $body)->assertStatus(202);
         $this->assertSame('401', CallOrigination::firstOrFail()->destination);

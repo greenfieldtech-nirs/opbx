@@ -34,22 +34,12 @@ final class CallOriginationException extends RuntimeException
 
     public static function unknownExtension(string $field): self
     {
-        return self::unprocessable(CallOriginationErrorCode::UNKNOWN_EXTENSION, 'No extension has this number.', $field);
+        return self::unprocessable(CallOriginationErrorCode::UNKNOWN_EXTENSION, 'No usable extension has this number.', $field);
     }
 
     public static function invalidNumber(string $field): self
     {
         return self::unprocessable(CallOriginationErrorCode::INVALID_NUMBER, 'The value is neither an extension number nor a valid E.164 number.', $field);
-    }
-
-    public static function extensionInactive(string $field): self
-    {
-        return self::unprocessable(CallOriginationErrorCode::EXTENSION_INACTIVE, 'The extension is not active.', $field);
-    }
-
-    public static function extensionTypeCannotOriginate(string $field): self
-    {
-        return self::unprocessable(CallOriginationErrorCode::EXTENSION_TYPE_CANNOT_ORIGINATE, 'Only a user extension can originate a call.', $field);
     }
 
     public static function sameOriginAndDestination(): self

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-16 (Call originations: one answer for an extension that cannot be used)
+
+`POST /api/v1/call-originations` now answers `422 unknown_extension` ("No usable extension has this number.") with `details.field` set to `origin` or `destination` whenever the extension cannot be used: the number is unknown, the extension is inactive, an origin extension is of a type that cannot place calls, or a Forward or Custom Logic destination is named by an API key without `call-originations-external`. The error codes `extension_inactive` and `extension_type_cannot_originate` are removed. An external origin without that permission still answers `403 external_origin_not_permitted`.
+
 ### Changed - 2026-12-15 (Forwards to outside numbers need an outbound whitelist rule)
 
 Call forwarding to an outside phone number now follows the Outbound Whitelist, the same as calls your users dial. This covers Forward extensions, a user extension's "forward to" number, Forward extensions in ring groups, and call-tracking campaigns that forward. When no active whitelist rule matches the number, the forward is skipped:

@@ -192,11 +192,10 @@ class CallOriginationService
     {
         $extension = $this->extensionOf($organizationId, $origin, 'origin');
 
-        return match (true) {
-            ! $this->authorization->originExtensionIsActive($extension) => throw CallOriginationException::extensionInactive('origin'),
-            ! $this->authorization->originExtensionTypeCanCall($extension) => throw CallOriginationException::extensionTypeCannotOriginate('origin'),
-            default => $extension,
-        };
+        // Inactive or a type that cannot originate: the same answer as an unknown number.
+        return $this->authorization->originExtensionIsActive($extension) && $this->authorization->originExtensionTypeCanCall($extension)
+            ? $extension
+            : throw CallOriginationException::unknownExtension('origin');
     }
 
     /**
@@ -220,16 +219,11 @@ class CallOriginationService
     {
         $extension = $this->extensionOf($key->organization_id, $destination, 'destination');
 
-        if (! $extension->isActive()) {
-            throw CallOriginationException::extensionInactive('destination');
-        }
+        // Inactive, or outward-dialing without the external grant (owner decision, T-013 F-1): the same answer as an unknown number.
+        $usable = $extension->isActive()
+            && (! $this->authorization->destinationDialsOutward($extension) || $this->authorization->hasExternalGrant($key));
 
-        // These types dial outward by configuration, so they carry the external grant too (owner decision, T-013 F-1).
-        if ($this->authorization->destinationDialsOutward($extension)) {
-            $this->requireExternalGrant($key);
-        }
-
-        return $extension;
+        return $usable ? $extension : throw CallOriginationException::unknownExtension('destination');
     }
 
     /** Scoped to the organization: another organization's extension answers exactly like one that exists nowhere. */
