@@ -90,6 +90,37 @@ class QueueAlbsScopeBypassTest extends TestCase
         $this->assertStringContainsString('1003', $xml);
     }
 
+    public function test_queue_overflow_to_a_second_queue_the_call_already_entered_holds_and_keeps_one_queue_call_row(): void
+    {
+        $second = CallQueue::factory()->create(['organization_id' => $this->org->id]);
+        $first = CallQueue::factory()->create([
+            'organization_id' => $this->org->id,
+            'fallback_action' => RingGroupFallbackAction::CALL_QUEUE,
+            'fallback_call_queue_id' => $second->id,
+        ]);
+        QueueCall::factory()->create([
+            'call_queue_id' => $first->id, 'organization_id' => $this->org->id,
+            'call_id' => self::CALL_ID, 'entered_at' => now(),
+        ]);
+        QueueCall::factory()->create([
+            'call_queue_id' => $second->id, 'organization_id' => $this->org->id,
+            'call_id' => self::CALL_ID, 'entered_at' => now(),
+        ]);
+        Http::fake(['http://acd-worker:8084/*' => Http::response(['action' => 'overflow'], 200)]);
+
+        $xml = $this->postJson(
+            route('voice.queue-poll', ['session_data' => json_encode([
+                'call_queue_id' => $first->id, 'call_id' => self::CALL_ID, 'callback_type' => 'queue_poll',
+            ])]),
+            ['CallSid' => self::CALL_ID, 'CallStatus' => 'in-progress', 'From' => '10000', 'To' => '20001', 'Domain' => self::DOMAIN],
+            ['Authorization' => 'Bearer '.self::API_KEY],
+        )->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('Goodbye', $xml);
+        $this->assertStringNotContainsString('<Hangup', $xml);
+        $this->assertSame(1, QueueCall::withoutGlobalScopes()->where('call_queue_id', $second->id)->where('call_id', self::CALL_ID)->count());
+    }
+
     private function overflowToForward(string $forwardTo): string
     {
         $forward = $this->extension('2001', ExtensionType::FORWARD, ['forward_to' => $forwardTo]);
