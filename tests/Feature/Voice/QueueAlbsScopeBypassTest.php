@@ -71,7 +71,6 @@ class QueueAlbsScopeBypassTest extends TestCase
     public function test_balancer_follow_through_to_a_group_with_a_forward_member_dials_the_internal_user_it_names(): void
     {
         $this->extension('1002', ExtensionType::USER);
-        $this->extension('1003', ExtensionType::USER);
 
         $xml = $this->followThroughToGroupWithForwardMember('1002', '1003');
 
