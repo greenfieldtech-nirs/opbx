@@ -11,15 +11,13 @@ use Tests\TestCase;
 
 class CallOriginationErrorCodeTest extends TestCase
 {
-    public function test_error_codes_are_exactly_the_fifteen_published_codes(): void
+    public function test_error_codes_are_exactly_the_thirteen_published_codes(): void
     {
         $this->assertSame([
             'api_key_required',
             'external_origin_not_permitted',
             'unknown_extension',
             'invalid_number',
-            'extension_inactive',
-            'extension_type_cannot_originate',
             'same_origin_and_destination',
             'voice_not_configured',
             'origin_not_allowed',

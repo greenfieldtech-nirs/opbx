@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit\VoiceRouting;
 
+use App\Enums\ExtensionType;
+use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
+use App\Scopes\OrganizationScope;
 use App\Services\VoiceRouting\ForwardTargetPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -156,9 +159,130 @@ class ForwardTargetPolicyTest extends TestCase
         Log::shouldNotHaveReceived('warning');
     }
 
+    /** @return array<string, array{0: string, 1: bool}> */
+    public static function dialableForms(): array
+    {
+        return [
+            'plus and 11 digits' => [self::US_NUMBER, true],
+            'plus and 7 digits' => ['+1234567', true],
+            'plus and 15 digits' => ['+123456789012345', true],
+            'plus and 6 digits' => ['+123456', false],
+            'plus and 16 digits' => ['+1234567890123456', false],
+            'leading zero after plus' => ['+02025550123', false],
+            'digits only' => ['2025550123', false],
+            'double zero prefix' => ['0012025550123', false],
+            'tel uri' => ['tel:+12025550123', false],
+            'trailing newline' => ["+12025550123\n", false],
+        ];
+    }
+
+    #[DataProvider('dialableForms')]
+    public function test_only_a_strict_plus_e164_number_is_dialable(string $target, bool $expected): void
+    {
+        $this->assertSame($expected, $this->policy()->isDialableE164($target));
+    }
+
+    public function test_a_raw_dial_needs_both_a_dialable_form_and_a_matching_rule(): void
+    {
+        $this->rule('US');
+        $this->extension('1001');
+
+        $this->assertTrue($this->policy()->allowsRawDialAtDial($this->organization->id, self::US_NUMBER, ['source' => 'test']));
+        $this->assertTrue($this->policy()->allowsRawDialAtDial($this->organization->id, '1001', ['source' => 'test']));
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, 'sip:1001@x', ['source' => 'test']));
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, '2025550123', ['source' => 'test']));
+    }
+
+    public function test_a_raw_dial_to_strict_e164_without_a_rule_is_refused(): void
+    {
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, self::US_NUMBER, ['source' => 'test']));
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function refusedRawForms(): array
+    {
+        return [
+            'short code with no extension' => ['911'],
+            'feature code' => ['*72'],
+            'user at host' => ['user@gw.example'],
+            'tel uri' => ['tel:1001'],
+            'trailing newline' => ["1001\n"],
+            'leading space before sip' => [' sip:1001@gw.example'],
+            'leading tab before sip' => ["\tsip:1001@gw.example"],
+            'full-width digits' => ["\u{FF11}\u{FF10}\u{FF10}\u{FF11}"],
+            'empty' => [''],
+        ];
+    }
+
+    #[DataProvider('refusedRawForms')]
+    public function test_a_raw_dial_refuses_a_form_that_is_not_an_extension_number_even_with_an_extension_1001(string $target): void
+    {
+        $this->extension('1001');
+
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, $target, ['source' => 'test']));
+    }
+
+    public function test_a_raw_dial_refuses_an_inactive_user_extension(): void
+    {
+        $this->extension('1001', status: 'inactive');
+
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, '1001', ['source' => 'test']));
+    }
+
+    public function test_a_raw_dial_refuses_an_extension_that_is_not_a_user(): void
+    {
+        $this->extension('1001', ExtensionType::FORWARD);
+
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, '1001', ['source' => 'test']));
+    }
+
+    public function test_a_raw_dial_refuses_another_organizations_extension(): void
+    {
+        $this->extension('1001', organization: Organization::factory()->create());
+
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, '1001', ['source' => 'test']));
+    }
+
+    public function test_a_raw_dial_does_not_depend_on_the_global_organization_scope(): void
+    {
+        $this->extension('1001');
+
+        $allowed = OrganizationScope::bypass(fn () => $this->policy()->allowsRawDialAtDial($this->organization->id, '1001', ['source' => 'test']));
+
+        $this->assertTrue($allowed);
+    }
+
+    public function test_a_raw_dial_refused_for_its_form_runs_no_query(): void
+    {
+        DB::enableQueryLog();
+
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, "\u{FF11}\u{FF10}\u{FF10}\u{FF11}", ['source' => 'test']));
+        $this->assertSame([], DB::getQueryLog());
+    }
+
+    public function test_a_refused_raw_dial_writes_one_masked_warning(): void
+    {
+        Log::spy();
+
+        $allowed = $this->policy()->allowsRawDialAtDial($this->organization->id, '2025550123', ['source' => 'test']);
+
+        $this->assertFalse($allowed);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context) => $context['forward_to'] === '***0123');
+    }
+
     private function policy(): ForwardTargetPolicy
     {
         return app(ForwardTargetPolicy::class);
+    }
+
+    private function extension(string $number, ExtensionType $type = ExtensionType::USER, string $status = 'active', ?Organization $organization = null): Extension
+    {
+        return Extension::factory()->create([
+            'organization_id' => ($organization ?? $this->organization)->id,
+            'extension_number' => $number,
+            'type' => $type,
+            'status' => $status,
+        ]);
     }
 
     private function rule(string $country, string $status = 'active', ?Organization $organization = null): OutboundWhitelist

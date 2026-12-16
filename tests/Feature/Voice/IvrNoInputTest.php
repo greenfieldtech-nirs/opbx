@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tests\Feature\Voice;
 
 use App\Http\Requests\Voice\IvrInputRequest;
+use App\Http\Requests\Voice\RingGroupCallbackRequest;
 use App\Models\DidNumber;
+use App\Models\Extension;
 use App\Models\IvrMenu;
 use App\Models\Organization;
 use App\Services\IvrStateService;
+use App\Services\VoiceRouting\OutboundCallerIdResolver;
 use App\Services\VoiceRouting\Strategies\IvrRoutingStrategy;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -84,6 +87,15 @@ final class IvrNoInputTest extends TestCase
         $this->assertFalse(Validator::make($base + ['Digits' => 'abc'], $rules)->passes());
     }
 
+    public function test_a_call_placed_without_a_caller_id_passes_the_follow_up_requests(): void
+    {
+        $call = ['CallSid' => 'CA1', 'From' => OutboundCallerIdResolver::NO_CALLER_ID, 'To' => '+15550002', 'ring_group_id' => 1];
+
+        $this->assertTrue(Validator::make($call, (new IvrInputRequest)->rules())->passes());
+        $this->assertTrue(Validator::make($call, (new RingGroupCallbackRequest)->rules())->passes());
+        $this->assertFalse(Validator::make(['From' => 'abc'] + $call, (new RingGroupCallbackRequest)->rules())->passes());
+    }
+
     public function test_menu_gather_reports_empty_input_back(): void
     {
         $xml = (string) app(IvrRoutingStrategy::class)->route($this->request(null), new DidNumber, ['ivr_menu' => $this->menu])->getContent();
@@ -109,5 +121,22 @@ final class IvrNoInputTest extends TestCase
         $this->assertStringContainsString('Invalid menu option', $this->input('9'));
         $this->assertReplay($this->input(null));
         $this->assertFailover($this->input('8'));
+    }
+
+    public function test_failover_to_an_extension_dials_it(): void
+    {
+        $extension = Extension::factory()->create([
+            'organization_id' => $this->menu->organization_id,
+            'extension_number' => '4321',
+            'type' => 'user',
+            'status' => 'active',
+        ]);
+        // As the IVR form saves it: the extension's id, not its number.
+        $this->menu->update(['max_turns' => 1, 'failover_destination_type' => 'extension', 'failover_destination_id' => $extension->id]);
+
+        $xml = $this->input(null);
+
+        $this->assertStringContainsString('<Dial', $xml);
+        $this->assertStringContainsString('4321', $xml);
     }
 }

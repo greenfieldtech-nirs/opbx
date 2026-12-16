@@ -30,6 +30,8 @@ use Illuminate\Support\Facades\Log;
 
 class AiLoadBalancerRoutingStrategy implements RoutingStrategy
 {
+    private const VISITED_AI_LOAD_BALANCERS_ATTRIBUTE = 'visited_ai_load_balancer_ids';
+
     public function __construct(
         private readonly AlbsDistributionService $distributionService,
         private readonly ProviderRegistry $providerRegistry,
@@ -344,6 +346,17 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
 
     private function handleFallback(AiAssistantLoadBalancer $aiLoadBalancer, Request $request): Response
     {
+        // A balancer reached again by its own fallbacks within one webhook ends in a hangup, not another round.
+        $visited = $request->attributes->get(self::VISITED_AI_LOAD_BALANCERS_ATTRIBUTE, []);
+        if (in_array($aiLoadBalancer->id, $visited, true)) {
+            Log::warning('AiLoadBalancerRoutingStrategy: Fallback reached again in one request, hanging up', [
+                'ai_load_balancer_id' => $aiLoadBalancer->id,
+            ]);
+
+            return $this->handleFallbackHangup($aiLoadBalancer);
+        }
+        $request->attributes->set(self::VISITED_AI_LOAD_BALANCERS_ATTRIBUTE, [...$visited, $aiLoadBalancer->id]);
+
         $fallbackAction = $aiLoadBalancer->fallback_action;
 
         Log::info('AiLoadBalancerRoutingStrategy: Executing fallback action', [

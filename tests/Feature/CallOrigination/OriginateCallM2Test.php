@@ -192,10 +192,10 @@ final class OriginateCallM2Test extends TestCase
     public function test_an_unclassified_destination_kind_is_refused(): void
     {
         $service = app(CallOriginationService::class);
-        $leg = new \ReflectionMethod($service, 'destinationLeg');
+        $type = new \ReflectionMethod($service, 'destinationType');
 
         $this->expectException(CallOriginationException::class);
-        $leg->invoke($service, $this->keyWith([['resource' => 'call-originations', 'level' => 'write']])[0], new ClassifiedValue(OriginationValueKind::INVALID, 'x'));
+        $type->invoke($service, new ClassifiedValue(OriginationValueKind::INVALID, 'x'));
     }
 
     public function test_no_matching_rule_is_destination_not_allowed(): void

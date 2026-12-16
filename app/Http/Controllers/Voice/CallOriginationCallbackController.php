@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Voice;
 
 use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationPartyType;
+use App\Enums\CallOriginationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\CallOrigination;
 use App\Models\OutboundWhitelist;
@@ -107,7 +108,7 @@ class CallOriginationCallbackController extends Controller
         $status = strtolower((string) $request->input('status'));
         $action = $request->input('action');
         $action = is_string($action) ? $action : null;
-        $outcome = $this->endingOutcome($status, $action);
+        $outcome = $this->endingOutcome($call, $status, $action);
 
         if (in_array($status, self::RINGING_STATUSES, true)) {
             $this->transitions->markOriginRinging($call->id);
@@ -208,10 +209,15 @@ class CallOriginationCallbackController extends Controller
         }
     }
 
-    private function endingOutcome(string $status, ?string $action): ?CallOriginationOutcome
+    private function endingOutcome(CallOrigination $call, string $status, ?string $action): ?CallOriginationOutcome
     {
+        // After the answer, a failure is about one dialed phone (a ring group member), not the call: only these or the deletion end it.
+        $phoneFailed = $call->status === CallOriginationStatus::CONNECTED
+            && $action !== 'deleted'
+            && ! in_array($status, ['completed', 'hangup', 'bye'], true);
+
         return match (true) {
-            ! ExtensionPresenceTracker::endsSession($status, $action) => null,
+            $phoneFailed, ! ExtensionPresenceTracker::endsSession($status, $action) => null,
             in_array($status, self::BUSY_STATUSES, true) => CallOriginationOutcome::BUSY,
             in_array($status, self::FAILED_STATUSES, true) => CallOriginationOutcome::FAILED,
             default => CallOriginationOutcome::NO_ANSWER,
