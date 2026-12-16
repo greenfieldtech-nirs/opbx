@@ -74,9 +74,9 @@ class SharedLogMaskingTest extends TestCase
     private function assertNoFullNumberLoggedAtAnyLevel(string $digits): void
     {
         $this->assertNotEmpty($this->capturedAtEveryLevel, 'expected the path to log something');
-        foreach ($this->capturedAtEveryLevel as $line) {
-            $this->assertStringNotContainsString($digits, preg_replace('/\D/', '', $line), $line);
-        }
+        // Report every leaking record at once, not only the first.
+        $leaks = array_filter($this->capturedAtEveryLevel, fn (string $line) => str_contains(preg_replace('/\D/', '', $line), $digits));
+        $this->assertSame([], array_values($leaks), 'full number logged by these records');
     }
 
     private function callsClient(): CloudonixCallsClient
