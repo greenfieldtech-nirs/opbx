@@ -122,6 +122,32 @@ final class OriginateCallUniformUnknownExtensionTest extends TestCase
         $this->assertSame(0, CallOrigination::count());
     }
 
+    /** "Identical" covers every response header, not only the body: only Date, Set-Cookie and the throttle's remaining counter and the CSP nonce may differ between requests. */
+    public function test_every_unusable_leg_answers_the_same_headers_as_an_unknown_number(): void
+    {
+        $token = $this->grantedToken();
+        $requests = [
+            ['origin' => '101', 'destination' => '999'],
+            ['origin' => '101', 'destination' => '201'],
+            ['origin' => '101', 'destination' => '401'],
+            ['origin' => '999', 'destination' => '102'],
+            ['origin' => '301', 'destination' => '102'],
+            ['origin' => '201', 'destination' => '999'],
+        ];
+
+        $answers = array_map(function (array $body) use ($token): string {
+            $headers = $this->withToken($token)->postJson('/api/v1/call-originations', $body)->assertStatus(422)->headers->all();
+            // x-ratelimit-remaining is the route throttle's per-request counter (60, 59, 58, ...): it counts requests, not extensions.
+            unset($headers['date'], $headers['set-cookie'], $headers['x-ratelimit-remaining']);
+            ksort($headers);
+
+            // The CSP nonce is random for every response; the rest of the header is compared.
+            return preg_replace("/'nonce-[^']*'/", "'nonce-X'", json_encode($headers, JSON_THROW_ON_ERROR));
+        }, $requests);
+
+        $this->assertSame(1, count(array_unique($answers)), implode("\n", $answers));
+    }
+
     public function test_the_unknown_extension_answer_says_nothing_about_which_number_failed(): void
     {
         $response = $this->originate($this->grantedToken(), ['origin' => '999', 'destination' => '102'])->assertStatus(422);
