@@ -20,9 +20,12 @@ use App\Scopes\OrganizationScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
 
@@ -399,6 +402,97 @@ final class OriginateCallM3Test extends TestCase
         $this->assertSame('ended', $call->status->value);
         $this->assertSame('cancelled', $call->outcome->value);
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/queue/enqueue'));
+    }
+
+    /**
+     * N-2: a FORWARD extension dials an outside number, so it is an outward-dialing destination (D-2).
+     * These M3 pins do not guard the destination-type rule: on M3 the external origin alone needs the grant.
+     * The rule has its own pins with an extension origin: OriginateCallValidationTest (outwardDestinationTypes, POST),
+     * PlaceCallOriginationJobTest (authorityLost, job) and CallOriginationCallbackTest (outwardDialingTypes, connect).
+     */
+    private function forwardExtension(): void
+    {
+        Extension::factory()->create([
+            'organization_id' => $this->org->id,
+            'extension_number' => '600',
+            'type' => ExtensionType::FORWARD,
+            'configuration' => ['forward_to' => self::OTHER_NUMBER],
+        ]);
+    }
+
+    private function revokeExternalGrant(): void
+    {
+        $this->key->permissions()->where('resource', 'call-originations-external')->delete();
+    }
+
+    #[DataProvider('keysWithoutTheExternalWrite')]
+    public function test_a_forward_destination_is_refused_for_a_key_without_the_external_write(array $permissions): void
+    {
+        $this->rule();
+        $this->forwardExtension();
+
+        $this->assertRefusedAtPost($this->fromExternal($this->keyWith($permissions)[1], '600'), 403, 'external_origin_not_permitted');
+    }
+
+    public function test_a_forward_destination_is_accepted_for_a_key_with_the_external_write(): void
+    {
+        $this->rule();
+        $this->forwardExtension();
+
+        $this->fromExternal(destination: '600')->assertStatus(202);
+    }
+
+    public function test_the_grant_removed_after_the_202_cancels_a_forward_destination_in_the_job(): void
+    {
+        $this->rule();
+        $this->forwardExtension();
+        Queue::fake();
+        $this->fromExternal(destination: '600')->assertStatus(202);
+        $call = CallOrigination::firstOrFail();
+        $this->revokeExternalGrant();
+
+        $this->runJob($call->id);
+
+        $this->assertSame('cancelled', $call->fresh()->outcome->value);
+        $this->assertNoProviderRequest();
+    }
+
+    public function test_the_grant_removed_after_the_202_refuses_a_forward_destination_at_the_connect_with_no_dial(): void
+    {
+        $this->rule();
+        $this->forwardExtension();
+        $this->fromExternal(destination: '600')->assertStatus(202);
+        $this->revokeExternalGrant();
+
+        $connected = $this->postJson($this->originLegPayload()['url'], ['Session' => self::PROVIDER_TOKEN])->assertOk();
+
+        $this->assertStringNotContainsString('<Dial', $connected->getContent());
+        $this->assertSame('cancelled', CallOrigination::firstOrFail()->outcome->value);
+    }
+
+    public function test_a_logging_fault_after_a_recorded_refusal_is_not_reported_as_a_failed_write(): void
+    {
+        $this->rule();
+        $this->fromExternal()->assertStatus(202);
+        $this->revokeExternalGrant();
+        $log = Log::partialMock();
+        $log->shouldReceive('info')->with('Call origination connect refused: no longer allowed', Mockery::any())->once()->andThrow(new RuntimeException('log sink down'));
+        $log->shouldReceive('info')->withAnyArgs()->andReturnNull();
+        $writeFailures = [];
+        $log->shouldReceive('error')->andReturnUsing(function (string $message) use (&$writeFailures): void {
+            if (str_contains($message, 'could not be recorded')) {
+                $writeFailures[] = $message;
+            }
+        });
+
+        $connected = $this->postJson($this->originLegPayload()['url'], ['Session' => self::PROVIDER_TOKEN])->assertOk();
+
+        $this->assertSame([], $writeFailures);
+        $this->assertStringNotContainsString('<Dial', $connected->getContent());
+        $this->assertStringContainsString('are not allowed', $connected->getContent());
+        $call = CallOrigination::firstOrFail();
+        $this->assertSame('ended', $call->status->value);
+        $this->assertSame('cancelled', $call->outcome->value);
     }
 
     private function setRecordingMode(string $mode): void
