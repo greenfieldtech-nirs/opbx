@@ -27,6 +27,7 @@ ausrc_channels 1
 audio_channels 1-2
 rtp_ports ${RTP_PORTS:-10000-10100}
 sip_listen 0.0.0.0:${SIP_PORT:-5060}
+call_max_calls ${MAX_CALLS:-4}
 CONF
 : > /root/.baresip/contacts
 # The phone has no limit on call length of its own: hang up CALL_MAX_SECONDS after a call is established.
