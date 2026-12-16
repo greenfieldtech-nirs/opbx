@@ -30,7 +30,7 @@ sip_listen 0.0.0.0:${SIP_PORT:-5060}
 CONF
 : > /root/.baresip/contacts
 # The phone has no limit on call length of its own: hang up CALL_MAX_SECONDS after a call is established.
-mkfifo /tmp/keys
+rm -f /tmp/keys; mkfifo /tmp/keys
 exec 3<>/tmp/keys
 timer=
 stdbuf -oL baresip -4 -f /root/.baresip "$@" <&3 2>&1 | while IFS= read -r line; do
