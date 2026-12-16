@@ -1072,11 +1072,11 @@ def two_callers_one_phone():
 
 # --- The run --------------------------------------------------------------------------------------------------------
 
-BLOCKED = {
-    **dict.fromkeys(('C1', 'D9', 'R1'), 'needs one of our phone numbers'),
-    'K1': 'no real AI assistant is set up',
+BLOCKED = {'K1': 'no real AI assistant is set up'}
+NOT_RUN = {
+    **dict.fromkeys(('C1', 'D9', 'R1'), 'skipped: needs a real call to one of our phone numbers'),
+    **dict.fromkeys(('Q1', 'Q2'), 'done by a person'),
 }
-NOT_RUN = {'Q1': 'done by a person', 'Q2': 'done by a person'}
 
 
 def run_call(name):
