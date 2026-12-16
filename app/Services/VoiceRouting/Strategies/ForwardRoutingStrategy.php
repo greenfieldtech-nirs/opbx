@@ -9,11 +9,14 @@ use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class ForwardRoutingStrategy implements RoutingStrategy
 {
+    public function __construct(private readonly ForwardTargetPolicy $forwardPolicy) {}
+
     public function canHandle(ExtensionType $type): bool
     {
         return $type === ExtensionType::FORWARD;
@@ -32,7 +35,15 @@ class ForwardRoutingStrategy implements RoutingStrategy
         $forwardTo = $config['forward_to'] ?? null;
 
         if (! $forwardTo) {
-            return response(CxmlBuilder::unavailable('Forward destination not configured'), 200, ['Content-Type' => 'application/xml']);
+            return $this->destinationNotConfigured();
+        }
+
+        // A forward is dialed only as an extension number or as an outside number a whitelist rule matches; a SIP address is never dialed.
+        if (! $this->forwardPolicy->allowsAtDial((int) $extension->organization_id, $forwardTo, [
+            'source' => 'forward_extension',
+            'extension_id' => $extension->id,
+        ])) {
+            return $this->destinationNotConfigured();
         }
 
         $recording = app(CallRecordingDecisionService::class)->resolve(
@@ -40,17 +51,8 @@ class ForwardRoutingStrategy implements RoutingStrategy
             $request->input('_call_category', 'inbound')
         );
 
-        // Case 1: SIP URI (starts with sip:)
-        if (str_starts_with(strtolower($forwardTo), 'sip:')) {
-            return response(
-                CxmlBuilder::dialExtension($forwardTo, null, $recording->record, $recording->recordingStatusCallback),
-                200,
-                ['Content-Type' => 'application/xml']
-            );
-        }
-
-        // Case 2: External phone number (E.164 format, starts with +)
-        if (preg_match('/^\+[1-9]\d{1,14}$/', $forwardTo)) {
+        // Case 1: External phone number (E.164 format, starts with +)
+        if (preg_match('/^\+[1-9]\d{6,14}$/', $forwardTo)) {
             return response(
                 CxmlBuilder::simpleDial($forwardTo, null, null, null, null, $recording->record, $recording->recordingStatusCallback),
                 200,
@@ -58,7 +60,7 @@ class ForwardRoutingStrategy implements RoutingStrategy
             );
         }
 
-        // Case 3: Internal extension number
+        // Case 2: Internal extension number
         $organizationId = $extension->organization_id;
 
         $targetExtension = Extension::where('organization_id', $organizationId)
@@ -83,5 +85,11 @@ class ForwardRoutingStrategy implements RoutingStrategy
             200,
             ['Content-Type' => 'application/xml']
         );
+    }
+
+    /** Same answer as a Forward extension with no `forward_to`; also the answer of a skipped forward. */
+    private function destinationNotConfigured(): Response
+    {
+        return response(CxmlBuilder::unavailable('Forward destination not configured'), 200, ['Content-Type' => 'application/xml']);
     }
 }

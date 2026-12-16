@@ -10,6 +10,7 @@ use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\Organization;
+use App\Models\OutboundWhitelist;
 use App\Models\RingGroup;
 use App\Models\User;
 use App\Scopes\OrganizationScope;
@@ -446,6 +447,11 @@ class VoiceRoutingRefactorTest extends TestCase
     #[Test]
     public function it_routes_forward_to_external_phone_number()
     {
+        // The forward is dialed only when a whitelist rule matches it (T-059a).
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $this->organization->id, 'destination_country' => '+1', 'destination_prefix' => null, 'status' => 'active',
+        ]);
+
         $forwardExtension = Extension::factory()->create([
             'organization_id' => $this->organization->id,
             'extension_number' => '2038',
@@ -476,7 +482,7 @@ class VoiceRoutingRefactorTest extends TestCase
     }
 
     #[Test]
-    public function it_routes_forward_to_sip_uri()
+    public function it_does_not_dial_a_forward_to_a_sip_uri()
     {
         $forwardExtension = Extension::factory()->create([
             'organization_id' => $this->organization->id,
@@ -503,7 +509,7 @@ class VoiceRoutingRefactorTest extends TestCase
         $response->assertHeader('Content-Type', 'application/xml');
 
         $content = $response->getContent();
-        $this->assertStringContainsString('<Dial', $content);
-        $this->assertStringContainsString('<Sip>sip:+12127773456@sip.gateway.com:5060</Sip>', $content);
+        $this->assertStringNotContainsString('<Dial', $content);
+        $this->assertStringNotContainsString('sip.gateway.com', $content);
     }
 }

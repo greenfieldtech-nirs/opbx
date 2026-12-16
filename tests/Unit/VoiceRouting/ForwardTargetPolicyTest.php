@@ -1,0 +1,174 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\VoiceRouting;
+
+use App\Models\Organization;
+use App\Models\OutboundWhitelist;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+/** T-059a: a forward to an outside number is allowed only when an active whitelist rule of the organization matches it. */
+class ForwardTargetPolicyTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const US_NUMBER = '+12025550123';
+
+    private Organization $organization;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->organization = Organization::factory()->create();
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function targetsInsideThePbx(): array
+    {
+        return [
+            'extension number' => ['1001'],
+            'six digits' => ['123456'],
+        ];
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function sipAddresses(): array
+    {
+        return [
+            'sip uri' => ['sip:1001@x'],
+            'upper case sip uri carrying a full number' => ['SIP:+12025550123@gateway.example'],
+            'sips uri' => ['sips:1001@x'],
+        ];
+    }
+
+    #[DataProvider('sipAddresses')]
+    public function test_a_sip_address_is_refused_even_when_a_rule_exists(string $target): void
+    {
+        $this->rule('US');
+
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, $target));
+    }
+
+    public function test_a_refused_sip_address_is_logged_masked_and_never_in_full(): void
+    {
+        Log::spy();
+
+        $this->assertFalse($this->policy()->allowsAtDial($this->organization->id, 'SIP:+12025550123@gateway.example', ['source' => 'user_forward']));
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            fn (string $message, array $context) => $context['forward_to'] === '***0123' && ! str_contains(json_encode($context), 'gateway'),
+        );
+    }
+
+    #[DataProvider('targetsInsideThePbx')]
+    public function test_a_target_inside_the_pbx_is_allowed_without_a_whitelist_query(string $target): void
+    {
+        DB::enableQueryLog();
+
+        $this->assertTrue($this->policy()->isAllowed($this->organization->id, $target));
+        $this->assertSame([], DB::getQueryLog());
+    }
+
+    #[DataProvider('shortPlusTargets')]
+    public function test_a_plus_target_is_outside_at_any_length_and_needs_a_rule(string $target): void
+    {
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, $target));
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function shortPlusTargets(): array
+    {
+        return ['six digits' => ['+123456'], 'two digits' => ['+12']];
+    }
+
+    public function test_a_junk_plus_number_is_refused_even_when_a_rule_for_its_assigned_region_exists(): void
+    {
+        $this->rule('GB');
+
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, '+44999'));
+    }
+
+    public function test_an_outside_number_with_an_active_matching_rule_is_allowed(): void
+    {
+        $this->rule('US');
+
+        $this->assertTrue($this->policy()->isAllowed($this->organization->id, self::US_NUMBER));
+    }
+
+    public function test_an_outside_number_with_no_rule_is_refused(): void
+    {
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, self::US_NUMBER));
+    }
+
+    public function test_an_outside_number_with_an_inactive_rule_is_refused(): void
+    {
+        $this->rule('US', 'inactive');
+
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, self::US_NUMBER));
+    }
+
+    public function test_an_outside_number_with_a_rule_only_in_another_organization_is_refused(): void
+    {
+        $this->rule('US', 'active', Organization::factory()->create());
+
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, self::US_NUMBER));
+    }
+
+    public function test_a_ten_digit_number_without_a_plus_and_no_rule_is_refused(): void
+    {
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, '2025550123'));
+    }
+
+    public function test_a_refused_target_at_dial_time_writes_one_masked_warning(): void
+    {
+        Log::spy();
+
+        $allowed = $this->policy()->allowsAtDial($this->organization->id, self::US_NUMBER, ['source' => 'forward_extension', 'extension_id' => 7]);
+
+        $this->assertFalse($allowed);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context) => $context === [
+            'source' => 'forward_extension',
+            'extension_id' => 7,
+            'organization_id' => $this->organization->id,
+            'forward_to' => '***0123',
+        ]);
+    }
+
+    public function test_an_allowed_target_at_dial_time_writes_no_warning(): void
+    {
+        $this->rule('US');
+        Log::spy();
+
+        $this->assertTrue($this->policy()->allowsAtDial($this->organization->id, self::US_NUMBER, ['source' => 'forward_extension']));
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_is_allowed_never_logs_a_warning(): void
+    {
+        Log::spy();
+
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, self::US_NUMBER));
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    private function policy(): ForwardTargetPolicy
+    {
+        return app(ForwardTargetPolicy::class);
+    }
+
+    private function rule(string $country, string $status = 'active', ?Organization $organization = null): OutboundWhitelist
+    {
+        return OutboundWhitelist::factory()->create([
+            'organization_id' => ($organization ?? $this->organization)->id,
+            'destination_country' => $country,
+            'destination_prefix' => null,
+            'outbound_trunk_name' => 'trunk-'.$country,
+            'status' => $status,
+        ]);
+    }
+}

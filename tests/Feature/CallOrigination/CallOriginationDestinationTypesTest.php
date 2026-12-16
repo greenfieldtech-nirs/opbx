@@ -16,6 +16,7 @@ use App\Models\ConferenceRoom;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\IvrMenu;
+use App\Models\OutboundWhitelist;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
 use Carbon\Carbon;
@@ -228,6 +229,10 @@ class CallOriginationDestinationTypesTest extends TestCase
 
     private function forwardExternal(): void
     {
+        // The forward is dialed only when a whitelist rule matches it (T-059a).
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $this->org->id, 'destination_country' => '+1', 'destination_prefix' => null, 'status' => 'active',
+        ]);
         $this->extensionOf(ExtensionType::FORWARD, ['forward_to' => '+15550100123']);
     }
 
