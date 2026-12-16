@@ -65,6 +65,18 @@ class PhoneNumberMaskTest extends TestCase
         $this->assertSame('[redacted]', PhoneNumberMask::mask(['x']));
     }
 
+    public function test_mask_in_text_stays_fast_on_long_encoded_separator_runs(): void
+    {
+        $text = str_repeat(str_repeat('%20', 5000).'a', 5);
+
+        $start = hrtime(true);
+        $masked = PhoneNumberMask::maskInText($text);
+        $elapsedMs = (hrtime(true) - $start) / 1e6;
+
+        $this->assertSame($text, $masked);
+        $this->assertLessThan(100, $elapsedMs);
+    }
+
     public function test_mask_in_text_keeps_the_text_and_masks_the_number_when_a_byte_is_invalid_utf8(): void
     {
         $this->assertSame('a?b ***0123', PhoneNumberMask::maskInText("a\xffb 5550100123"));

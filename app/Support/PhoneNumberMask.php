@@ -19,7 +19,8 @@ final class PhoneNumberMask
 
     // Optional +, then at least 7 digits with spaces, dashes, dots, parentheses or their
     // percent-encoded forms (%20, %2D, ...) between them.
-    private const NUMBER_PATTERN = '/(?:\+|%2B)?\(?\d(?:(?:[\s().-]|%20|%2D|%2E|%28|%29)*\d){6,}/iu';
+    // The leading branch skips encoded separators that start no number, to keep the mask fast on long input.
+    private const NUMBER_PATTERN = '/(?:%20|%2D|%2E|%28|%29)++(*SKIP)(*FAIL)|(?:\+|%2B)?\(?\d(?:(?:[\s().-]|%20|%2D|%2E|%28|%29)*\d){6,}/iu';
 
     public static function mask(mixed $number): ?string
     {
