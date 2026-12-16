@@ -105,6 +105,22 @@ final class ForwardSaveWarningHuntTest extends TestCase
         ])->assertCreated()->assertJsonMissingPath('warnings');
     }
 
+    public function test_key_with_read_only_whitelist_grant_gets_the_warning(): void
+    {
+        [, $token] = app(ApiKeyService::class)->create(
+            organizationId: $this->org->id, name: 'k',
+            permissions: [['resource' => 'extensions', 'level' => 'write'], ['resource' => 'outbound-whitelist', 'level' => 'read']],
+            createdBy: null,
+        );
+
+        $this->withToken($token)->getJson('/api/v1/outbound-whitelist')->assertOk();
+
+        $this->withToken($token)->postJson('/api/v1/extensions', [
+            'extension_number' => '2001', 'type' => 'forward', 'status' => 'active',
+            'configuration' => ['forward_to' => '+12025550123'],
+        ])->assertCreated()->assertJsonPath('warnings.0.code', self::CODE);
+    }
+
     public function test_another_organizations_rule_does_not_suppress_a_campaign_warning(): void
     {
         $this->actAsOwner();
