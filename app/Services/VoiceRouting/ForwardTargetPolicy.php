@@ -34,6 +34,24 @@ class ForwardTargetPolicy
     }
 
     /**
+     * The save-time warning for a refused target, or none: a forward is saved either way (owner D-2).
+     *
+     * @return list<array{code: string, field: string, message: string}>
+     */
+    public function saveWarnings(int $organizationId, ?string $target, string $field): array
+    {
+        if ($target === null || $target === '' || $this->isAllowed($organizationId, $target)) {
+            return [];
+        }
+
+        return [[
+            'code' => 'forward_target_not_whitelisted',
+            'field' => $field,
+            'message' => 'No active outbound whitelist rule matches this number, so calls will not be forwarded to it. Add a rule on the Outbound Whitelist page.',
+        ]];
+    }
+
+    /**
      * Check used when routing a call; a refused forward writes one masked warning.
      *
      * @param  array<string, mixed>  $context  `source` and the owning id (extension_id, ring_group_id, campaign_id)

@@ -14,6 +14,7 @@ use App\Http\Requests\Extension\UpdateExtensionRequest;
 use App\Http\Resources\ExtensionResource;
 use App\Models\Extension;
 use App\Services\CloudonixClient\CloudonixSubscriberService;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use App\Services\VoiceRouting\VoiceRoutingCacheService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -34,8 +35,22 @@ class ExtensionCrudController extends AbstractApiCrudController
      * Constructor.
      */
     public function __construct(
-        protected CloudonixSubscriberService $subscriberService
+        protected CloudonixSubscriberService $subscriberService,
+        private readonly ForwardTargetPolicy $forwardTargetPolicy
     ) {}
+
+    protected function saveWarnings(Model $model): array
+    {
+        if (! in_array($model->type, [ExtensionType::FORWARD, ExtensionType::USER], true)) {
+            return [];
+        }
+
+        return $this->forwardTargetPolicy->saveWarnings(
+            $model->organization_id,
+            $model->configuration['forward_to'] ?? null,
+            'configuration.forward_to'
+        );
+    }
 
     /**
      * Get the form request class for store operations.

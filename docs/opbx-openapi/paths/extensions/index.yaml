@@ -207,6 +207,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':
@@ -375,6 +380,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':
@@ -509,6 +519,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':
