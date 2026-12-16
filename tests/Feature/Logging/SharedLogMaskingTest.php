@@ -41,6 +41,9 @@ class SharedLogMaskingTest extends TestCase
     /** @var array<int, string> */
     private array $captured = [];
 
+    /** @var array<int, string> */
+    private array $capturedAtEveryLevel = [];
+
     /** @var array<string, array<string, mixed>> last context per message */
     private array $contexts = [];
 
@@ -55,6 +58,7 @@ class SharedLogMaskingTest extends TestCase
                 $this->captured[] = $event->message.' '.json_encode($event->context);
             }
             $this->contexts[$event->message] = $event->context;
+            $this->capturedAtEveryLevel[] = $event->message.' '.json_encode($event->context);
         });
     }
 
@@ -62,6 +66,15 @@ class SharedLogMaskingTest extends TestCase
     {
         $this->assertNotEmpty($this->captured, 'expected the path to log something');
         foreach ($this->captured as $line) {
+            $this->assertStringNotContainsString($digits, preg_replace('/\D/', '', $line), $line);
+        }
+    }
+
+    // Debug lines too: the DID step logs the dialed number at debug level.
+    private function assertNoFullNumberLoggedAtAnyLevel(string $digits): void
+    {
+        $this->assertNotEmpty($this->capturedAtEveryLevel, 'expected the path to log something');
+        foreach ($this->capturedAtEveryLevel as $line) {
             $this->assertStringNotContainsString($digits, preg_replace('/\D/', '', $line), $line);
         }
     }
@@ -429,6 +442,58 @@ class SharedLogMaskingTest extends TestCase
         $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
 
         $this->assertLogged('OutboundRoutingService: Routing outbound call via trunk');
+        $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
+    }
+
+    public function test_subscriber_call_to_external_number_logs_no_number_at_any_level_and_masks_the_did_lookup_target(): void
+    {
+        $org = $this->voiceOrg();
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $org->id,
+            'destination_country' => 'US',
+            'destination_prefix' => '+1',
+            'outbound_trunk_name' => 'trunk-us',
+            'status' => 'active',
+        ]);
+
+        $this->routeSubscriberCall(self::ROUTED_NUMBER, '1001');
+
+        $message = 'InboundRoutingService: Checking for DID';
+        $this->assertLogged($message);
+        $this->assertSame('***0123', $this->contexts[$message]['to']);
+        $this->assertNoFullNumberLoggedAtAnyLevel(self::ROUTED_DIGITS);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function ownDidRoutingTypes(): array
+    {
+        return ['routed DID' => ['ring_group'], 'call tracking DID' => ['call_tracking']];
+    }
+
+    #[DataProvider('ownDidRoutingTypes')]
+    public function test_call_to_own_did_logs_the_did_masked(string $routingType): void
+    {
+        $org = $this->voiceOrg();
+        DidNumber::factory()->create([
+            'organization_id' => $org->id,
+            'phone_number' => self::ROUTED_NUMBER,
+            'routing_type' => $routingType,
+            'routing_config' => ['ring_group_id' => 1],
+            'status' => 'active',
+        ]);
+
+        $this->postJson('/api/voice/route', [
+            'Domain' => 'a.example.com',
+            'Direction' => 'subscriber',
+            'To' => self::ROUTED_NUMBER,
+            'From' => '1001',
+            'CallSid' => 'call-1',
+        ], ['Authorization' => 'Bearer tokenA']);
+
+        foreach (['InboundRoutingService: DID lookup result', 'InboundRoutingService: routeDidCall started'] as $message) {
+            $this->assertLogged($message);
+            $this->assertSame('***0123', $this->contexts[$message]['did_phone_number'], $message);
+        }
         $this->assertNoFullNumberLogged(self::ROUTED_DIGITS);
     }
 
