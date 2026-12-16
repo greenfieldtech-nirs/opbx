@@ -14,6 +14,7 @@ use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\Organization;
+use App\Models\OutboundWhitelist;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
 use App\Models\User;
@@ -95,6 +96,12 @@ final class RingGroupSimultaneousConferenceTest extends TestCase
             'status' => 'active',
             'routing_type' => 'ring_group',
             'routing_config' => ['ring_group_id' => $this->group->id],
+        ]);
+
+        // The Forward member's +1202... target is dialed only with a matching outbound rule.
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $this->org->id, 'destination_country' => 'US', 'destination_prefix' => null,
+            'outbound_trunk_name' => 'trunk-us', 'status' => 'active',
         ]);
 
         $this->token = Str::random(32);

@@ -156,6 +156,49 @@ class ForwardTargetPolicyTest extends TestCase
         Log::shouldNotHaveReceived('warning');
     }
 
+    /** @return array<string, array{0: string, 1: bool}> */
+    public static function dialableForms(): array
+    {
+        return [
+            'plus and 11 digits' => [self::US_NUMBER, true],
+            'plus and 7 digits' => ['+1234567', true],
+            'plus and 15 digits' => ['+123456789012345', true],
+            'plus and 6 digits' => ['+123456', false],
+            'plus and 16 digits' => ['+1234567890123456', false],
+            'leading zero after plus' => ['+02025550123', false],
+            'digits only' => ['2025550123', false],
+            'double zero prefix' => ['0012025550123', false],
+            'tel uri' => ['tel:+12025550123', false],
+            'trailing newline' => ["+12025550123\n", false],
+        ];
+    }
+
+    #[DataProvider('dialableForms')]
+    public function test_only_a_strict_plus_e164_number_is_dialable(string $target, bool $expected): void
+    {
+        $this->assertSame($expected, $this->policy()->isDialableE164($target));
+    }
+
+    public function test_a_raw_dial_needs_both_a_dialable_form_and_a_matching_rule(): void
+    {
+        $this->rule('US');
+
+        $this->assertTrue($this->policy()->allowsRawDialAtDial($this->organization->id, self::US_NUMBER, ['source' => 'test']));
+        $this->assertTrue($this->policy()->allowsRawDialAtDial($this->organization->id, '1001', ['source' => 'test']));
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, 'sip:1001@x', ['source' => 'test']));
+        $this->assertFalse($this->policy()->allowsRawDialAtDial($this->organization->id, '2025550123', ['source' => 'test']));
+    }
+
+    public function test_a_refused_raw_dial_writes_one_masked_warning(): void
+    {
+        Log::spy();
+
+        $allowed = $this->policy()->allowsRawDialAtDial($this->organization->id, '2025550123', ['source' => 'test']);
+
+        $this->assertFalse($allowed);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context) => $context['forward_to'] === '***0123');
+    }
+
     private function policy(): ForwardTargetPolicy
     {
         return app(ForwardTargetPolicy::class);

@@ -16,6 +16,9 @@ class ForwardTargetPolicy
     // The threshold OutboundRoutingService uses for "not an internal extension".
     private const MIN_OUTSIDE_DIGITS = 7;
 
+    // D: no trailing newline slips past `$`.
+    private const DIALABLE_E164 = '/^\+[1-9]\d{6,14}$/D';
+
     public function __construct(private readonly OutboundRoutingService $outboundRouting) {}
 
     /** Pure check, no log: used when a forward is saved. */
@@ -40,7 +43,34 @@ class ForwardTargetPolicy
      */
     public function allowsAtDial(int $organizationId, string $target, array $context): bool
     {
-        if ($this->isAllowed($organizationId, $target)) {
+        return $this->logUnlessAllowed($this->isAllowed($organizationId, $target), $organizationId, $target, $context);
+    }
+
+    /**
+     * The same check for paths that hand the stored value to the provider unchanged (simultaneous ring group,
+     * call tracking): an outside number must be strict E.164, so no other reading of it can slip past the rules.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    public function allowsRawDialAtDial(int $organizationId, string $target, array $context): bool
+    {
+        // An internal extension number is dialed as before; only an outside number must also be strict E.164.
+        $allowed = $this->isAllowed($organizationId, $target)
+            && (! $this->isOutsideNumber($target) || $this->isDialableE164($target));
+
+        return $this->logUnlessAllowed($allowed, $organizationId, $target, $context);
+    }
+
+    /** The only number form a forward dial accepts: `+`, then 7 to 15 digits. */
+    public function isDialableE164(string $target): bool
+    {
+        return preg_match(self::DIALABLE_E164, $target) === 1;
+    }
+
+    /** @param  array<string, mixed>  $context */
+    private function logUnlessAllowed(bool $allowed, int $organizationId, string $target, array $context): bool
+    {
+        if ($allowed) {
             return true;
         }
 
