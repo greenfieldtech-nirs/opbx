@@ -826,12 +826,18 @@ $tests['P1'] = function () {
             'google_ads_upload_enabled' => 0, 'meta_upload_enabled' => 0]);
         $number = did('call_tracking');
         row('call_tracking_numbers', ['call_tracking_campaign_id' => $campaign, 'did_number_id' => DB::table('did_numbers')->where('phone_number', $number)->value('id'), 'status' => 'active']);
+        if ($type === 'forward') {
+            if (dials(incoming($number))) {
+                $bad[] = 'forward: dialed without an outbound rule';
+            }
+            rule('44', null, 'fire-trunk');
+        }
         if (! str_contains(incoming($number), $want)) {
             $bad[] = "$type: not sent to $want";
         }
     }
 
-    return verdict($bad, '2 of 2 right (counting the call for the campaign happens after the call, not at routing)');
+    return verdict($bad, '2 of 2 right, and no forward without an outbound rule (counting the call for the campaign happens after the call, not at routing)');
 };
 $tests['P2'] = function () {
     $campaign = row('call_tracking_campaigns', ['name' => 'FIRE campaign', 'status' => 'inactive', 'destination_type' => 'extension', 'destination_config' => ['extension_id' => extId('1004')],
