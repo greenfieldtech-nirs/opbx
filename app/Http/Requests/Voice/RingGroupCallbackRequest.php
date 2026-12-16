@@ -15,6 +15,8 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class RingGroupCallbackRequest extends FormRequest
 {
+    use NormalizesHiddenCaller;
+
     /**
      * Determine if the user is authorized to make this request.
      *

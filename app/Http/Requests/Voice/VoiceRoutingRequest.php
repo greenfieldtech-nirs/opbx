@@ -15,6 +15,8 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class VoiceRoutingRequest extends FormRequest
 {
+    use NormalizesHiddenCaller;
+
     /**
      * Determine if the user is authorized to make this request.
      *
@@ -37,8 +39,9 @@ class VoiceRoutingRequest extends FormRequest
             // Call identifier - required, alphanumeric with hyphens/underscores
             'CallSid' => ['required', 'string', 'regex:/^[a-zA-Z0-9_-]+$/', 'max:255'],
 
-            // Caller number - required, E.164 format or extension
-            'From' => ['required', 'string', 'regex:/^(\+?[1-9]\d{1,14}|\d{1,10})$/', 'max:16'],
+            // Caller number - required, E.164 format or extension.
+            // "Unknown" is what a hidden caller becomes (NormalizesHiddenCaller).
+            'From' => ['required', 'string', 'regex:/^(\+?[1-9]\d{1,14}|\d{1,10}|Unknown)$/', 'max:16'],
 
             // Called number - required, E.164 format, extension, or coach sentinel
             // (spy/barge/whisper) dialed by the supervisor call-coaching feature.
