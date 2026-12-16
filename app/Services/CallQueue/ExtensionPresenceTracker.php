@@ -41,6 +41,7 @@ class ExtensionPresenceTracker
     private const TERMINAL_STATUSES = [
         'cancel', 'cancelled', 'canceled', 'failed', 'fail', 'error',
         'congestion', 'congested', 'busy', 'completed', 'hangup', 'bye',
+        'noanswer', 'no-answer', 'no_answer',
     ];
 
     /** Whether a session update means the session is over (terminal status or deletion). */
