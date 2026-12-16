@@ -7,6 +7,7 @@ namespace Tests\Feature\Voice;
 use App\Enums\ExtensionType;
 use App\Enums\RingGroupFallbackAction;
 use App\Enums\RingGroupStrategy;
+use App\Models\AiAssistantLoadBalancer;
 use App\Models\CallTrackingCampaign;
 use App\Models\CallTrackingNumber;
 use App\Models\CloudonixSettings;
@@ -16,6 +17,7 @@ use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
+use App\Scopes\OrganizationScope;
 use App\Services\VoiceRouting\Strategies\RingGroupRoutingStrategy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -271,6 +273,58 @@ class ForwardGateBreakAttemptsTest extends TestCase
         $this->callArrives();
 
         $this->assertSame(['1002'], $this->offered());
+    }
+
+    public function test_a_group_that_falls_back_through_a_load_balancer_to_itself_answers_hangup(): void
+    {
+        $group = $this->loopGroup('2001');
+        $this->fallBackThroughLoadBalancerTo($group, $group);
+        $this->fakeCloudonix();
+
+        $this->assertStringContainsString('<Hangup', $this->callArrives());
+    }
+
+    public function test_a_group_that_falls_back_to_a_ring_group_extension_pointing_back_at_it_answers_hangup(): void
+    {
+        $group = $this->loopGroup('2001');
+        $extension = $this->extension('2003', ExtensionType::RING_GROUP, ['ring_group_id' => $group->id]);
+        $group->update(['fallback_action' => RingGroupFallbackAction::EXTENSION, 'fallback_extension_id' => $extension->id]);
+        $this->fakeCloudonix();
+
+        $this->assertStringContainsString('<Hangup', $this->callArrives());
+    }
+
+    public function test_a_chain_of_two_groups_and_a_load_balancer_that_returns_to_the_first_answers_hangup(): void
+    {
+        $first = $this->loopGroup('2001');
+        $second = $this->loopGroup('2002');
+        $first->update(['fallback_ring_group_id' => $second->id]);
+        $this->fallBackThroughLoadBalancerTo($second, $first);
+        $this->fakeCloudonix();
+
+        $this->assertStringContainsString('<Hangup', $this->callArrives());
+    }
+
+    public function test_a_group_that_falls_back_to_itself_after_its_members_were_tried_rings_them_again(): void
+    {
+        $group = RingGroup::factory()->create([
+            'organization_id' => $this->org->id, 'strategy' => RingGroupStrategy::SEQUENTIAL, 'ring_turns' => 1,
+            'fallback_action' => RingGroupFallbackAction::RING_GROUP,
+        ]);
+        $group->update(['fallback_ring_group_id' => $group->id]);
+        RingGroupMember::create(['ring_group_id' => $group->id, 'extension_id' => $this->extension('1002', ExtensionType::USER)->id, 'priority' => 1]);
+        $request = Request::create('/voice/ring-group-fallback', 'POST', ['_organization_id' => $this->org->id]);
+
+        $xml = OrganizationScope::bypass(fn () => app(RingGroupRoutingStrategy::class)->handleFallback($group->fresh(), $request))->getContent();
+
+        $this->assertStringContainsString('<Number>1002</Number>', $xml);
+    }
+
+    /** Makes $from fall back to a load balancer with no assistants, which in turn falls back to $to. */
+    private function fallBackThroughLoadBalancerTo(RingGroup $from, RingGroup $to): void
+    {
+        $balancer = AiAssistantLoadBalancer::factory()->withFallbackRingGroup($to)->create(['organization_id' => $this->org->id]);
+        $from->update(['fallback_action' => RingGroupFallbackAction::AI_LOAD_BALANCER, 'fallback_ai_load_balancer_id' => $balancer->id]);
     }
 
     /** A simultaneous group whose only Forward member is refused (no rule), falling back to a ring group. */

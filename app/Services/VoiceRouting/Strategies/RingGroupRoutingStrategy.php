@@ -433,6 +433,13 @@ class RingGroupRoutingStrategy implements RoutingStrategy
 
     public function handleFallback(RingGroup $ringGroup, Request $request): Response
     {
+        // A group reached again by its own fallbacks within one webhook ends in a hangup, not another round.
+        $visited = $request->attributes->get(self::VISITED_RING_GROUPS_ATTRIBUTE, []);
+        if (in_array($ringGroup->id, $visited, true)) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+        $request->attributes->set(self::VISITED_RING_GROUPS_ATTRIBUTE, [...$visited, $ringGroup->id]);
+
         $fallbackAction = $ringGroup->fallback_action;
 
         Log::info('RingGroupRoutingStrategy: Executing fallback action', [
@@ -533,13 +540,6 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             ->first();
 
         if (! $fallbackRingGroup || ! $fallbackRingGroup->isActive()) {
-            return $this->handleFallbackHangup($ringGroup);
-        }
-
-        // Groups that fall back to themselves or to each other must end in a hangup, not recurse within one webhook.
-        $visited = [...$request->attributes->get(self::VISITED_RING_GROUPS_ATTRIBUTE, []), $ringGroup->id];
-        $request->attributes->set(self::VISITED_RING_GROUPS_ATTRIBUTE, $visited);
-        if (in_array($fallbackRingGroup->id, $visited, true)) {
             return $this->handleFallbackHangup($ringGroup);
         }
 
