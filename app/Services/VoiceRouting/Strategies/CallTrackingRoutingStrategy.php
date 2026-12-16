@@ -55,7 +55,7 @@ class CallTrackingRoutingStrategy implements RoutingStrategy
 
         Log::info('CallTrackingRoutingStrategy: Routing call tracking DID', [
             'did_id' => $did->id,
-            'phone_number' => $did->phone_number,
+            'phone_number' => PhoneNumberMask::mask((string) $did->phone_number),
             'organization_id' => $did->organization_id,
         ]);
 

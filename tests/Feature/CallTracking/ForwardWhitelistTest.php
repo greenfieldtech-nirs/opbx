@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\CallTracking;
 
+use App\Enums\ExtensionType;
 use App\Models\CallTrackingCampaign;
 use App\Models\CallTrackingNumber;
 use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
+use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -67,14 +69,94 @@ class ForwardWhitelistTest extends TestCase
         $this->assertStringContainsString('<Dial', $xml);
     }
 
-    public function test_a_forward_to_an_internal_extension_number_is_dialed_without_a_rule(): void
+    public function test_a_forward_to_an_active_user_extension_is_dialed_without_a_rule(): void
     {
+        $this->extension('1001');
         $this->campaignForwardingTo('1001');
 
         $xml = $this->inboundCall();
 
         $this->assertStringContainsString('<Dial', $xml);
         $this->assertStringContainsString('1001', $xml);
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function refusedRawForms(): array
+    {
+        return [
+            'short code with no extension' => ['911'],
+            'feature code' => ['*72'],
+            'user at host' => ['user@gw.example'],
+            'tel uri' => ['tel:1001'],
+            'trailing newline' => ["1001\n"],
+            'leading space before sip' => [' sip:1001@gw.example'],
+            'leading tab before sip' => ["\tsip:1001@gw.example"],
+            'full-width digits' => ["\u{FF11}\u{FF10}\u{FF10}\u{FF11}"],
+        ];
+    }
+
+    #[DataProvider('refusedRawForms')]
+    public function test_a_raw_form_that_is_not_an_extension_number_answers_unavailable_even_with_an_extension_1001(string $target): void
+    {
+        $this->extension('1001');
+        $this->campaignForwardingTo($target);
+
+        $this->assertUnavailableWithoutDial($this->inboundCall());
+    }
+
+    public function test_a_forward_to_an_inactive_user_extension_answers_unavailable(): void
+    {
+        $this->extension('1001', status: 'inactive');
+        $this->campaignForwardingTo('1001');
+
+        $this->assertUnavailableWithoutDial($this->inboundCall());
+    }
+
+    public function test_a_forward_to_an_extension_that_is_not_a_user_answers_unavailable(): void
+    {
+        $this->extension('1001', ExtensionType::FORWARD);
+        $this->campaignForwardingTo('1001');
+
+        $this->assertUnavailableWithoutDial($this->inboundCall());
+    }
+
+    public function test_a_forward_to_another_organizations_extension_answers_unavailable(): void
+    {
+        $this->extension('1001', organization: Organization::factory()->create(['status' => 'active']));
+        $this->campaignForwardingTo('1001');
+
+        $this->assertUnavailableWithoutDial($this->inboundCall());
+    }
+
+    public function test_the_routing_log_carries_no_full_phone_number(): void
+    {
+        $this->whitelistUs();
+        $this->campaignForwardingTo('+12025550123');
+        $logged = $this->captureLogs();
+
+        $this->inboundCall();
+
+        $strategyLines = array_filter($logged->getArrayCopy(), fn (array $l) => str_starts_with($l[1], 'CallTrackingRoutingStrategy'));
+        $this->assertNotEmpty($strategyLines);
+        foreach ($strategyLines as $line) {
+            $this->assertStringNotContainsString('14155551234', json_encode($line));
+        }
+    }
+
+    private function extension(string $number, ExtensionType $type = ExtensionType::USER, string $status = 'active', ?Organization $organization = null): Extension
+    {
+        return Extension::factory()->create([
+            'organization_id' => ($organization ?? $this->org)->id,
+            'extension_number' => $number,
+            'type' => $type,
+            'status' => $status,
+        ]);
+    }
+
+    private function assertUnavailableWithoutDial(string $xml): void
+    {
+        $this->assertStringNotContainsString('<Dial', $xml);
+        $this->assertStringNotContainsString('<Sip', $xml);
     }
 
     /** @return array<string, array{0: string}> */

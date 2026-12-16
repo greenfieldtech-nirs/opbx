@@ -14,6 +14,7 @@ use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
+use App\Scopes\OrganizationScope;
 use App\Services\VoiceRouting\Strategies\RingGroupRoutingStrategy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -139,14 +140,53 @@ class RingGroupForwardWhitelistTest extends TestCase
         $this->assertEqualsCanonicalizing(['1002', self::NUMBER], $this->offeredDestinations());
     }
 
-    public function test_simultaneous_forward_member_to_an_internal_extension_is_still_offered(): void
+    public function test_simultaneous_forward_member_to_an_active_user_extension_is_still_offered(): void
     {
-        $this->group(RingGroupStrategy::SIMULTANEOUS, '1001');
+        $this->extension('1003', ExtensionType::USER);
+        $this->group(RingGroupStrategy::SIMULTANEOUS, '1003');
         $this->fakeCloudonix();
 
         $this->callArrives();
 
-        $this->assertEqualsCanonicalizing(['1002', '1001'], $this->offeredDestinations());
+        $this->assertEqualsCanonicalizing(['1002', '1003'], $this->offeredDestinations());
+    }
+
+    public function test_sequential_forward_member_to_an_active_user_extension_still_routes_without_a_rule(): void
+    {
+        $this->extension('1003', ExtensionType::USER);
+        $group = $this->group(RingGroupStrategy::SEQUENTIAL, '1003');
+        $logged = $this->captureLogs();
+
+        $xml = $this->sequentialAttempt($group);
+
+        $this->assertStringContainsString('<Number>1003</Number>', $xml);
+        $this->assertNoSkipWarning($logged);
+    }
+
+    public function test_sequential_forward_member_to_a_ring_group_extension_is_not_skipped_without_a_rule(): void
+    {
+        $this->extension('1003', ExtensionType::RING_GROUP);
+        $group = $this->group(RingGroupStrategy::SEQUENTIAL, '1003');
+        $logged = $this->captureLogs();
+
+        $xml = $this->sequentialAttempt($group);
+
+        $this->assertStringNotContainsString('<Number>1002</Number>', $xml);
+        $this->assertNoSkipWarning($logged);
+    }
+
+    public function test_simultaneous_forward_member_to_another_organizations_extension_is_left_out(): void
+    {
+        Extension::factory()->create([
+            'organization_id' => Organization::factory()->create()->id, 'type' => ExtensionType::USER,
+            'status' => 'active', 'extension_number' => '1003',
+        ]);
+        $this->group(RingGroupStrategy::SIMULTANEOUS, '1003');
+        $this->fakeCloudonix();
+
+        $this->callArrives();
+
+        $this->assertSame(['1002'], $this->offeredDestinations());
     }
 
     #[DataProvider('undialableTargets')]
@@ -196,9 +236,10 @@ class RingGroupForwardWhitelistTest extends TestCase
     {
         $request = Request::create('/voice/route', 'POST', ['_organization_id' => $this->org->id]);
 
-        return app(RingGroupRoutingStrategy::class)
+        // The webhook controller runs the strategy inside this bypass; the extension lookup needs it.
+        return OrganizationScope::bypass(fn () => app(RingGroupRoutingStrategy::class)
             ->route($request, new DidNumber, ['ring_group' => $group])
-            ->getContent();
+            ->getContent());
     }
 
     private function whitelistUs(): void
@@ -243,6 +284,12 @@ class RingGroupForwardWhitelistTest extends TestCase
         }
 
         return $destinations;
+    }
+
+    private function assertNoSkipWarning(\ArrayObject $logged): void
+    {
+        $skips = array_filter($logged->getArrayCopy(), fn (array $line) => $line[0] === 'warning' && str_starts_with($line[1], 'Forward skipped'));
+        $this->assertSame([], array_values($skips));
     }
 
     private function assertSingleSkipWarning(\ArrayObject $logged): void

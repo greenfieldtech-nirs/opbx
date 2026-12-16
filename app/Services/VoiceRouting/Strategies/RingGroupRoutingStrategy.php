@@ -30,6 +30,8 @@ use Illuminate\Support\Facades\Log;
 
 class RingGroupRoutingStrategy implements RoutingStrategy
 {
+    private const VISITED_RING_GROUPS_ATTRIBUTE = 'visited_ring_group_ids';
+
     public function __construct(private readonly ForwardTargetPolicy $forwardPolicy) {}
 
     /**
@@ -531,6 +533,13 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             ->first();
 
         if (! $fallbackRingGroup || ! $fallbackRingGroup->isActive()) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+
+        // Groups that fall back to themselves or to each other must end in a hangup, not recurse within one webhook.
+        $visited = [...$request->attributes->get(self::VISITED_RING_GROUPS_ATTRIBUTE, []), $ringGroup->id];
+        $request->attributes->set(self::VISITED_RING_GROUPS_ATTRIBUTE, $visited);
+        if (in_array($fallbackRingGroup->id, $visited, true)) {
             return $this->handleFallbackHangup($ringGroup);
         }
 

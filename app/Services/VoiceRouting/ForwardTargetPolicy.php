@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\VoiceRouting;
 
+use App\Enums\ExtensionType;
+use App\Enums\UserStatus;
+use App\Models\Extension;
+use App\Scopes\OrganizationScope;
 use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Log;
 
@@ -48,15 +52,16 @@ class ForwardTargetPolicy
 
     /**
      * The same check for paths that hand the stored value to the provider unchanged (simultaneous ring group,
-     * call tracking): an outside number must be strict E.164, so no other reading of it can slip past the rules.
+     * call tracking): the value must be strict E.164 with a matching rule, or the number of an active USER
+     * extension of the organization. Nothing else is dialed.
      *
      * @param  array<string, mixed>  $context
      */
     public function allowsRawDialAtDial(int $organizationId, string $target, array $context): bool
     {
-        // An internal extension number is dialed as before; only an outside number must also be strict E.164.
-        $allowed = $this->isAllowed($organizationId, $target)
-            && (! $this->isOutsideNumber($target) || $this->isDialableE164($target));
+        $allowed = $this->isDialableE164($target)
+            ? $this->isAllowed($organizationId, $target)
+            : $this->isActiveUserExtensionNumber($organizationId, $target);
 
         return $this->logUnlessAllowed($allowed, $organizationId, $target, $context);
     }
@@ -81,6 +86,21 @@ class ForwardTargetPolicy
         ]);
 
         return false;
+    }
+
+    private function isActiveUserExtensionNumber(int $organizationId, string $target): bool
+    {
+        // Form first: the database collation can match non-ASCII digits to ASCII ones, and the raw value is what gets dialed.
+        if (! ctype_digit($target) || $this->isOutsideNumber($target)) {
+            return false;
+        }
+
+        return Extension::withoutGlobalScope(OrganizationScope::class)
+            ->where('organization_id', $organizationId)
+            ->where('extension_number', $target)
+            ->where('type', ExtensionType::USER->value)
+            ->where('status', UserStatus::ACTIVE->value)
+            ->exists();
     }
 
     private function isSipAddress(string $target): bool

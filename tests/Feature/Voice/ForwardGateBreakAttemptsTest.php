@@ -53,7 +53,7 @@ class ForwardGateBreakAttemptsTest extends TestCase
     /** @return array<string, array{0: string}> */
     public static function oddSipForms(): array
     {
-        return ['upper case' => ['SIP:1001@gw.example.com'], 'mixed sips' => ['SiPs:1001@gw.example.com']];
+        return ['upper case' => ['SIP:1001@gw.example.com'], 'mixed sips' => ['SiPs:1001@gw.example.com'], 'leading space' => [' sip:1001@gw.example.com'], 'leading tab' => ["\tsip:1001@gw.example.com"]];
     }
 
     #[DataProvider('oddSipForms')]
@@ -97,6 +97,16 @@ class ForwardGateBreakAttemptsTest extends TestCase
 
         $this->assertStringNotContainsStringIgnoringCase('sip:', $xml);
         $this->assertStringNotContainsStringIgnoringCase('sips:', $xml);
+    }
+
+    public function test_simultaneous_unicode_digit_target_is_not_offered(): void
+    {
+        $this->ringGroup(RingGroupStrategy::SIMULTANEOUS, "\u{0662}\u{0660}\u{0662}\u{0665}\u{0665}\u{0665}\u{0665}\u{0660}\u{0661}\u{0662}\u{0663}");
+        $this->fakeCloudonix();
+
+        $this->callArrives();
+
+        $this->assertSame(['1002'], $this->offered());
     }
 
     public function test_another_organizations_rule_does_not_allow_the_forward(): void
@@ -156,6 +166,145 @@ class ForwardGateBreakAttemptsTest extends TestCase
         foreach ($logged as $line) {
             $this->assertStringNotContainsString('2025550123', json_encode($line));
         }
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function refusedRawForms(): array
+    {
+        return [
+            'short code with no extension' => ['911'],
+            'feature code' => ['*72'],
+            'user at host' => ['user@gw.example'],
+            'tel uri' => ['tel:1001'],
+            'trailing newline' => ["1001\n"],
+            'full-width digits' => ["\u{FF11}\u{FF10}\u{FF10}\u{FF13}"],
+        ];
+    }
+
+    #[DataProvider('refusedRawForms')]
+    public function test_simultaneous_offer_leaves_out_a_form_that_is_not_an_extension_number(string $target): void
+    {
+        $this->extension('1003', ExtensionType::USER);
+        $this->ringGroup(RingGroupStrategy::SIMULTANEOUS, $target);
+        $this->fakeCloudonix();
+
+        $this->callArrives();
+
+        $this->assertSame(['1002'], $this->offered());
+    }
+
+    #[DataProvider('refusedRawForms')]
+    public function test_call_tracking_answers_unavailable_for_a_form_that_is_not_an_extension_number(string $target): void
+    {
+        $this->extension('1003', ExtensionType::USER);
+
+        $this->assertStringNotContainsString('<Dial', $this->campaignCall($target));
+    }
+
+    /** @return array<string, array{0: ExtensionType, 1: string, 2: bool}> */
+    public static function unusableExtensions(): array
+    {
+        return [
+            'inactive user' => [ExtensionType::USER, 'inactive', false],
+            'forward type' => [ExtensionType::FORWARD, 'active', false],
+            'other organization' => [ExtensionType::USER, 'active', true],
+        ];
+    }
+
+    #[DataProvider('unusableExtensions')]
+    public function test_an_unusable_extension_is_neither_offered_nor_dialed(ExtensionType $type, string $status, bool $otherOrganization): void
+    {
+        $organization = $otherOrganization ? Organization::factory()->create(['status' => 'active']) : $this->org;
+        Extension::factory()->create(['organization_id' => $organization->id, 'type' => $type, 'status' => $status, 'extension_number' => '1003']);
+        $this->ringGroup(RingGroupStrategy::SIMULTANEOUS, '1003');
+        $this->fakeCloudonix();
+
+        $this->callArrives();
+
+        $this->assertSame(['1002'], $this->offered());
+        $this->assertStringNotContainsString('<Dial', $this->campaignCall('1003'));
+    }
+
+    public function test_an_active_user_extension_is_offered_and_dialed_without_a_rule(): void
+    {
+        $this->extension('1003', ExtensionType::USER);
+        $this->ringGroup(RingGroupStrategy::SIMULTANEOUS, '1003');
+        $this->fakeCloudonix();
+
+        $this->callArrives();
+
+        $this->assertEqualsCanonicalizing(['1002', '1003'], $this->offered());
+        $this->assertStringContainsString('<Dial', $this->campaignCall('1003'));
+    }
+
+    public function test_a_group_that_falls_back_to_itself_answers_hangup(): void
+    {
+        $group = $this->loopGroup('2001');
+        $group->update(['fallback_ring_group_id' => $group->id]);
+        $this->fakeCloudonix();
+
+        $xml = $this->callArrives();
+
+        $this->assertStringContainsString('<Hangup', $xml);
+    }
+
+    public function test_two_groups_that_fall_back_to_each_other_answer_hangup(): void
+    {
+        $first = $this->loopGroup('2001');
+        $second = $this->loopGroup('2002');
+        $first->update(['fallback_ring_group_id' => $second->id]);
+        $second->update(['fallback_ring_group_id' => $first->id]);
+        $this->fakeCloudonix();
+
+        $xml = $this->callArrives();
+
+        $this->assertStringContainsString('<Hangup', $xml);
+    }
+
+    public function test_a_fallback_chain_to_a_group_that_can_ring_still_rings_it(): void
+    {
+        $first = $this->loopGroup('2001');
+        $second = $this->loopGroup('2002', ringable: true);
+        $first->update(['fallback_ring_group_id' => $second->id]);
+        $this->fakeCloudonix();
+
+        $this->callArrives();
+
+        $this->assertSame(['1002'], $this->offered());
+    }
+
+    /** A simultaneous group whose only Forward member is refused (no rule), falling back to a ring group. */
+    private function loopGroup(string $forwardNumber, bool $ringable = false): RingGroup
+    {
+        $group = RingGroup::factory()->create([
+            'organization_id' => $this->org->id, 'strategy' => RingGroupStrategy::SIMULTANEOUS, 'ring_turns' => 1,
+            'fallback_action' => RingGroupFallbackAction::RING_GROUP,
+        ]);
+        $members = [$this->extension($forwardNumber, ExtensionType::FORWARD, ['forward_to' => '+12025550123'])];
+        if ($ringable) {
+            $members[] = $this->extension('1002', ExtensionType::USER);
+        }
+        foreach ($members as $i => $member) {
+            RingGroupMember::create(['ring_group_id' => $group->id, 'extension_id' => $member->id, 'priority' => $i + 1]);
+        }
+        $this->did->update(['routing_type' => 'ring_group', 'routing_config' => ['ring_group_id' => $group->id]]);
+
+        return $group;
+    }
+
+    private function campaignCall(string $target): string
+    {
+        $campaign = CallTrackingCampaign::factory()->forwardTo($target)->create(['organization_id' => $this->org->id]);
+        $did = DidNumber::factory()->create([
+            'organization_id' => $this->org->id, 'phone_number' => '+14155551234', 'status' => 'active',
+            'routing_type' => 'call_tracking', 'routing_config' => ['call_tracking_campaign_id' => $campaign->id],
+        ]);
+        CallTrackingNumber::factory()->create(['organization_id' => $this->org->id, 'call_tracking_campaign_id' => $campaign->id, 'did_number_id' => $did->id, 'status' => 'active']);
+
+        return $this->postJson(route('voice.route'), [
+            'From' => '+19875550111', 'To' => '+14155551234', 'Direction' => 'inbound',
+            'CallSid' => 'CA'.md5(uniqid()), 'Domain' => 'fgb.example.com',
+        ], ['Authorization' => 'Bearer '.self::API_KEY, 'Accept' => 'application/xml'])->assertOk()->getContent();
     }
 
     private function ringGroup(RingGroupStrategy $strategy, string $forwardTo, bool $withUser = true): RingGroup
