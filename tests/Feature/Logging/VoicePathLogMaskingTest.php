@@ -158,6 +158,13 @@ final class VoicePathLogMaskingTest extends TestCase
         $this->assertSame(self::MASKED_OUTSIDE_NUMBER, $this->contextOf('CallTransferService: Blind transfer')['destination']);
     }
 
+    public function test_the_web_phone_blind_transfer_request_logs_the_destination_masked(): void
+    {
+        $this->blindTransfer(self::OUTSIDE_NUMBER);
+
+        $this->assertSame(self::MASKED_OUTSIDE_NUMBER, $this->contextOf('Web Phone blind transfer requested')['destination']);
+    }
+
     public function test_a_transferred_queue_call_logs_the_destination_masked(): void
     {
         $this->blindTransfer(self::OUTSIDE_NUMBER);
