@@ -18,7 +18,9 @@ use App\Models\OutboundWhitelist;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
 use App\Scopes\OrganizationScope;
+use App\Services\VoiceRouting\OutboundRoutingService;
 use App\Services\VoiceRouting\Strategies\RingGroupRoutingStrategy;
+use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\Request;
@@ -284,7 +286,8 @@ class ForwardGateBreakAttemptsTest extends TestCase
         $this->assertStringContainsString('<Hangup', $this->callArrives());
     }
 
-    public function test_a_group_that_falls_back_to_a_ring_group_extension_pointing_back_at_it_answers_hangup(): void
+    /** The ring-group strategy has no group to ring from an extension destination, so it answers hangup on its own; the visited-group guard is not what ends this one. */
+    public function test_a_fallback_to_an_extension_of_type_ring_group_answers_hangup(): void
     {
         $group = $this->loopGroup('2001');
         $extension = $this->extension('2003', ExtensionType::RING_GROUP, ['ring_group_id' => $group->id]);
@@ -305,7 +308,8 @@ class ForwardGateBreakAttemptsTest extends TestCase
         $this->assertStringContainsString('<Hangup', $this->callArrives());
     }
 
-    public function test_a_group_that_falls_back_to_itself_after_its_members_were_tried_rings_them_again(): void
+    /** Calls handleFallback directly: the guard lets the first fallback of a not-yet-visited group through. The real routes are in RingGroupFallbackRouteLoopTest. */
+    public function test_handle_fallback_follows_a_first_self_fallback_once_before_the_guard_ends_it(): void
     {
         $group = RingGroup::factory()->create([
             'organization_id' => $this->org->id, 'strategy' => RingGroupStrategy::SEQUENTIAL, 'ring_turns' => 1,
@@ -318,6 +322,60 @@ class ForwardGateBreakAttemptsTest extends TestCase
         $xml = OrganizationScope::bypass(fn () => app(RingGroupRoutingStrategy::class)->handleFallback($group->fresh(), $request))->getContent();
 
         $this->assertStringContainsString('<Number>1002</Number>', $xml);
+    }
+
+    public function test_a_failed_whitelist_lookup_dials_nothing_for_a_sequential_member(): void
+    {
+        $this->failWhitelistLookups();
+        $this->ringGroup(RingGroupStrategy::SEQUENTIAL, '+12025550123');
+        $this->fakeCloudonix();
+
+        $xml = $this->callArrives();
+
+        $this->assertStringNotContainsString('<Dial', $xml);
+        $this->assertStringNotContainsString('12025550123', $xml);
+        $this->assertSame([], $this->offered());
+    }
+
+    public function test_a_failed_whitelist_lookup_offers_no_raw_value_for_simultaneous_members(): void
+    {
+        $this->failWhitelistLookups();
+        $this->extension('1003', ExtensionType::USER);
+        $group = $this->ringGroup(RingGroupStrategy::SIMULTANEOUS, '+12025550123');
+        foreach ([['1004', '+12025550124'], ['1005', '1003']] as $i => [$number, $target]) {
+            $member = $this->extension($number, ExtensionType::FORWARD, ['forward_to' => $target]);
+            RingGroupMember::create(['ring_group_id' => $group->id, 'extension_id' => $member->id, 'priority' => $i + 3]);
+        }
+        $this->fakeCloudonix();
+
+        $xml = $this->callArrives();
+
+        $this->assertStringNotContainsString('12025550123', $xml);
+        $this->assertStringNotContainsString('12025550124', $xml);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertStringNotContainsString('1202555012', json_encode($request->data()));
+        }
+    }
+
+    public function test_a_failed_whitelist_lookup_dials_nothing_for_a_call_tracking_forward(): void
+    {
+        $this->failWhitelistLookups();
+
+        $xml = $this->campaignCall('+12025550123');
+
+        $this->assertStringNotContainsString('<Dial', $xml);
+        $this->assertStringNotContainsString('12025550123', $xml);
+    }
+
+    /**
+     * A matching US rule exists, so only the failing lookup can keep the numbers from being dialed. Call it first in a
+     * test: the voice routing manager is built in setUp with the real lookup, so it is dropped here and rebuilt.
+     */
+    private function failWhitelistLookups(): void
+    {
+        OutboundWhitelist::factory()->create(['organization_id' => $this->org->id, 'destination_country' => 'US', 'destination_prefix' => null, 'outbound_trunk_name' => 't', 'status' => 'active']);
+        $this->app->forgetInstance(VoiceRoutingManager::class);
+        $this->partialMock(OutboundRoutingService::class, fn ($mock) => $mock->shouldReceive('findOutboundWhitelistEntry')->atLeast()->once()->andThrow(new \RuntimeException('lookup unavailable')));
     }
 
     /** Makes $from fall back to a load balancer with no assistants, which in turn falls back to $to. */

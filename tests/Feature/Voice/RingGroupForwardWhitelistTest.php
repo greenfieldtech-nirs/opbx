@@ -175,6 +175,20 @@ class RingGroupForwardWhitelistTest extends TestCase
         $this->assertNoSkipWarning($logged);
     }
 
+    public function test_sequential_forward_member_to_another_organizations_extension_is_neither_dialed_nor_routed(): void
+    {
+        Extension::factory()->create([
+            'organization_id' => Organization::factory()->create()->id, 'type' => ExtensionType::USER,
+            'status' => 'active', 'extension_number' => '1003',
+        ]);
+        $group = $this->group(RingGroupStrategy::SEQUENTIAL, '1003');
+
+        $xml = $this->sequentialAttempt($group);
+
+        $this->assertStringNotContainsString('<Number>1003</Number>', $xml);
+        $this->assertStringContainsString('<Number>1002</Number>', $xml);
+    }
+
     public function test_simultaneous_forward_member_to_another_organizations_extension_is_left_out(): void
     {
         Extension::factory()->create([
