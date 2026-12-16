@@ -16,6 +16,7 @@ import { useState,useMemo,useEffect } from 'react';
 import { useResourceInUse } from '@/components/ResourceInUseDialog';
 import { useQuery,useMutation,useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { showSaveWarnings, type WithWarnings } from '@/lib/saveWarnings';
 import { extensionsService } from '@/services/extensions.service';
 import { conferenceRoomsService,ringGroupsService,ivrMenusService,phoneNumbersService } from '@/services/createResourceService';
 import { callQueuesService } from '@/services/callQueues.service';
@@ -269,9 +270,10 @@ export default function ExtensionsComplete() {
   // Create mutation
   const createMutation = useMutation({
     mutationFn: (data: CreateExtensionRequest) => extensionsService.create(data),
-    onSuccess: () => {
+    onSuccess: (response: WithWarnings<{ data: Extension }>) => {
       void invalidateRoutingResources(queryClient);
       toast.success('Extension created successfully');
+      showSaveWarnings(response.warnings);
     },
     onError: (error: Error | unknown) => {
       const err = error as { response?: { data?: { errors?: Record<string, string[]>; message?: string; error?: { message?: string } } } };
@@ -291,9 +293,10 @@ export default function ExtensionsComplete() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateExtensionRequest }) =>
       extensionsService.update(id, data),
-    onSuccess: () => {
+    onSuccess: (response: WithWarnings<{ data: Extension }>) => {
       void invalidateRoutingResources(queryClient);
       toast.success('Extension updated successfully');
+      showSaveWarnings(response.warnings);
     },
     onError: (error: Error | unknown) => {
       const err = error as { response?: { data?: { errors?: Record<string, string[]>; message?: string; error?: { message?: string } } } };
