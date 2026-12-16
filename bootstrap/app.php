@@ -92,12 +92,30 @@ return Application::configure(basePath: dirname(__DIR__))
             prepend: ApplyOperateAsOrganization::class,
         );
 
-        // DO NOT add EnforceApiKeyScope to the priority list. It must keep its
-        // route-group position, which runs AFTER auth:sanctum (so $request->user()
-        // is populated) and BEFORE controllers/model-binding. If it were pulled
-        // ahead of Authenticate, user() would be null, every request would fall
-        // through its `! instanceof ApiKey` guard, and scope enforcement would be
-        // silently bypassed for all keys.
+        // EnforceApiKeyScope must run before route-model binding: otherwise a key without
+        // the grant gets 404 for an unknown id and 403 for an existing one. It stays AFTER
+        // Authenticate (an earlier priority slot), so $request->user() is populated; ahead
+        // of it, every request would skip the `! instanceof ApiKey` guard and bypass scoping.
+        $middleware->prependToPriorityList(
+            before: SubstituteBindings::class,
+            prepend: EnforceApiKeyScope::class,
+        );
+
+        // The per-organization limiter stays ahead of the scope check so refused key requests
+        // still count toward the organization's limit. It reads the (operate-as) principal,
+        // so it follows ApplyOperateAsOrganization. Registered after the block above because
+        // its anchor must already be in the priority list.
+        $middleware->prependToPriorityList(
+            before: EnforceApiKeyScope::class,
+            prepend: RateLimitPerOrganization::class,
+        );
+
+        // The limiter needs a resolved organization: a user without one must get tenant.scope's
+        // 403, not the limiter's 400. It does no id lookup, so running before binding leaks nothing.
+        $middleware->prependToPriorityList(
+            before: RateLimitPerOrganization::class,
+            prepend: EnsureTenantScope::class,
+        );
 
         // Configure authentication to return JSON for API routes instead of redirecting
         $middleware->redirectGuestsTo(function ($request) {

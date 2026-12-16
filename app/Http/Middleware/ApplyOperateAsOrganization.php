@@ -40,9 +40,10 @@ use Symfony\Component\HttpFoundation\Response;
  *   calls save() on it, so the platform owner's real row is never mutated.
  * - The bare header (without a platform-manager token) is inert.
  *
- * Placement: registered in the main authenticated API group AFTER `tenant.scope`
- * and BEFORE `rate_limit_org:api`, so the real user has already been resolved
- * and status-checked before we swap in the effective user.
+ * Placement: the priority list in bootstrap/app.php fixes the real order:
+ * auth:sanctum, this middleware, `tenant.scope`, `rate_limit_org:api`,
+ * `enforce.api.key.scope`, then route-model binding, so the effective user is in
+ * place before the tenant check, the limiter, the scope check and binding read it.
  */
 class ApplyOperateAsOrganization
 {

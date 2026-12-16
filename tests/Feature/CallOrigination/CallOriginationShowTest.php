@@ -117,6 +117,23 @@ final class CallOriginationShowTest extends TestCase
         $this->show($token, $call->uuid)->assertForbidden();
     }
 
+    public function test_a_key_without_the_grant_gets_identical_403_bodies_for_every_id(): void
+    {
+        $existing = CallOrigination::factory()->create(['organization_id' => $this->org->id]);
+        $foreign = CallOrigination::factory()->create(['organization_id' => Organization::factory()]);
+        $token = $this->keyWith([['resource' => 'business-hours', 'level' => 'write']])[1];
+
+        $bodies = [
+            $this->show($token, $existing->uuid)->assertForbidden()->getContent(),
+            $this->show($token, '3f1c2d4e-0000-4000-8000-000000000000')->assertForbidden()->getContent(),
+            $this->show($token, $foreign->uuid)->assertForbidden()->getContent(),
+            $this->show($token, 'not-a-uuid')->assertForbidden()->getContent(),
+        ];
+
+        $this->assertCount(1, array_unique($bodies));
+        $this->assertStringNotContainsString($existing->uuid, $bodies[0]);
+    }
+
     /** Reads the registered route, so renaming it breaks the grant tests instead of leaving them green. */
     private function assertShowRouteGrantsCallOriginations(): void
     {
