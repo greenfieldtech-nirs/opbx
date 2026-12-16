@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Tests\Feature\Voice;
 
 use App\Http\Requests\Voice\IvrInputRequest;
+use App\Http\Requests\Voice\RingGroupCallbackRequest;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\IvrMenu;
 use App\Models\Organization;
 use App\Services\IvrStateService;
+use App\Services\VoiceRouting\OutboundCallerIdResolver;
 use App\Services\VoiceRouting\Strategies\IvrRoutingStrategy;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -83,6 +85,15 @@ final class IvrNoInputTest extends TestCase
         $this->assertTrue(Validator::make($base, $rules)->passes());
         $this->assertTrue(Validator::make($base + ['Digits' => null], $rules)->passes());
         $this->assertFalse(Validator::make($base + ['Digits' => 'abc'], $rules)->passes());
+    }
+
+    public function test_a_call_placed_without_a_caller_id_passes_the_follow_up_requests(): void
+    {
+        $call = ['CallSid' => 'CA1', 'From' => OutboundCallerIdResolver::NO_CALLER_ID, 'To' => '+15550002', 'ring_group_id' => 1];
+
+        $this->assertTrue(Validator::make($call, (new IvrInputRequest)->rules())->passes());
+        $this->assertTrue(Validator::make($call, (new RingGroupCallbackRequest)->rules())->passes());
+        $this->assertFalse(Validator::make(['From' => 'abc'] + $call, (new RingGroupCallbackRequest)->rules())->passes());
     }
 
     public function test_menu_gather_reports_empty_input_back(): void
