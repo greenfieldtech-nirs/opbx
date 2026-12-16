@@ -13,6 +13,7 @@ use App\Models\OutboundWhitelist;
 use App\Models\QueueCall;
 use App\Services\CloudonixClient\CloudonixCallsClient;
 use App\Services\PhoneNumberService;
+use App\Services\VoiceRouting\VoiceRoutingCacheService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Cache;
@@ -461,6 +462,17 @@ class SharedLogMaskingTest extends TestCase
         $message = 'InboundRoutingService: Checking for DID';
         $this->assertLogged($message);
         $this->assertSame('***0123', $this->contexts[$message]['to']);
+        $this->assertNoFullNumberLoggedAtAnyLevel(self::ROUTED_DIGITS);
+    }
+
+    public function test_cache_failure_warning_masks_the_number_in_the_exception_message(): void
+    {
+        $org = $this->voiceOrg();
+        Cache::shouldReceive('remember')->andThrow(new \RuntimeException('cache down for '.self::ROUTED_NUMBER));
+
+        app(VoiceRoutingCacheService::class)->getExtension($org->id, self::ROUTED_NUMBER);
+
+        $this->assertLogged('Voice routing cache: Cache unavailable, falling back to database');
         $this->assertNoFullNumberLoggedAtAnyLevel(self::ROUTED_DIGITS);
     }
 
