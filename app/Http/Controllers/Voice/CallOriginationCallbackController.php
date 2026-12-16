@@ -181,8 +181,9 @@ class CallOriginationCallbackController extends Controller
     }
 
     /**
-     * Ends the connected row with the refusal. A fault in the write or its log line is logged (class and id only)
-     * and the answer stays unavailable with no Dial (T-050 N-4).
+     * Ends the connected row with the refusal. A fault in the write is logged (class and id only). A fault in the
+     * info log line goes to report(), which records the exception itself (message and trace). Either way the answer
+     * stays unavailable with no Dial (T-050 N-4).
      */
     private function recordRefusal(CallOrigination $call, CallOriginationOutcome $refusal): void
     {
@@ -202,6 +203,7 @@ class CallOriginationCallbackController extends Controller
         try {
             Log::info('Call origination connect refused: no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
         } catch (Throwable $e) {
+            // The log channel just failed, so it is not used again; report() goes to the exception handler's own sinks.
             report($e);
         }
     }
