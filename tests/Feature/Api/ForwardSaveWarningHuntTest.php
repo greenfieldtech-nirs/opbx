@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\ApiKeyService;
 use App\Services\CloudonixClient\CloudonixSubscriberService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -102,12 +103,55 @@ final class ForwardSaveWarningHuntTest extends TestCase
             'extension_number' => '2001', 'type' => 'forward', 'status' => 'active',
             'configuration' => ['forward_to' => '+12025550123'],
         ])->assertCreated()->assertJsonMissingPath('warnings');
+    }
 
-        $this->rule($this->org);
-        $this->withToken($token)->postJson('/api/v1/extensions', [
-            'extension_number' => '2002', 'type' => 'forward', 'status' => 'active',
-            'configuration' => ['forward_to' => '+12025550123'],
-        ])->assertCreated()->assertJsonMissingPath('warnings');
+    public function test_another_organizations_rule_does_not_suppress_a_campaign_warning(): void
+    {
+        $this->actAsOwner();
+        $this->rule(Organization::factory()->create());
+        $payload = ['name' => 'C', 'destination_type' => 'forward', 'destination_config' => ['forward_to' => '+12025550123']];
+
+        $id = $this->postJson('/api/v1/call-tracking-campaigns', $payload)
+            ->assertCreated()
+            ->assertJsonPath('warnings.0.code', self::CODE)
+            ->json('data.id');
+
+        $this->putJson("/api/v1/call-tracking-campaigns/{$id}", ['destination_config' => ['forward_to' => '+12025550199']])
+            ->assertOk()
+            ->assertJsonPath('warnings.0.code', self::CODE);
+    }
+
+    public function test_campaign_save_without_whitelist_read_gets_no_warning_on_create_and_update(): void
+    {
+        // No real role has save without whitelist read (OutboundWhitelistPolicy::viewAny is true for all roles),
+        // so the gate is forced off to prove the campaign controller honours it on both verbs.
+        $this->actAsOwner();
+        $payload = ['name' => 'C', 'destination_type' => 'forward', 'destination_config' => ['forward_to' => '+12025550123']];
+
+        $control = $this->postJson('/api/v1/call-tracking-campaigns', $payload)
+            ->assertCreated()
+            ->assertJsonPath('warnings.0.code', self::CODE)
+            ->json('data.id');
+
+        Gate::before(fn ($user, string $ability, array $arguments) => $ability === 'viewAny' && ($arguments[0] ?? null) === OutboundWhitelist::class ? false : null);
+
+        $this->postJson('/api/v1/call-tracking-campaigns', ['name' => 'C2'] + $payload)
+            ->assertCreated()
+            ->assertJsonMissingPath('warnings');
+        $this->putJson("/api/v1/call-tracking-campaigns/{$control}", ['destination_config' => ['forward_to' => '+12025550199']])
+            ->assertOk()
+            ->assertJsonMissingPath('warnings');
+    }
+
+    public function test_extension_update_without_whitelist_read_gets_no_warning(): void
+    {
+        $this->actAsOwner();
+        $ext = $this->forward('1001');
+        Gate::before(fn ($user, string $ability, array $arguments) => $ability === 'viewAny' && ($arguments[0] ?? null) === OutboundWhitelist::class ? false : null);
+
+        $this->putJson("/api/v1/extensions/{$ext->id}", ['configuration' => ['forward_to' => '+12025550123']])
+            ->assertOk()
+            ->assertJsonMissingPath('warnings');
     }
 
     public function test_target_without_plus_matches_a_plus_free_rule_prefix_so_no_warning(): void
