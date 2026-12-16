@@ -12,6 +12,7 @@ use App\Services\CallQueue\QueueCallLifecycleService;
 use App\Services\CloudonixClient\CloudonixCallsClient;
 use App\Services\CloudonixSettingsResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 
@@ -301,7 +302,7 @@ final class AttendedTransferService
             'consult_token' => (string) $consult->session_token,
             'mode' => $move['mode'],
             'from_extension' => $from->extension_number,
-            'target' => $target,
+            'target' => PhoneNumberMask::mask($target),
         ] + $outcome + ['caller_moved' => false]);
     }
 }

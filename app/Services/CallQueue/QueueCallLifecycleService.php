@@ -13,6 +13,7 @@ use App\Models\QueueCall;
 use App\Models\SessionUpdate;
 use App\Scopes\OrganizationScope;
 use App\Services\VoiceRouting\RingGroupConferenceService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
@@ -427,7 +428,7 @@ class QueueCallLifecycleService
             'queue_call_id' => $queueCall->id,
             'call_id' => $queueCall->call_id,
             'agent_user_id' => $agentUserId,
-            'transferred_to' => $destination,
+            'transferred_to' => PhoneNumberMask::mask($destination),
         ]);
     }
 

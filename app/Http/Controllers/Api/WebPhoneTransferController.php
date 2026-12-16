@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Scopes\OrganizationScope;
 use App\Services\VoiceRouting\AttendedTransferService;
 use App\Services\VoiceRouting\CallTransferService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -91,7 +92,7 @@ final class WebPhoneTransferController extends Controller
             'user_id' => $user->id,
             'organization_id' => $user->organization_id,
             'extension_number' => $extension->extension_number,
-            'destination' => $input['destination'],
+            'destination' => PhoneNumberMask::mask($input['destination']),
             'transferred' => $transferred,
             'security_event' => true,
         ]);
