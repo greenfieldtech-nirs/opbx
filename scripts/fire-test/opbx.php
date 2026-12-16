@@ -257,7 +257,7 @@ $result = OrganizationScope::bypass(fn () => match ($command) {
         ->map(fn ($call) => $as('owner', 'DELETE', "/api/v1/session-updates/{$call->session_id}/disconnect")->getStatusCode()),
     'leftover' => [
         'live' => app(ActiveCallsService::class)->forOrganization($org, null)->count(),
-        'waiting' => DB::table('queue_calls')->where('organization_id', $org)->where('entered_at', '>=', $a)->whereNull('ended_at')->count(),
+        'waiting' => DB::table('queue_calls')->where('organization_id', $org)->where('entered_at', '>=', $a)->whereNull('disposition')->count(),
         'failed_jobs' => DB::table('failed_jobs')->where('failed_at', '>=', $a)->count(),
     ],
     default => exit("Unknown command.\n"),
