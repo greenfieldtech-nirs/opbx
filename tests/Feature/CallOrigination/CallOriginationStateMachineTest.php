@@ -286,6 +286,21 @@ class CallOriginationStateMachineTest extends TestCase
         $this->assertNotNull($call->ended_at);
     }
 
+    /** Cloudonix puts the failure of one dialed phone (a ring group member) on the whole session, and the call goes on. */
+    public function test_a_failed_phone_after_the_answer_does_not_end_the_call_but_the_deletion_does(): void
+    {
+        $call = $this->placingCall(null, 'connected');
+
+        foreach (['congestion', 'error', 'busy', 'cancel'] as $status) {
+            $this->postStatus($call, ['status' => $status, 'action' => 'updated', 'token' => $call->session_token])->assertNoContent();
+            $this->assertSame(CallOriginationStatus::CONNECTED, $call->fresh()->status, $status);
+        }
+
+        $this->postStatus($call, ['status' => 'congestion', 'action' => 'deleted', 'token' => $call->session_token])->assertNoContent();
+        $this->assertSame(CallOriginationStatus::ENDED, $call->fresh()->status);
+        $this->assertSame(CallOriginationOutcome::ANSWERED, $call->fresh()->outcome);
+    }
+
     public function test_a_ringing_status_moves_a_placing_row_forward_but_never_backwards(): void
     {
         $placing = $this->placingCall();
