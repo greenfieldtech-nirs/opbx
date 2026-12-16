@@ -13,6 +13,7 @@ use App\Services\CloudonixClient\CloudonixCallsClient;
 use App\Services\CloudonixSettingsResolver;
 use App\Services\ConferenceLegLinks;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 
@@ -188,7 +189,7 @@ final class CallTransferService
             'caller_token' => $callerToken,
             'mode' => $mode,
             'from_extension' => $from->extension_number,
-            'destination' => $destination,
+            'destination' => PhoneNumberMask::mask($destination),
             'transferred' => $transferred,
         ]);
 
