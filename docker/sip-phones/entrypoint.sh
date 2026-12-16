@@ -5,7 +5,7 @@ set -eu
 umask 077
 mkdir -p /root/.baresip
 # Cloudonix takes SIP over UDP only. A REGISTER every 30 s also keeps the NAT path open, so calls can reach the phone.
-printf '<sip:%s@%s;transport=udp>;auth_user=%s;auth_pass=%s;regint=%s;answermode=auto;audio_codecs=opus/48000/2,pcmu/8000/1,pcma/8000/1\n' \
+printf '<sip:%s@%s;transport=udp>;auth_user=%s;auth_pass=%s;regint=%s;answermode=auto;dtmfmode=info;audio_codecs=opus/48000/2,pcmu/8000/1,pcma/8000/1\n' \
     "$SIP_USER" "$SIP_DOMAIN" "$SIP_USER" "$SIP_PASSWORD" "${SIP_REGINT:-30}" > /root/.baresip/accounts
 cat > /root/.baresip/config <<CONF
 module_path /usr/lib/baresip/modules
