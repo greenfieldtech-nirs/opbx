@@ -53,6 +53,8 @@ If no rule matches, the caller hears "Outbound calls to this destination are not
 
 A [Web Phone](/opbx/modules/web-phone#transfer-a-call) transfer to an outside number is checked the same way, as if the transferring extension had dialled the number, and uses the same caller ID rules.
 
+A forward to an outside number is checked against the same rules when a call comes in. Without a matching active rule the forward is saved with a warning and skipped when a call arrives. Add a rule for the destination country before you rely on the forward. See [Extensions](/opbx/modules/extensions) and [Ring Groups](/opbx/modules/ring-groups).
+
 ### Example
 
 | Rule | Country | Prefix | Trunk |
