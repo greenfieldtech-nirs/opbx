@@ -42,6 +42,12 @@ class QueuePollController extends Controller
 
     public function handle(QueueCallbackRequest $request): Response
     {
+        // A webhook has no user: strategies run unscoped, like VoiceRoutingController does.
+        return OrganizationScope::bypass(fn () => $this->poll($request));
+    }
+
+    private function poll(QueueCallbackRequest $request): Response
+    {
         Log::info('QueuePollController: hold-loop poll', [
             'session_token' => $request->input('Session') ?? $request->input('token'),
             'queue_id' => $request->input('queue_id'),
