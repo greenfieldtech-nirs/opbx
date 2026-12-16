@@ -61,6 +61,12 @@ class AlbsFollowThroughController extends Controller
      */
     public function handle(Request $request): Response
     {
+        // A webhook has no user: strategies run unscoped, like VoiceRoutingController does.
+        return OrganizationScope::bypass(fn () => $this->followThrough($request));
+    }
+
+    private function followThrough(Request $request): Response
+    {
         $requestId = $this->getRequestId();
 
         // Log all incoming request data for debugging

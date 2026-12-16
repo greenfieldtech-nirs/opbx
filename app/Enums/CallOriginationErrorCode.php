@@ -14,8 +14,6 @@ enum CallOriginationErrorCode: string
     case EXTERNAL_ORIGIN_NOT_PERMITTED = 'external_origin_not_permitted';
     case UNKNOWN_EXTENSION = 'unknown_extension';
     case INVALID_NUMBER = 'invalid_number';
-    case EXTENSION_INACTIVE = 'extension_inactive';
-    case EXTENSION_TYPE_CANNOT_ORIGINATE = 'extension_type_cannot_originate';
     case SAME_ORIGIN_AND_DESTINATION = 'same_origin_and_destination';
     case VOICE_NOT_CONFIGURED = 'voice_not_configured';
     case ORIGIN_NOT_ALLOWED = 'origin_not_allowed';

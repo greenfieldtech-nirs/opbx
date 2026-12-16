@@ -46,39 +46,48 @@ class CallOriginationService
             throw CallOriginationException::sameOriginAndDestination();
         }
 
-        [$originNumber, $originType, $capSeconds] = $this->originLeg($organizationId, $classifiedOrigin);
-        [$destinationNumber, $destinationType] = $this->destinationLeg($key, $classifiedDestination);
-
         // Ahead of every limit (T-019): a replay must not be refused by, or counted against, a limit.
-        $placeNew = fn (): CallOrigination => $this->placeNew($key, $originNumber, $originType, $capSeconds, $destinationNumber, $destinationType);
+        $placeNew = fn (): CallOrigination => $this->placeNew($key, $classifiedOrigin, $classifiedDestination);
 
         return $idempotencyKey === null
             ? [$placeNew(), false]
             : $this->idempotency->replayOrPlace($key, $idempotencyKey, $classifiedOrigin, $classifiedDestination, $placeNew);
     }
 
-    private function placeNew(
-        ApiKey $key,
-        string $originNumber,
-        CallOriginationPartyType $originType,
-        int $capSeconds,
-        string $destinationNumber,
-        CallOriginationPartyType $destinationType,
-    ): CallOrigination {
+    /**
+     * Every refusal that does not depend on an extension is decided before the extensions are looked up, so
+     * "unknown_extension" is the same answer for either leg, and a refused or replayed request reveals nothing about them.
+     */
+    private function placeNew(ApiKey $key, ClassifiedValue $origin, ClassifiedValue $destination): CallOrigination
+    {
         // Before the row exists: a refusal here must leave nothing behind.
         $this->requireVoiceConfigured($key->organization_id);
+        if ($origin->kind !== OriginationValueKind::EXTENSION) {
+            $this->requirePlaceableOutsideOrigin($key->organization_id, $origin);
+        }
 
         // Lock order is fixed: idempotency (held by the caller), then limits (taken inside admit).
-        // The extension's own numbers, not the request strings: the lookup collation is not byte-exact (SR-22).
-        $call = $this->limiter->admit($key->organization_id, function () use ($key, $originNumber, $originType, $capSeconds, $destinationNumber, $destinationType): CallOrigination {
+        $call = $this->limiter->admit($key->organization_id, function () use ($key, $origin, $destination): CallOrigination {
+            // Both lookups run before either leg is decided, so the answer and the cost do not say which leg failed.
+            $originExtension = $this->extensionFor($key, $origin);
+            $destinationExtension = $this->extensionFor($key, $destination);
+            $originUsable = $origin->kind !== OriginationValueKind::EXTENSION
+                || ($originExtension !== null && $this->canOriginate($originExtension));
+            $destinationUsable = $destination->kind !== OriginationValueKind::EXTENSION
+                || ($destinationExtension !== null && $this->canBeDialed($key, $destinationExtension));
+            if (! $originUsable || ! $destinationUsable) {
+                throw CallOriginationException::unknownExtension();
+            }
+
+            // The extension's own numbers, not the request strings: the lookup collation is not byte-exact (SR-22).
             $call = new CallOrigination([
                 'organization_id' => $key->organization_id,
                 'api_key_id' => $key->id,
-                'origin_type' => $originType,
-                'destination_type' => $destinationType,
-                'origin' => $originNumber,
-                'destination' => $destinationNumber,
-                'call_cap_seconds' => $capSeconds,
+                'origin_type' => $originExtension !== null ? CallOriginationPartyType::EXTENSION : CallOriginationPartyType::EXTERNAL,
+                'destination_type' => $this->destinationType($destination),
+                'origin' => $originExtension?->extension_number ?? $origin->number,
+                'destination' => $destinationExtension?->extension_number ?? $destination->number,
+                'call_cap_seconds' => OriginationConfig::atLeastOne($originExtension !== null ? 'max_call_seconds' : 'max_external_call_seconds'),
             ]);
             // Not fillable (only the state machine moves it), so set explicitly rather than rely on the column default.
             $call->status = CallOriginationStatus::QUEUED;
@@ -153,89 +162,55 @@ class CallOriginationService
     }
 
     /**
-     * Checks the origin and returns the number to store, its party type and the call's time cap.
+     * The POST's early answer; the job decides again with its own lookup before the origin is rung.
      * An own DID is not a placeable origin: refused like "no rule".
-     *
-     * @return array{0: string, 1: CallOriginationPartyType, 2: int}
      */
-    private function originLeg(int $organizationId, ClassifiedValue $origin): array
+    private function requirePlaceableOutsideOrigin(int $organizationId, ClassifiedValue $origin): void
     {
-        return match ($origin->kind) {
-            OriginationValueKind::EXTENSION => [
-                $this->originExtension($organizationId, $origin)->extension_number,
-                CallOriginationPartyType::EXTENSION,
-                OriginationConfig::atLeastOne('max_call_seconds'),
-            ],
-            OriginationValueKind::EXTERNAL => [
-                $this->externalOrigin($organizationId, $origin),
-                CallOriginationPartyType::EXTERNAL,
-                OriginationConfig::atLeastOne('max_external_call_seconds'),
-            ],
-            default => throw CallOriginationException::originNotAllowed(),
-        };
-    }
+        if ($origin->kind !== OriginationValueKind::EXTERNAL) {
+            throw CallOriginationException::originNotAllowed();
+        }
 
-    /** The POST's early answer; the job decides again with its own lookup before the origin is rung. */
-    private function externalOrigin(int $organizationId, ClassifiedValue $origin): string
-    {
-        $refusal = $this->outsideLegs->evaluateOrigin($organizationId, $origin->number)->refusal;
-
-        return match ($refusal) {
-            null => $origin->number,
+        match ($this->outsideLegs->evaluateOrigin($organizationId, $origin->number)->refusal) {
+            null => null,
             CallOriginationOutcome::ORIGIN_BLOCKED => throw CallOriginationException::originBlocked(),
             CallOriginationOutcome::OUTBOUND_ROUTE_MISCONFIGURED => throw CallOriginationException::outboundRouteMisconfigured('origin'),
             default => throw CallOriginationException::originNotAllowed(),
         };
     }
 
-    private function originExtension(int $organizationId, ClassifiedValue $origin): Extension
-    {
-        $extension = $this->extensionOf($organizationId, $origin, 'origin');
-
-        return match (true) {
-            ! $this->authorization->originExtensionIsActive($extension) => throw CallOriginationException::extensionInactive('origin'),
-            ! $this->authorization->originExtensionTypeCanCall($extension) => throw CallOriginationException::extensionTypeCannotOriginate('origin'),
-            default => $extension,
-        };
-    }
-
     /**
-     * Checks the destination and returns the number to store and its party type.
      * An own active DID needs no whitelist rule: the connect step routes it like an inbound call to that DID.
-     *
-     * @return array{0: string, 1: CallOriginationPartyType}
+     * An external destination gets no whitelist or blacklist check at the POST: the job decides it (ADR-0005 decision 1).
      */
-    private function destinationLeg(ApiKey $key, ClassifiedValue $destination): array
+    private function destinationType(ClassifiedValue $destination): CallOriginationPartyType
     {
         return match ($destination->kind) {
-            OriginationValueKind::EXTENSION => [$this->destinationExtension($key, $destination)->extension_number, CallOriginationPartyType::EXTENSION],
-            // No whitelist or blacklist check at the POST: the job decides it (ADR-0005 decision 1).
-            OriginationValueKind::EXTERNAL => [$destination->number, CallOriginationPartyType::EXTERNAL],
-            OriginationValueKind::OWN_DID => [$destination->number, CallOriginationPartyType::OWN_DID],
+            OriginationValueKind::EXTENSION => CallOriginationPartyType::EXTENSION,
+            OriginationValueKind::OWN_DID => CallOriginationPartyType::OWN_DID,
+            OriginationValueKind::EXTERNAL => CallOriginationPartyType::EXTERNAL,
             OriginationValueKind::INVALID => throw CallOriginationException::invalidNumber('destination'),
         };
     }
 
-    private function destinationExtension(ApiKey $key, ClassifiedValue $destination): Extension
+    /** Scoped to the organization: another organization's extension is as absent as one that exists nowhere. Null for a phone number. */
+    private function extensionFor(ApiKey $key, ClassifiedValue $value): ?Extension
     {
-        $extension = $this->extensionOf($key->organization_id, $destination, 'destination');
-
-        if (! $extension->isActive()) {
-            throw CallOriginationException::extensionInactive('destination');
-        }
-
-        // These types dial outward by configuration, so they carry the external grant too (owner decision, T-013 F-1).
-        if ($this->authorization->destinationDialsOutward($extension)) {
-            $this->requireExternalGrant($key);
-        }
-
-        return $extension;
+        return $value->kind === OriginationValueKind::EXTENSION
+            ? $this->authorization->extensionNumbered($key->organization_id, $value->number)
+            : null;
     }
 
-    /** Scoped to the organization: another organization's extension answers exactly like one that exists nowhere. */
-    private function extensionOf(int $organizationId, ClassifiedValue $value, string $field): Extension
+    private function canOriginate(Extension $extension): bool
     {
-        return $this->authorization->extensionNumbered($organizationId, $value->number) ?? throw CallOriginationException::unknownExtension($field);
+        return $this->authorization->originExtensionIsActive($extension) && $this->authorization->originExtensionTypeCanCall($extension);
+    }
+
+    /** Active, and if it dials outward, the key needs the external grant (owner decision, T-013 F-1). */
+    private function canBeDialed(ApiKey $key, Extension $extension): bool
+    {
+        return $extension->isActive()
+            && (! $this->authorization->destinationDialsOutward($extension) || $this->authorization->hasExternalGrant($key));
     }
 
     /** Missing credentials are a configuration refusal at the POST, not a job outcome. */

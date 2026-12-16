@@ -247,8 +247,8 @@ final class OriginateCallM1Test extends TestCase
 
         $this->originate($this->grantedToken())
             ->assertStatus(422)
-            ->assertJsonPath('error.code', 'extension_inactive')
-            ->assertJsonPath('error.details.field', 'destination');
+            ->assertJsonPath('error.code', 'unknown_extension')
+            ->assertJsonPath('error.details', null);
         $this->assertNoProviderRequest();
         $this->assertSame(0, CallOrigination::count());
     }

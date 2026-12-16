@@ -52,7 +52,7 @@ class ForwardRoutingStrategy implements RoutingStrategy
         );
 
         // Case 1: External phone number (E.164 format, starts with +)
-        if (preg_match('/^\+[1-9]\d{6,14}$/', $forwardTo)) {
+        if ($this->forwardPolicy->isDialableE164($forwardTo)) {
             return response(
                 CxmlBuilder::simpleDial($forwardTo, null, null, null, null, $recording->record, $recording->recordingStatusCallback),
                 200,
