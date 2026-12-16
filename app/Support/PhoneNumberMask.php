@@ -51,7 +51,8 @@ final class PhoneNumberMask
      */
     public static function maskInText(string $text): string
     {
-        return preg_replace_callback(self::NUMBER_PATTERN, fn (array $m) => self::mask($m[0]), $text) ?? self::REDACTED;
+        // The /u pattern fails on invalid UTF-8; scrub it so one bad byte does not blank the text.
+        return preg_replace_callback(self::NUMBER_PATTERN, fn (array $m) => self::mask($m[0]), mb_scrub($text, 'UTF-8')) ?? self::REDACTED;
     }
 
     /**

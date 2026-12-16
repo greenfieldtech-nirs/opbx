@@ -106,6 +106,22 @@ class UncaughtQueryExceptionLogTest extends TestCase
         $this->assertStringContainsString('UncaughtQueryExceptionLogTest.php', $written);
     }
 
+    /** @return array<string, array{string}> */
+    public static function fileChannels(): array
+    {
+        return ['single' => ['single'], 'daily' => ['daily']];
+    }
+
+    #[DataProvider('fileChannels')]
+    public function test_a_placeholder_is_filled_before_the_mask_runs(string $channel): void
+    {
+        Log::channel($channel)->info('dialed {to}', ['to' => self::DIGITS]);
+
+        $line = strtok($this->written($channel), "\n");
+        $this->assertStringContainsString('dialed ***0123', $line);
+        $this->assertStringNotContainsString('dialed '.self::DIGITS, $line);
+    }
+
     public function test_single_keeps_a_readable_stack_trace(): void
     {
         Log::channel('single')->error('lookup failed', ['exception' => $this->queryException()]);

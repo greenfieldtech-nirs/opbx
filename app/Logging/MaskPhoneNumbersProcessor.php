@@ -14,12 +14,12 @@ use Throwable;
  * values of the context, so a failed query that carries a dialed number cannot write
  * it to a log.
  *
- * Only the context keys `exception`, `error`, `message` and `reason` are touched, at any
- * depth. Every other value keeps its call-site masking.
+ * Only the context keys in TEXT_KEYS are touched, at any depth, plus any exception under
+ * any key. Every other value keeps its call-site masking.
  */
 class MaskPhoneNumbersProcessor implements ProcessorInterface
 {
-    private const TEXT_KEYS = ['exception', 'error', 'message', 'reason'];
+    private const TEXT_KEYS = ['exception', 'exception_message', 'error', 'message', 'reason', 'trace'];
 
     private const FAILED = '[redacted]';
 
@@ -30,9 +30,9 @@ class MaskPhoneNumbersProcessor implements ProcessorInterface
                 message: PhoneNumberMask::maskInText($record->message),
                 context: $this->maskArray($record->context, false),
             );
-        } catch (Throwable) {
+        } catch (Throwable $e) {
             // A log call must never fail because of masking: keep the level, drop the text.
-            return $record->with(message: self::FAILED, context: []);
+            return $record->with(message: self::FAILED, context: ['masking_failed' => $e::class]);
         }
     }
 
@@ -55,10 +55,11 @@ class MaskPhoneNumbersProcessor implements ProcessorInterface
     {
         return match (true) {
             is_array($value) => $this->maskArray($value, $underTextKey),
-            ! $underTextKey => $value,
-            is_string($value) => PhoneNumberMask::maskInText($value),
             $value instanceof Throwable => $this->maskThrowable($value),
-            default => $value,
+            ! $underTextKey || $value === null || is_bool($value) => $value,
+            is_string($value), $value instanceof \Stringable => PhoneNumberMask::maskInText((string) $value),
+            is_object($value) => PhoneNumberMask::maskInText(json_encode($value, JSON_PARTIAL_OUTPUT_ON_ERROR) ?: $value::class),
+            default => strlen((string) $value) >= 7 ? PhoneNumberMask::maskInText((string) $value) : $value,
         };
     }
 
@@ -73,7 +74,7 @@ class MaskPhoneNumbersProcessor implements ProcessorInterface
         $masked = [
             'class' => $e::class,
             'message' => PhoneNumberMask::maskInText($e->getMessage()),
-            'code' => (int) $e->getCode(),
+            'code' => $e->getCode(),
             'file' => $e->getFile().':'.$e->getLine(),
             'trace' => array_map(
                 fn (array $frame): string => PhoneNumberMask::maskInText(sprintf(
