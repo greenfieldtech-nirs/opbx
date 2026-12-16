@@ -12,8 +12,11 @@ use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Models\User;
+use App\Services\ApiKeyService;
 use App\Services\CloudonixClient\CloudonixSubscriberService;
+use App\Services\VoiceRouting\OutboundRoutingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -165,5 +168,78 @@ final class ForwardSaveWarningTest extends TestCase
         $this->postJson('/api/v1/extensions', $this->forwardPayload('2001', '+12025550123'))->assertCreated();
 
         Log::shouldNotHaveReceived('warning', fn (string $message): bool => str_contains($message, 'Forward skipped'));
+    }
+
+    /** @param  list<string>  $resources */
+    private function actAsKeyWith(array $resources): void
+    {
+        // Drop the owner set in setUp so the request authenticates by the key's token.
+        $this->app['auth']->forgetGuards();
+        $this->app['auth']->setDefaultDriver(config('auth.defaults.guard'));
+
+        [, $token] = app(ApiKeyService::class)->create(
+            organizationId: $this->org->id,
+            name: 'k',
+            permissions: array_map(fn (string $resource): array => ['resource' => $resource, 'level' => 'write'], $resources),
+            createdBy: null,
+        );
+        $this->withToken($token);
+    }
+
+    private function campaignPayload(): array
+    {
+        return ['name' => 'C', 'destination_type' => 'forward', 'destination_config' => ['forward_to' => '+12025550123']];
+    }
+
+    public function test_key_without_whitelist_read_saves_an_extension_with_no_warning(): void
+    {
+        $this->actAsKeyWith(['extensions']);
+
+        $id = $this->postJson('/api/v1/extensions', $this->forwardPayload('2001', '+12025550123'))
+            ->assertCreated()
+            ->assertJsonMissingPath('warnings')
+            ->json('data.id');
+
+        $this->putJson("/api/v1/extensions/{$id}", ['configuration' => ['forward_to' => '+12025550199']])
+            ->assertOk()
+            ->assertJsonMissingPath('warnings');
+    }
+
+    public function test_key_with_whitelist_read_gets_the_extension_warning(): void
+    {
+        $this->actAsKeyWith(['extensions', 'outbound-whitelist']);
+
+        $this->postJson('/api/v1/extensions', $this->forwardPayload('2001', '+12025550123'))
+            ->assertCreated()
+            ->assertJsonPath('warnings.0.code', self::CODE);
+    }
+
+    public function test_user_who_may_not_view_the_whitelist_saves_with_no_warning(): void
+    {
+        Gate::before(fn ($user, string $ability, array $arguments) => $ability === 'viewAny' && ($arguments[0] ?? null) === OutboundWhitelist::class ? false : null);
+
+        $this->postJson('/api/v1/extensions', $this->forwardPayload('2001', '+12025550123'))
+            ->assertCreated()
+            ->assertJsonMissingPath('warnings');
+        $this->postJson('/api/v1/call-tracking-campaigns', $this->campaignPayload())
+            ->assertCreated()
+            ->assertJsonMissingPath('warnings');
+    }
+
+    public function test_a_failing_whitelist_lookup_keeps_the_save_and_logs_one_masked_line(): void
+    {
+        $this->mock(OutboundRoutingService::class)
+            ->shouldReceive('findOutboundWhitelistEntry')
+            ->andThrow(new \RuntimeException('db down'));
+        Log::spy();
+
+        $this->postJson('/api/v1/extensions', $this->forwardPayload('2001', '+12025550123'))
+            ->assertCreated()
+            ->assertJsonMissingPath('warnings');
+
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context): bool => str_contains($message, 'lookup failed')
+                && ! str_contains(json_encode($context), '12025550123'))
+            ->once();
     }
 }

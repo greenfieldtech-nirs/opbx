@@ -40,7 +40,7 @@ class ForwardTargetPolicy
      */
     public function saveWarnings(int $organizationId, ?string $target, string $field): array
     {
-        if ($target === null || $target === '' || $this->isAllowed($organizationId, $target)) {
+        if ($target === null || $target === '' || $this->isAllowedOrUnknown($organizationId, $target, $field)) {
             return [];
         }
 
@@ -69,6 +69,23 @@ class ForwardTargetPolicy
         ]);
 
         return false;
+    }
+
+    // The save already succeeded: a lookup failure must not turn it into an error, so no warning is shown.
+    private function isAllowedOrUnknown(int $organizationId, string $target, string $field): bool
+    {
+        try {
+            return $this->isAllowed($organizationId, $target);
+        } catch (\Throwable $e) {
+            Log::warning('Forward save warning skipped: whitelist lookup failed', [
+                'organization_id' => $organizationId,
+                'field' => $field,
+                'forward_to' => PhoneNumberMask::mask($target),
+                'exception' => $e::class,
+            ]);
+
+            return true;
+        }
     }
 
     private function isSipAddress(string $target): bool

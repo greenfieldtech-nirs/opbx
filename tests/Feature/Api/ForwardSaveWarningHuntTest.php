@@ -89,10 +89,9 @@ final class ForwardSaveWarningHuntTest extends TestCase
             ->assertJsonMissingPath('warnings');
     }
 
-    public function test_extensions_only_api_key_without_whitelist_read_still_gets_the_warning(): void
+    public function test_extensions_only_api_key_without_whitelist_read_gets_no_warning(): void
     {
-        // Pins current behaviour (policy decision belongs to Security/owner): the warning discloses rule coverage
-        // to a key with no outbound-whitelist grant.
+        // The warning discloses rule coverage, so a key with no outbound-whitelist grant does not get it.
         [, $token] = app(ApiKeyService::class)->create(
             organizationId: $this->org->id, name: 'k', permissions: [['resource' => 'extensions', 'level' => 'write']], createdBy: null,
         );
@@ -102,7 +101,7 @@ final class ForwardSaveWarningHuntTest extends TestCase
         $this->withToken($token)->postJson('/api/v1/extensions', [
             'extension_number' => '2001', 'type' => 'forward', 'status' => 'active',
             'configuration' => ['forward_to' => '+12025550123'],
-        ])->assertCreated()->assertJsonPath('warnings.0.code', self::CODE);
+        ])->assertCreated()->assertJsonMissingPath('warnings');
 
         $this->rule($this->org);
         $this->withToken($token)->postJson('/api/v1/extensions', [

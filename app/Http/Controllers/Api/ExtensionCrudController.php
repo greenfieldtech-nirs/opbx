@@ -9,6 +9,7 @@ use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Traits\ApiRequestHandler;
 use App\Http\Controllers\Traits\AppliesFilters;
+use App\Http\Controllers\Traits\GatesForwardWarnings;
 use App\Http\Requests\Extension\StoreExtensionRequest;
 use App\Http\Requests\Extension\UpdateExtensionRequest;
 use App\Http\Resources\ExtensionResource;
@@ -27,7 +28,7 @@ use Illuminate\Http\Request;
  */
 class ExtensionCrudController extends AbstractApiCrudController
 {
-    use ApiRequestHandler, AppliesFilters;
+    use ApiRequestHandler, AppliesFilters, GatesForwardWarnings;
 
     private ?ExtensionType $typeBeforeUpdate = null;
 
@@ -45,7 +46,8 @@ class ExtensionCrudController extends AbstractApiCrudController
             return [];
         }
 
-        return $this->forwardTargetPolicy->saveWarnings(
+        return $this->forwardWarningsForCaller(
+            $this->forwardTargetPolicy,
             $model->organization_id,
             $model->configuration['forward_to'] ?? null,
             'configuration.forward_to'

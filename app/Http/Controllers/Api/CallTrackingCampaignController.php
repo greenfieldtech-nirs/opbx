@@ -8,6 +8,7 @@ use App\Enums\CallTrackingCampaignStatus;
 use App\Exceptions\ResourceInUseException;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Traits\AppliesFilters;
+use App\Http\Controllers\Traits\GatesForwardWarnings;
 use App\Http\Requests\CallTracking\StoreCampaignRequest;
 use App\Http\Requests\CallTracking\UpdateCampaignRequest;
 use App\Http\Resources\CallTrackingCampaignResource;
@@ -24,7 +25,7 @@ use Illuminate\Support\Facades\Log;
  */
 class CallTrackingCampaignController extends Controller
 {
-    use AppliesFilters;
+    use AppliesFilters, GatesForwardWarnings;
 
     private const int DEFAULT_PER_PAGE = 20;
 
@@ -35,7 +36,7 @@ class CallTrackingCampaignController extends Controller
     /** @return array{warnings?: list<array{code: string, field: string, message: string}>} */
     private function warningsPayload(CallTrackingCampaign $campaign): array
     {
-        $warnings = $this->forwardTargetPolicy->saveWarnings($campaign->organization_id, $campaign->getForwardTo(), 'forward_to');
+        $warnings = $this->forwardWarningsForCaller($this->forwardTargetPolicy, $campaign->organization_id, $campaign->getForwardTo(), 'forward_to');
 
         return $warnings === [] ? [] : ['warnings' => $warnings];
     }

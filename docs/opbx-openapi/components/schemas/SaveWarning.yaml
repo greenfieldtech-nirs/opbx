@@ -2,7 +2,8 @@ type: object
 title: SaveWarning
 description: >-
   A non-blocking notice returned with a successful save. The resource is saved; the warning
-  tells the caller about a setting that will not take effect as configured.
+  tells the caller about a setting that will not take effect as configured. It is returned
+  only to callers who may read the outbound whitelist.
 required:
   - code
   - field
