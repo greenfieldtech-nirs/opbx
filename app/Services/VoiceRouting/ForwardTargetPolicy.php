@@ -41,6 +41,24 @@ class ForwardTargetPolicy
     }
 
     /**
+     * The save-time warning for a refused target, or none: a forward is saved either way (owner D-2).
+     *
+     * @return list<array{code: string, field: string, message: string}>
+     */
+    public function saveWarnings(int $organizationId, ?string $target, string $field): array
+    {
+        if ($target === null || $target === '' || $this->isAllowedOrLookupFailed($organizationId, $target, $field)) {
+            return [];
+        }
+
+        return [[
+            'code' => 'forward_target_not_whitelisted',
+            'field' => $field,
+            'message' => 'No active outbound whitelist rule matches this number, so calls will not be forwarded to it. Add a rule on the Outbound Whitelist page.',
+        ]];
+    }
+
+    /**
      * Check used when routing a call; a refused forward writes one masked warning.
      *
      * @param  array<string, mixed>  $context  `source` and the owning id (extension_id, ring_group_id, campaign_id)
@@ -101,6 +119,23 @@ class ForwardTargetPolicy
             ->where('type', ExtensionType::USER->value)
             ->where('status', UserStatus::ACTIVE->value)
             ->exists();
+    }
+
+    // The save already succeeded: a lookup failure must not turn it into an error, so no warning is shown.
+    private function isAllowedOrLookupFailed(int $organizationId, string $target, string $field): bool
+    {
+        try {
+            return $this->isAllowed($organizationId, $target);
+        } catch (\Throwable $e) {
+            Log::warning('Forward save warning skipped: whitelist lookup failed', [
+                'organization_id' => $organizationId,
+                'field' => $field,
+                'forward_to' => PhoneNumberMask::mask($target),
+                'exception' => $e::class,
+            ]);
+
+            return true;
+        }
     }
 
     private function isSipAddress(string $target): bool

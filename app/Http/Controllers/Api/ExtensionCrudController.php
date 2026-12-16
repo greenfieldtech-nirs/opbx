@@ -9,11 +9,13 @@ use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Traits\ApiRequestHandler;
 use App\Http\Controllers\Traits\AppliesFilters;
+use App\Http\Controllers\Traits\GatesForwardWarnings;
 use App\Http\Requests\Extension\StoreExtensionRequest;
 use App\Http\Requests\Extension\UpdateExtensionRequest;
 use App\Http\Resources\ExtensionResource;
 use App\Models\Extension;
 use App\Services\CloudonixClient\CloudonixSubscriberService;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use App\Services\VoiceRouting\VoiceRoutingCacheService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -26,7 +28,7 @@ use Illuminate\Http\Request;
  */
 class ExtensionCrudController extends AbstractApiCrudController
 {
-    use ApiRequestHandler, AppliesFilters;
+    use ApiRequestHandler, AppliesFilters, GatesForwardWarnings;
 
     private ?ExtensionType $typeBeforeUpdate = null;
 
@@ -34,8 +36,23 @@ class ExtensionCrudController extends AbstractApiCrudController
      * Constructor.
      */
     public function __construct(
-        protected CloudonixSubscriberService $subscriberService
+        protected CloudonixSubscriberService $subscriberService,
+        private readonly ForwardTargetPolicy $forwardTargetPolicy
     ) {}
+
+    protected function saveWarnings(Model $model): array
+    {
+        if (! in_array($model->type, [ExtensionType::FORWARD, ExtensionType::USER], true)) {
+            return [];
+        }
+
+        return $this->forwardWarningsForCaller(
+            $this->forwardTargetPolicy,
+            $model->organization_id,
+            $model->configuration['forward_to'] ?? null,
+            'configuration.forward_to'
+        );
+    }
 
     /**
      * Get the form request class for store operations.

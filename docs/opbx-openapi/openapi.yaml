@@ -930,6 +930,8 @@ components:
       $ref: './components/schemas/ValidationError.yaml'
     PaginationMeta:
       $ref: './components/schemas/PaginationMeta.yaml'
+    SaveWarning:
+      $ref: './components/schemas/SaveWarning.yaml'
     ResourceCollectionMeta:
       $ref: './components/schemas/ResourceCollectionMeta.yaml'
     PaginationLinks:
