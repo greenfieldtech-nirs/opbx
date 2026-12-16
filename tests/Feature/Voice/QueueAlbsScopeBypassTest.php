@@ -64,8 +64,10 @@ class QueueAlbsScopeBypassTest extends TestCase
 
         $xml = $this->overflowToForward('1002');
 
+        // The answer comes from the target lookup itself (not an earlier refusal) and nothing is dialed.
+        $this->assertStringContainsString('Target extension 1002 not found', $xml);
         $this->assertStringNotContainsString('<Dial', $xml);
-        $this->assertStringContainsString('not found', $xml);
+        $this->assertDoesNotMatchRegularExpression('/>\s*1002\s*</', $xml);
     }
 
     public function test_balancer_follow_through_to_a_group_with_a_forward_member_dials_the_internal_user_it_names(): void
