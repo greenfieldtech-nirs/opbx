@@ -219,6 +219,7 @@ class CallOriginationStateMachineTest extends TestCase
             'cancel while ringing is no answer' => ['originRinging', 'cancel', CallOriginationOutcome::NO_ANSWER],
             'cancelled while ringing is no answer' => ['originRinging', 'cancelled', CallOriginationOutcome::NO_ANSWER],
             'canceled while placing is no answer' => ['placing', 'canceled', CallOriginationOutcome::NO_ANSWER],
+            'noanswer while ringing is no answer' => ['originRinging', 'noanswer', CallOriginationOutcome::NO_ANSWER],
             'busy is busy' => ['originRinging', 'busy', CallOriginationOutcome::BUSY],
             'completed after connect is answered' => ['connected', 'completed', CallOriginationOutcome::ANSWERED],
             'completed before connect is no answer' => ['originRinging', 'completed', CallOriginationOutcome::NO_ANSWER],
