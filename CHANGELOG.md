@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed - 2026-12-16 (Call originations: one answer for an extension that cannot be used)
 
-`POST /api/v1/call-originations` now answers `422 unknown_extension` ("No usable extension has this number.") with `details.field` set to `origin` or `destination` whenever the extension cannot be used: the number is unknown, the extension is inactive, an origin extension is of a type that cannot place calls, or a Forward or Custom Logic destination is named by an API key without `call-originations-external`. The error codes `extension_inactive` and `extension_type_cannot_originate` are removed. An external origin without that permission still answers `403 external_origin_not_permitted`.
+`POST /api/v1/call-originations` now answers `422 unknown_extension` ("The origin or the destination is not a usable extension.") with `details` null whenever an extension cannot be used: the number is unknown, the extension is inactive, an origin extension is of a type that cannot place calls, or a Forward or Custom Logic destination is named by an API key without `call-originations-external`. The answer does not say which of the two numbers failed. It is decided after every other refusal (a reused idempotency key, missing voice settings, the limits), and an idempotent replay is answered before it. The error codes `extension_inactive` and `extension_type_cannot_originate` are removed. An external origin without that permission still answers `403 external_origin_not_permitted`.
 
 ### Changed - 2026-12-15 (Forwards to outside numbers need an outbound whitelist rule)
 

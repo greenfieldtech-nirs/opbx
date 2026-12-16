@@ -36,8 +36,11 @@ final class OriginateCallValidationTest extends TestCase
     {
         $response = $this->originate($token ?? $this->externalToken(), $body)
             ->assertStatus(422)
-            ->assertJsonPath('error.code', $code)
-            ->assertJsonPath('error.details.field', $field);
+            ->assertJsonPath('error.code', $code);
+        // unknown_extension names no leg (null details); every other 422 names its field.
+        $field === null
+            ? $this->assertNull($response->json('error.details'))
+            : $response->assertJsonPath('error.details.field', $field);
         $this->assertNoProviderRequest();
         $this->assertSame(0, CallOrigination::count());
 
@@ -87,8 +90,9 @@ final class OriginateCallValidationTest extends TestCase
     #[DataProvider('unclassifiableValues')]
     public function test_an_unusable_value_is_refused_with_its_field_as_origin_and_as_destination(string $value, string $code): void
     {
-        $this->refused(['origin' => $value, 'destination' => '102'], $code, 'origin');
-        $this->refused(['origin' => '101', 'destination' => $value], $code, 'destination');
+        $named = $code === 'unknown_extension';
+        $this->refused(['origin' => $value, 'destination' => '102'], $code, $named ? null : 'origin');
+        $this->refused(['origin' => '101', 'destination' => $value], $code, $named ? null : 'destination');
     }
 
     public function test_a_padded_extension_is_normalized_and_placed(): void
@@ -111,31 +115,32 @@ final class OriginateCallValidationTest extends TestCase
 
         $elsewhere->assertStatus(422)->assertJsonPath('error.code', 'unknown_extension');
         $this->assertSame($elsewhere->getContent(), $nowhere->getContent());
-        $elsewhereAsDestination->assertStatus(422)->assertJsonPath('error.details.field', 'destination');
+        $elsewhereAsDestination->assertStatus(422)->assertJsonPath('error.code', 'unknown_extension');
         $this->assertSame($elsewhereAsDestination->getContent(), $nowhereAsDestination->getContent());
         $this->assertNoProviderRequest();
         $this->assertSame(0, CallOrigination::count());
     }
 
-    public function test_every_unusable_extension_answers_one_identical_body_per_field(): void
+    public function test_every_unusable_extension_on_either_leg_answers_one_identical_body(): void
     {
         $this->extension('201', ['status' => 'inactive']);
         $this->extension('301', ['type' => ExtensionType::QUEUE->value, 'user_id' => null]);
         $this->extension('401', ['type' => ExtensionType::FORWARD->value, 'user_id' => null]);
         $token = $this->grantedToken();
 
-        $originBodies = array_map(
-            fn (string $origin) => $this->refused(['origin' => $origin, 'destination' => '102'], 'unknown_extension', 'origin', $token)->getContent(),
-            ['999', '201', '301'],
-        );
-        $destinationBodies = array_map(
-            fn (string $destination) => $this->refused(['origin' => '101', 'destination' => $destination], 'unknown_extension', 'destination', $token)->getContent(),
-            ['999', '201', '401'],
+        $bodies = array_merge(
+            array_map(
+                fn (string $origin) => $this->refused(['origin' => $origin, 'destination' => '102'], 'unknown_extension', null, $token)->getContent(),
+                ['999', '201', '301'],
+            ),
+            array_map(
+                fn (string $destination) => $this->refused(['origin' => '101', 'destination' => $destination], 'unknown_extension', null, $token)->getContent(),
+                ['999', '201', '401'],
+            ),
         );
 
-        $this->assertCount(1, array_unique($originBodies));
-        $this->assertCount(1, array_unique($destinationBodies));
-        $this->assertStringContainsString('No usable extension has this number.', $originBodies[0]);
+        $this->assertCount(1, array_unique($bodies));
+        $this->assertStringContainsString('The origin or the destination is not a usable extension.', $bodies[0]);
     }
 
     /** @return array<string, array{ExtensionType}> */
@@ -154,7 +159,7 @@ final class OriginateCallValidationTest extends TestCase
     {
         $this->extension('301', ['type' => $type->value, 'user_id' => null]);
 
-        $this->refused(['origin' => '301', 'destination' => '102'], 'unknown_extension', 'origin');
+        $this->refused(['origin' => '301', 'destination' => '102'], 'unknown_extension', null);
     }
 
     public function test_origin_equal_to_destination_is_refused_also_after_normalization(): void
@@ -221,7 +226,7 @@ final class OriginateCallValidationTest extends TestCase
         $this->extension('401', ['type' => $type->value, 'user_id' => null]);
         $body = ['origin' => '101', 'destination' => '401'];
 
-        $this->refused($body, 'unknown_extension', 'destination', $this->grantedToken());
+        $this->refused($body, 'unknown_extension', null, $this->grantedToken());
 
         $this->originate($this->externalToken(), $body)->assertStatus(202);
         $this->assertSame('401', CallOrigination::firstOrFail()->destination);

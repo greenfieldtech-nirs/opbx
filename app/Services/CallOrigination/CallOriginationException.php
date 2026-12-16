@@ -32,9 +32,10 @@ final class CallOriginationException extends RuntimeException
         return new self(CallOriginationErrorCode::EXTERNAL_ORIGIN_NOT_PERMITTED, 'This API key may not use an external number as origin.', 403);
     }
 
-    public static function unknownExtension(string $field): self
+    /** No field: the answer must not say which leg failed (SR-16), so it carries no details. */
+    public static function unknownExtension(): self
     {
-        return self::unprocessable(CallOriginationErrorCode::UNKNOWN_EXTENSION, 'No usable extension has this number.', $field);
+        return new self(CallOriginationErrorCode::UNKNOWN_EXTENSION, 'The origin or the destination is not a usable extension.', 422);
     }
 
     public static function invalidNumber(string $field): self
