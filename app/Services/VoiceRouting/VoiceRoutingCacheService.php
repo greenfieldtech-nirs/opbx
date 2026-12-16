@@ -93,7 +93,7 @@ class VoiceRoutingCacheService
             Log::warning('Voice routing cache: Cache unavailable, falling back to database', [
                 'organization_id' => $organizationId,
                 'extension_number' => PhoneNumberMask::mask($extensionNumber),
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return Extension::withoutGlobalScope(OrganizationScope::class)
@@ -173,7 +173,6 @@ class VoiceRoutingCacheService
             Log::debug('Voice routing cache: Extension cache invalidated', [
                 'organization_id' => $organizationId,
                 'extension_number' => PhoneNumberMask::mask($extensionNumber),
-                'cache_key' => $cacheKey,
             ]);
         } catch (\Exception $e) {
             Log::warning('Voice routing cache: Failed to invalidate extension cache', [
