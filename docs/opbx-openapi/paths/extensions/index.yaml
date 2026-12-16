@@ -209,7 +209,7 @@ paths:
                     $ref: ../../components/schemas/Extension.yaml
                   warnings:
                     type: array
-                    description: Present only when non-empty. The extension is saved regardless.
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
                     items:
                       $ref: ../../components/schemas/SaveWarning.yaml
         '401':
@@ -382,7 +382,7 @@ paths:
                     $ref: ../../components/schemas/Extension.yaml
                   warnings:
                     type: array
-                    description: Present only when non-empty. The extension is saved regardless.
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
                     items:
                       $ref: ../../components/schemas/SaveWarning.yaml
         '401':
@@ -521,7 +521,7 @@ paths:
                     $ref: ../../components/schemas/Extension.yaml
                   warnings:
                     type: array
-                    description: Present only when non-empty. The extension is saved regardless.
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
                     items:
                       $ref: ../../components/schemas/SaveWarning.yaml
         '401':

@@ -40,7 +40,7 @@ class ForwardTargetPolicy
      */
     public function saveWarnings(int $organizationId, ?string $target, string $field): array
     {
-        if ($target === null || $target === '' || $this->isAllowedOrUnknown($organizationId, $target, $field)) {
+        if ($target === null || $target === '' || $this->isAllowedOrLookupFailed($organizationId, $target, $field)) {
             return [];
         }
 
@@ -72,7 +72,7 @@ class ForwardTargetPolicy
     }
 
     // The save already succeeded: a lookup failure must not turn it into an error, so no warning is shown.
-    private function isAllowedOrUnknown(int $organizationId, string $target, string $field): bool
+    private function isAllowedOrLookupFailed(int $organizationId, string $target, string $field): bool
     {
         try {
             return $this->isAllowed($organizationId, $target);
