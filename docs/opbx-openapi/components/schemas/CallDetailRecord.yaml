@@ -159,6 +159,46 @@ properties:
     - 'null'
     description: Complete raw CDR; only with `include=raw_cdr`
     additionalProperties: true
+  call_origination:
+    type:
+    - object
+    - 'null'
+    description: The call placed through `POST /v1/call-originations` that this CDR belongs to. Null for any other call. Present on the list and the single record.
+    properties:
+      id:
+        type: string
+        format: uuid
+      api_key_id:
+        type:
+        - integer
+        - 'null'
+      origin:
+        type: object
+        properties:
+          type:
+            type: string
+            enum:
+            - extension
+            - external
+            - own_did
+          number:
+            type: string
+      destination:
+        type: object
+        properties:
+          type:
+            type: string
+            enum:
+            - extension
+            - external
+            - own_did
+          number:
+            type: string
+      outcome:
+        type:
+        - string
+        - 'null'
+        description: See `outcome` of the call origination
   created_at:
     type:
     - string

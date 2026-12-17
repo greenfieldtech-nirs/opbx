@@ -56,6 +56,7 @@ info:
       | **AI Assistants** | AI assistant configuration, providers and the AI Real Time Monitor |
       | **AI Load Balancers** | AI assistant load balancer configuration |
       | **Call Detail Records** | CDR records, statistics, export and recording |
+      | **Call Origination** | Place a call between two parties with an organization API key (click-to-call) and read its state |
       | **Recordings** | Recording management and download |
       | **Inbound Blacklist** | Blocked caller management |
       | **Outbound Whitelist** | Outbound dialing restrictions |
@@ -447,6 +448,12 @@ paths:
 
   /v1/api-keys/{apiKey}:
     $ref: './paths/api-keys/index.yaml#/paths/~1v1~1api-keys~1{apiKey}'
+
+  /v1/call-originations:
+    $ref: './paths/call-originations/index.yaml#/paths/~1v1~1call-originations'
+
+  /v1/call-originations/{callOrigination}:
+    $ref: './paths/call-originations/show.yaml#/paths/~1v1~1call-originations~1{callOrigination}'
 
   /v1/call-detail-records:
     $ref: './paths/call-detail-records/index.yaml#/paths/~1v1~1call-detail-records'
@@ -1119,6 +1126,8 @@ tags:
     description: AI assistant load balancing configuration
   - name: Call Detail Records
     description: Detailed call records (CDR) for billing/analysis
+  - name: Call Origination
+    description: Place a call between two parties with an organization API key (click-to-call) and read its state
   - name: Recordings
     description: Call recording management
   - name: Inbound Blacklist
