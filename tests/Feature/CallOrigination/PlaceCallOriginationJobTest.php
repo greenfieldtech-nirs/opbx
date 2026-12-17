@@ -109,7 +109,7 @@ final class PlaceCallOriginationJobTest extends TestCase
 
     private function loggedAt(string $level): int
     {
-        return count(array_filter($this->logged, fn (MessageLogged $e) => $e->level === $level && str_starts_with($e->message, 'PlaceCallOrigination')));
+        return count(array_filter($this->logged, fn (MessageLogged $e) => $e->level === $level && (str_starts_with($e->message, 'PlaceCallOrigination') || $e->message === 'call_origination.placement')));
     }
 
     // M1 and M2 allowed
@@ -451,7 +451,7 @@ final class PlaceCallOriginationJobTest extends TestCase
         $this->assertNoProviderRequest();
         $this->assertEnds($call, CallOriginationStatus::FAILED, CallOriginationOutcome::INTERNAL_ERROR);
         $this->assertSame(1, $this->loggedAt('error'));
-        $this->assertSame(0, $this->loggedAt('warning'));
+        $this->assertSame(1, $this->loggedAt('warning')); // the placement line, outcome internal_error
         $contexts = array_map(fn (MessageLogged $e) => $e->context['exception'] ?? null, $this->logged);
         $this->assertContains(QueryException::class, $contexts);
         $this->assertNoNumberLogged();

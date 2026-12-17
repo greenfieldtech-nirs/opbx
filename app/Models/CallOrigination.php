@@ -12,7 +12,9 @@ use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 #[ScopedBy([OrganizationScope::class])]
 class CallOrigination extends Model
@@ -52,6 +54,33 @@ class CallOrigination extends Model
             'answered_at' => 'datetime',
             'ended_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The call's row of the origination matrix: M1 extension to inside, M2 extension to external,
+     * M3 external to inside, M4 external to external. "Inside" is an extension or an own DID.
+     */
+    public static function matrixRowFor(bool $extensionOrigin, bool $insideDestination): string
+    {
+        return 'M'.(($extensionOrigin ? 0 : 2) + ($insideDestination ? 1 : 2));
+    }
+
+    public function matrixRow(): string
+    {
+        return self::matrixRowFor(
+            $this->origin_type === CallOriginationPartyType::EXTENSION,
+            $this->destination_type !== CallOriginationPartyType::EXTERNAL,
+        );
+    }
+
+    /** A log fault must never change the API answer or the call: it goes to report() (the exception handler's own sinks). */
+    public static function logSafely(string $level, string $message, array $context): void
+    {
+        try {
+            Log::{$level}($message, $context);
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     public function getRouteKeyName(): string

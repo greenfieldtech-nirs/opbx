@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\CallOrigination;
 
+use App\Enums\CallOriginationErrorCode;
 use App\Enums\CallOriginationOutcome;
 use App\Enums\CallOriginationPartyType;
 use App\Enums\CallOriginationStatus;
@@ -13,12 +14,15 @@ use App\Models\ApiKey;
 use App\Models\CallOrigination;
 use App\Models\CloudonixSettings;
 use App\Models\Extension;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /** Admits a call origination as a queued row and hands it to the PlaceCallOrigination job (ADR-0005). */
 class CallOriginationService
 {
+    private const INTERNAL_ERROR = 'internal_error';
+
     public function __construct(
         private readonly CallOriginationTransitions $transitions,
         private readonly OriginationClassifier $classifier,
@@ -35,23 +39,58 @@ class CallOriginationService
      */
     public function originate(ApiKey $key, string $origin, string $destination, ?string $idempotencyKey = null): array
     {
-        $organizationId = $key->organization_id;
-        $classifiedOrigin = $this->classify($organizationId, $origin, 'origin');
-        $classifiedDestination = $this->classify($organizationId, $destination, 'destination');
-        if ($classifiedOrigin->isPhoneNumber()) {
-            $this->requireExternalGrant($key);
+        $startedAt = hrtime(true);
+        // The one line per request that the fraud alert counts: numbers masked, never a full number (SR-12, SR-20).
+        $line = [
+            'organization_id' => $key->organization_id,
+            'api_key_id' => $key->id,
+            'call_origination_id' => null,
+            'matrix_row' => null,
+            'outcome' => self::INTERNAL_ERROR,
+            'origin' => PhoneNumberMask::mask($origin),
+            'destination' => PhoneNumberMask::mask($destination),
+        ];
+        $level = 'warning';
+
+        try {
+            $classifiedOrigin = $this->classify($key->organization_id, $origin, 'origin');
+            $classifiedDestination = $this->classify($key->organization_id, $destination, 'destination');
+            $line['matrix_row'] = CallOrigination::matrixRowFor(
+                $classifiedOrigin->kind === OriginationValueKind::EXTENSION,
+                in_array($classifiedDestination->kind, [OriginationValueKind::EXTENSION, OriginationValueKind::OWN_DID], true),
+            );
+            if ($classifiedOrigin->isPhoneNumber()) {
+                $this->requireExternalGrant($key);
+            }
+
+            if ($classifiedOrigin->number === $classifiedDestination->number) {
+                throw CallOriginationException::sameOriginAndDestination();
+            }
+
+            // Ahead of every limit (T-019): a replay must not be refused by, or counted against, a limit.
+            $placeNew = fn (): CallOrigination => $this->placeNew($key, $classifiedOrigin, $classifiedDestination);
+
+            [$call, $replayed] = $idempotencyKey === null
+                ? [$placeNew(), false]
+                : $this->idempotency->replayOrPlace($key, $idempotencyKey, $classifiedOrigin, $classifiedDestination, $placeNew);
+            $line['call_origination_id'] = $call->id;
+            $line['outcome'] = $replayed ? 'replayed' : 'queued';
+            $level = 'info';
+
+            return [$call, $replayed];
+        } catch (CallOriginationException $e) {
+            $line['outcome'] = $e->errorCode->value;
+            $level = $e->errorCode === CallOriginationErrorCode::SERVICE_BUSY ? 'warning' : 'info';
+
+            throw $e;
+        } catch (Throwable $e) {
+            $line['exception'] = $e::class; // the class only: the message can hold SQL bindings with a number
+
+            throw $e;
+        } finally {
+            $line['duration_ms'] = (int) ((hrtime(true) - $startedAt) / 1_000_000);
+            CallOrigination::logSafely($level, 'call_origination.request', $line);
         }
-
-        if ($classifiedOrigin->number === $classifiedDestination->number) {
-            throw CallOriginationException::sameOriginAndDestination();
-        }
-
-        // Ahead of every limit (T-019): a replay must not be refused by, or counted against, a limit.
-        $placeNew = fn (): CallOrigination => $this->placeNew($key, $classifiedOrigin, $classifiedDestination);
-
-        return $idempotencyKey === null
-            ? [$placeNew(), false]
-            : $this->idempotency->replayOrPlace($key, $idempotencyKey, $classifiedOrigin, $classifiedDestination, $placeNew);
     }
 
     /**

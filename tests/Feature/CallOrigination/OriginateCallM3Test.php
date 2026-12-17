@@ -476,7 +476,7 @@ final class OriginateCallM3Test extends TestCase
         $this->fromExternal()->assertStatus(202);
         $this->revokeExternalGrant();
         $log = Log::partialMock();
-        $log->shouldReceive('info')->with('Call origination connect refused: no longer allowed', Mockery::any())->once()->andThrow(new RuntimeException('log sink down'));
+        $log->shouldReceive('info')->with('call_origination.connect', Mockery::any())->once()->andThrow(new RuntimeException('log sink down'));
         $log->shouldReceive('info')->withAnyArgs()->andReturnNull();
         $writeFailures = [];
         $log->shouldReceive('error')->andReturnUsing(function (string $message) use (&$writeFailures): void {
