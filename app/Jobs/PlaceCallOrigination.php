@@ -101,7 +101,7 @@ class PlaceCallOrigination implements ShouldQueue
         $prepared = $this->prepare($call, $policy, $originLegRequest);
 
         if ($prepared instanceof CallOriginationOutcome) {
-            // If this write throws, the row stays placing and holds its limit slot: the same fail-closed end as an unknown outcome (ADR-0005 decision 4).
+            // If this write throws, the row stays placing until a later update ends it: the same fail-closed end as an unknown outcome (ADR-0005 decision 4).
             $transitions->fail($call->id, $prepared);
 
             return $prepared->value;

@@ -15,7 +15,7 @@ final class OriginationConfig
         return max(1, (int) config("call_origination.{$key}"));
     }
 
-    /** How long a queued call may wait for a worker: the job's claim and the sweep all read this one value. */
+    /** How long a queued call may wait for a worker: the job's claim and the sweep both read this one value. */
     public static function maxQueueSeconds(): int
     {
         return self::atLeastOne('max_queue_seconds');
