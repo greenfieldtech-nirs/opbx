@@ -20,6 +20,15 @@ describe('showSaveWarnings', () => {
     expect(toast.warning).toHaveBeenNthCalledWith(2, 'Second message', expect.anything());
   });
 
+  it('keeps each warning open until the user closes it', () => {
+    showSaveWarnings([{ code: 'a', field: 'forward_to', message: 'First message' }]);
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      'First message',
+      expect.objectContaining({ duration: Infinity, closeButton: true })
+    );
+  });
+
   it('shows nothing for undefined', () => {
     showSaveWarnings(undefined);
 
