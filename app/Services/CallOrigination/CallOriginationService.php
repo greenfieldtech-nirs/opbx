@@ -27,7 +27,6 @@ class CallOriginationService
         private readonly CallOriginationTransitions $transitions,
         private readonly OriginationClassifier $classifier,
         private readonly OriginationIdempotency $idempotency,
-        private readonly OriginationLimiter $limiter,
         private readonly OriginationAuthorization $authorization,
         private readonly OutsideLegPolicy $outsideLegs,
     ) {}
@@ -67,7 +66,7 @@ class CallOriginationService
                 throw CallOriginationException::sameOriginAndDestination();
             }
 
-            // Ahead of every limit (T-019): a replay must not be refused by, or counted against, a limit.
+            // Ahead of placing (T-019): a replay must not place a second call.
             $placeNew = fn (): CallOrigination => $this->placeNew($key, $classifiedOrigin, $classifiedDestination);
 
             [$call, $replayed] = $idempotencyKey === null
@@ -105,38 +104,32 @@ class CallOriginationService
             $this->requirePlaceableOutsideOrigin($key->organization_id, $origin);
         }
 
-        // Lock order is fixed: idempotency (held by the caller), then limits (taken inside admit).
-        $call = $this->limiter->admit($key->organization_id, function () use ($key, $origin, $destination): CallOrigination {
-            // Both lookups run before either leg is decided, so the answer and the cost do not say which leg failed.
-            $originExtension = $this->extensionFor($key, $origin);
-            $destinationExtension = $this->extensionFor($key, $destination);
-            $originUsable = $origin->kind !== OriginationValueKind::EXTENSION
-                || ($originExtension !== null && $this->canOriginate($originExtension));
-            $destinationUsable = $destination->kind !== OriginationValueKind::EXTENSION
-                || ($destinationExtension !== null && $this->canBeDialed($key, $destinationExtension));
-            if (! $originUsable || ! $destinationUsable) {
-                throw CallOriginationException::unknownExtension();
-            }
+        // Both lookups run before either leg is decided, so the answer and the cost do not say which leg failed.
+        $originExtension = $this->extensionFor($key, $origin);
+        $destinationExtension = $this->extensionFor($key, $destination);
+        $originUsable = $origin->kind !== OriginationValueKind::EXTENSION
+            || ($originExtension !== null && $this->canOriginate($originExtension));
+        $destinationUsable = $destination->kind !== OriginationValueKind::EXTENSION
+            || ($destinationExtension !== null && $this->canBeDialed($key, $destinationExtension));
+        if (! $originUsable || ! $destinationUsable) {
+            throw CallOriginationException::unknownExtension();
+        }
 
-            // The extension's own numbers, not the request strings: the lookup collation is not byte-exact (SR-22).
-            $call = new CallOrigination([
-                'organization_id' => $key->organization_id,
-                'api_key_id' => $key->id,
-                'origin_type' => $originExtension !== null ? CallOriginationPartyType::EXTENSION : CallOriginationPartyType::EXTERNAL,
-                'destination_type' => $this->destinationType($destination),
-                'origin' => $originExtension?->extension_number ?? $origin->number,
-                'destination' => $destinationExtension?->extension_number ?? $destination->number,
-                'call_cap_seconds' => OriginationConfig::atLeastOne($originExtension !== null ? 'max_call_seconds' : 'max_external_call_seconds'),
-            ]);
-            // Not fillable (only the state machine moves it), so set explicitly rather than rely on the column default.
-            $call->status = CallOriginationStatus::QUEUED;
-            $call->save();
+        // The extension's own numbers, not the request strings: the lookup collation is not byte-exact (SR-22).
+        $call = new CallOrigination([
+            'organization_id' => $key->organization_id,
+            'api_key_id' => $key->id,
+            'origin_type' => $originExtension !== null ? CallOriginationPartyType::EXTENSION : CallOriginationPartyType::EXTERNAL,
+            'destination_type' => $this->destinationType($destination),
+            'origin' => $originExtension?->extension_number ?? $origin->number,
+            'destination' => $destinationExtension?->extension_number ?? $destination->number,
+            'call_cap_seconds' => OriginationConfig::atLeastOne($originExtension !== null ? 'max_call_seconds' : 'max_external_call_seconds'),
+        ]);
+        // Not fillable (only the state machine moves it), so set explicitly rather than rely on the column default.
+        $call->status = CallOriginationStatus::QUEUED;
+        $call->save();
 
-            return $call;
-        });
-
-        // After the limits lock is released. The row is already committed (save() autocommits); afterCommit only
-        // guards against a future enclosing transaction.
+        // The row is already committed (save() autocommits); afterCommit only guards against a future enclosing transaction.
         return $this->dispatch($call);
     }
 

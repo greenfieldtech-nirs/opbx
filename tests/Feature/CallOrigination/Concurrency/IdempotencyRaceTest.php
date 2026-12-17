@@ -40,7 +40,7 @@ final class IdempotencyRaceTest extends OriginationRaceTestCase
     public function test_identical_parallel_requests_make_one_row_one_provider_request_and_one_call_id(int $n): void
     {
         // Every round uses a new key, so the count of rows and provider requests must equal the round number.
-        $children = $this->spawnChildren($n, ['CALL_ORIGINATION_MAX_CONCURRENT' => '1000', 'CALL_ORIGINATION_MAX_PER_MINUTE' => '1000']);
+        $children = $this->spawnChildren($n);
         for ($round = 1; $round <= self::ROUNDS; $round++) {
             // The route throttle is 60 requests a minute per organization (RateLimitPerOrganization), and 5 x 20 would hit it: reset its counters.
             Redis::connection('cache')->flushdb();

@@ -3,10 +3,6 @@
 declare(strict_types=1);
 
 return [
-    // Per-organization limits.
-    'max_concurrent' => (int) env('CALL_ORIGINATION_MAX_CONCURRENT', 10),
-    'max_per_minute' => (int) env('CALL_ORIGINATION_MAX_PER_MINUTE', 30),
-
     // Seconds the origin leg rings before the call is given up.
     'ring_timeout' => (int) env('CALL_ORIGINATION_RING_TIMEOUT', 30),
 

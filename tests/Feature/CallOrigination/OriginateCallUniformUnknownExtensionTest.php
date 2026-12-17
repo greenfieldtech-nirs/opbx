@@ -11,7 +11,6 @@ use App\Models\Extension;
 use App\Models\Organization;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
@@ -223,60 +222,6 @@ final class OriginateCallUniformUnknownExtensionTest extends TestCase
         $this->assertSame(1, $distinct);
         $this->assertSame(0, CallOrigination::count());
         $this->assertNoProviderRequest();
-    }
-
-    /** Test 3 (F-2): the limits come before the extension checks. */
-    public function test_the_concurrent_limit_answers_429_whatever_the_extensions_are(): void
-    {
-        config(['call_origination.max_concurrent' => 2]);
-        $token = $this->grantedToken();
-        CallOrigination::factory()->count(2)->connected()->create(['organization_id' => $this->org->id]);
-
-        $distinct = $this->distinctAnswers($token, [...$this->destinationVariants(), ...$this->originVariants()], 429, 'concurrent_call_limit');
-
-        $this->assertSame(1, $distinct);
-        $this->assertSame(2, CallOrigination::count());
-        $this->assertNoProviderRequest();
-    }
-
-    public function test_the_per_minute_limit_answers_429_whatever_the_extensions_are(): void
-    {
-        config(['call_origination.max_concurrent' => 100, 'call_origination.max_per_minute' => 2]);
-        $token = $this->grantedToken();
-        CallOrigination::factory()->count(2)->ended()->create(['organization_id' => $this->org->id, 'created_at' => now()->subSeconds(20)]);
-
-        $distinct = $this->distinctAnswers($token, [...$this->destinationVariants(), ...$this->originVariants()], 429, 'rate_limit');
-
-        $this->assertSame(1, $distinct);
-        $this->assertSame(2, CallOrigination::count());
-        $this->assertNoProviderRequest();
-    }
-
-    public function test_a_held_limits_lock_answers_503_whatever_the_extensions_are(): void
-    {
-        // The clock is frozen, and Lock::block() measures its wait with it: only a zero wait ends.
-        config(['call_origination.lock_wait_seconds' => 0]);
-        $token = $this->grantedToken();
-        $lock = Cache::lock("call-origination:limits:{$this->org->id}", 30);
-        $this->assertTrue($lock->get());
-
-        $distinct = $this->distinctAnswers($token, [...$this->destinationVariants(), ...$this->originVariants()], 503, 'service_busy');
-        $lock->release();
-
-        $this->assertSame(1, $distinct);
-        $this->assertSame(0, CallOrigination::count());
-        $this->assertNoProviderRequest();
-    }
-
-    public function test_an_unknown_extension_refusal_leaves_the_limits_lock_free_for_the_next_request(): void
-    {
-        $token = $this->grantedToken();
-        $this->originate($token, ['origin' => '101', 'destination' => '999'])->assertStatus(422);
-
-        $lock = Cache::lock("call-origination:limits:{$this->org->id}", 5);
-        $this->assertTrue($lock->get());
-        $lock->release();
-        $this->originate($token)->assertStatus(202);
     }
 
     /** Test 4: a replay is answered before the extensions are read, so a later change cannot turn it into a refusal. */

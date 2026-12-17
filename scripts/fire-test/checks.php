@@ -796,24 +796,6 @@ $tests['N7'] = function () use ($apiKey, $originate, $grant) {
 
     return verdict($bad, 'both answered 202, one call only');
 };
-$tests['N8'] = function () use ($apiKey, $originate, $grant) {
-    $token = $apiKey($grant(['call-originations']));
-    $bad = [];
-    foreach (['max_concurrent' => 'max_per_minute', 'max_per_minute' => 'max_concurrent'] as $limited => $open) {
-        config(["call_origination.$open" => 1000, "call_origination.$limited" => 3]);
-        $inProgress = 0;
-        $refused = null;
-        for ($i = 0; $i < 60 && ! $refused; $i++) {
-            $res = $originate($token, ['origin' => '1004', 'destination' => '1005']);
-            $res->getStatusCode() === 202 ? $inProgress++ : $refused = $res;
-        }
-        if (! $refused || $refused->getStatusCode() !== 429 || ! $refused->headers->get('Retry-After')) {
-            $bad[] = "limit $limited: no 'try again later' answer (status ".($refused?->getStatusCode() ?? 'none').') after '.$inProgress.' accepted';
-        }
-    }
-
-    return verdict($bad, 'both limits refuse with 429 and a retry time');
-};
 
 // O. Auto dialer
 $tests['O3'] = fn () => ['BLOCKED', 'The caller ID choice (round robin, random, least recently used) is made by the Go dialer worker (dialer-worker/internal/callerid), not by OPBX PHP code, so this script cannot run it.'];

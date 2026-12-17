@@ -44,9 +44,7 @@ final class OpenApiContractTest extends TestCase
         'origin_blocked' => 'OriginateCallM3Test.php',
         'outbound_route_misconfigured' => 'OriginateCallM3Test.php',
         'idempotency_key_reused' => 'OriginateCallIdempotencyTest.php',
-        'concurrent_call_limit' => 'OriginateCallLimitsTest.php',
-        'rate_limit' => 'OriginateCallLimitsTest.php',
-        'service_busy' => 'OriginateCallLimitsTest.php',
+        'service_busy' => 'OriginateCallIdempotencyTest.php',
     ];
 
     /** Check (f): the test that makes the call end with this outcome. */
@@ -213,21 +211,11 @@ final class OpenApiContractTest extends TestCase
         $this->assertGreaterThanOrEqual(8, $checked);
     }
 
-    public function test_the_429_and_origin_not_allowed_examples_are_present_and_exact(): void
+    public function test_the_origin_not_allowed_example_is_present_and_exact(): void
     {
-        $responses = $this->postOperation()['responses'];
-
-        $this->assertSame(
-            ['error' => ['code' => 'concurrent_call_limit', 'message' => 'Too many calls are in progress. Retry later.', 'details' => null]],
-            $responses['429']['content']['application/json']['examples']['concurrentCallLimit']['value'],
-        );
-        $this->assertSame(
-            ['error' => ['code' => 'rate_limit', 'message' => 'Too many calls were placed in the last minute. Retry later.', 'details' => null]],
-            $responses['429']['content']['application/json']['examples']['rateLimit']['value'],
-        );
         $this->assertSame(
             ['error' => ['code' => 'origin_not_allowed', 'message' => 'This origin is not allowed.', 'details' => ['field' => 'origin']]],
-            $responses['422']['content']['application/json']['examples']['originNotAllowed']['value'],
+            $this->postOperation()['responses']['422']['content']['application/json']['examples']['originNotAllowed']['value'],
         );
     }
 
@@ -301,8 +289,6 @@ final class OpenApiContractTest extends TestCase
             'unknown_extension' => CallOriginationException::unknownExtension(),
             'origin_not_allowed' => CallOriginationException::originNotAllowed(),
             'idempotency_key_reused' => CallOriginationException::idempotencyKeyReused(),
-            'concurrent_call_limit' => CallOriginationException::concurrentCallLimit(30),
-            'rate_limit' => CallOriginationException::rateLimit(40),
             'service_busy' => CallOriginationException::serviceBusy(),
         ];
     }

@@ -413,14 +413,4 @@ final class OriginateCallIdempotencyTest extends TestCase
         $this->withKey($token, str_repeat('a', 255))->assertStatus(202);
         $this->withKey($token, str_repeat('a', 256))->assertStatus(422)->assertJsonValidationErrors('idempotency_key');
     }
-
-    public function test_a_replay_is_answered_while_the_organization_is_at_its_concurrent_limit(): void
-    {
-        $this->fakeProviderAccepts();
-        $token = $this->grantedToken();
-        $first = $this->withKey($token, 'k1');
-        config(['call_origination.max_concurrent' => 1]);
-
-        $this->withKey($token, 'k1')->assertStatus(202)->assertJsonPath('data.id', $first->json('data.id'));
-    }
 }
