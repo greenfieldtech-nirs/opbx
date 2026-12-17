@@ -1,0 +1,111 @@
+type: object
+description: A call placed through the API, with its current state.
+required:
+- id
+- status
+- outcome
+- origin
+- destination
+- api_key_id
+- created_at
+- answered_at
+- ended_at
+properties:
+  id:
+    type: string
+    format: uuid
+    description: Call identifier. The call's CDR carries it as `call_origination.id`.
+    example: 3f0c8d52-6f0e-4d8e-9a53-0b9f6c1a2e47
+  status:
+    type: string
+    description: |
+      `queued`: accepted and waiting to be placed (at most `CALL_ORIGINATION_MAX_QUEUE_SECONDS` plus 60 seconds).
+      `placing`: the numbers are being checked and the origin leg is requested. A call still `placing` more than
+      2 minutes after `created_at` has an unknown provider outcome.
+      `origin_ringing`: the provider accepted the origin leg.
+      `connected`: the origin answered and the destination is being routed.
+      `ended`: the call is over.
+      `failed`: no leg was placed; `outcome` says why.
+      `ended` and `failed` are final.
+    enum:
+    - queued
+    - placing
+    - origin_ringing
+    - connected
+    - ended
+    - failed
+    example: queued
+  outcome:
+    type:
+    - string
+    - 'null'
+    description: |
+      Null until `status` is `ended` or `failed`.
+      With `ended`: `answered`, `no_answer`, `busy`, `failed` (the provider reported that the origin call failed),
+      or `destination_not_allowed`, `destination_blocked` or `outbound_route_misconfigured` when the destination
+      was refused at the moment the origin answered (it was not dialed).
+      With `failed`: `destination_not_allowed` (no active outbound rule allows the number),
+      `destination_blocked` (the number is on the inbound blacklist), `outbound_route_misconfigured` (the rule has
+      no trunk), `origin_not_allowed` and `origin_blocked` (the same checks for an external origin),
+      `cancelled` (the API key, its permissions, the organization, the origin extension or the voice settings no
+      longer held when the call was placed), `provider_error` (the voice provider refused the call),
+      `internal_error` (an error in OPBX before the provider was called; try again with a new `Idempotency-Key`),
+      `expired` (not started within `CALL_ORIGINATION_MAX_QUEUE_SECONDS`).
+    enum:
+    - answered
+    - no_answer
+    - busy
+    - failed
+    - provider_error
+    - internal_error
+    - cancelled
+    - expired
+    - destination_not_allowed
+    - destination_blocked
+    - outbound_route_misconfigured
+    - origin_not_allowed
+    - origin_blocked
+    - null
+    example: null
+  origin:
+    $ref: '#/$defs/Party'
+  destination:
+    $ref: '#/$defs/Party'
+  api_key_id:
+    type:
+    - integer
+    - 'null'
+    description: The API key that placed the call. Null once that key is deleted.
+    example: 12
+  created_at:
+    type: string
+    format: date-time
+    example: '2026-12-16T10:00:00+00:00'
+  answered_at:
+    type:
+    - string
+    - 'null'
+    format: date-time
+    description: When the origin answered
+  ended_at:
+    type:
+    - string
+    - 'null'
+    format: date-time
+$defs:
+  Party:
+    type: object
+    required:
+    - type
+    - number
+    properties:
+      type:
+        type: string
+        enum:
+        - extension
+        - external
+        - own_did
+        description: '`own_did` is an active phone number (DID) of the organization used as the destination.'
+      number:
+        type: string
+        example: '101'

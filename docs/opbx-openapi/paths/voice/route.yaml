@@ -34,6 +34,10 @@ paths:
 
         A validation failure (see the request schema) is not CXML: Laravel answers 422 JSON
         when the request accepts JSON, otherwise a 302 redirect.
+
+        Calls placed through `POST /v1/call-originations` also use two provider callbacks,
+        `POST /voice/call-origination/connect` and `POST /voice/call-origination/status`. They are
+        for the voice provider only and are not part of this API.
       operationId: voiceRoute
       security:
         - voiceWebhookAuth: []

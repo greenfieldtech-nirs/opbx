@@ -1,0 +1,61 @@
+paths:
+  /v1/call-originations/{callOrigination}:
+    get:
+      tags:
+      - Call Origination
+      summary: Get the state of an originated call
+      description: |
+        Only an organization API key can call this operation. It needs `call-originations` with read access
+        or higher. A user token or an Embedded Dialer token answers 403 `api_key_required`.
+
+        An identifier of another organization, an unknown identifier and a malformed identifier all answer
+        the same 404.
+
+        Poll this operation after `POST /v1/call-originations` until `status` is `ended` or `failed`, then
+        read `outcome`.
+      operationId: getCallOrigination
+      security:
+      - apiKeyAuth: []
+      x-api-key-scope: call-originations:read
+      parameters:
+      - name: callOrigination
+        in: path
+        required: true
+        description: The `data.id` returned by `POST /v1/call-originations`
+        schema:
+          type: string
+          format: uuid
+        example: 3f0c8d52-6f0e-4d8e-9a53-0b9f6c1a2e47
+      responses:
+        '200':
+          description: The call origination
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: ../../components/schemas/CallOrigination.yaml
+              example:
+                data:
+                  id: 3f0c8d52-6f0e-4d8e-9a53-0b9f6c1a2e47
+                  status: ended
+                  outcome: answered
+                  origin:
+                    type: extension
+                    number: '101'
+                  destination:
+                    type: external
+                    number: '+15550100123'
+                  api_key_id: 12
+                  created_at: '2026-12-16T10:00:00+00:00'
+                  answered_at: '2026-12-16T10:00:09+00:00'
+                  ended_at: '2026-12-16T10:03:41+00:00'
+        '401':
+          $ref: ../../components/responses/Unauthorized.yaml
+        '403':
+          $ref: ../../components/responses/Forbidden.yaml
+        '404':
+          $ref: ../../components/responses/NotFound.yaml
