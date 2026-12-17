@@ -111,7 +111,8 @@ final class ClickToCallGuideTest extends TestCase
 
         $this->assertNotEmpty($matches[0]);
         foreach ($matches[0] as $number) {
-            $this->assertStringStartsWith('+1555', $number);
+            // NXX-555-0100 to 0199 is the range reserved for fictional use.
+            $this->assertMatchesRegularExpression('/^\+1[2-9]\d{2}55501\d{2}$/', str_replace(' ', '', $number));
         }
     }
 
