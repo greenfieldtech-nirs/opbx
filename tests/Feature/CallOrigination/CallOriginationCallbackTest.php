@@ -467,7 +467,7 @@ class CallOriginationCallbackTest extends TestCase
         $this->assertStringNotContainsString('<Dial', $response->getContent());
         Log::shouldHaveReceived('error')->once();
         // A refusal that was not recorded must not be logged as recorded.
-        Log::shouldNotHaveReceived('info', fn ($message) => str_starts_with($message, 'Call origination connect refused'));
+        Log::shouldNotHaveReceived('info', fn ($message) => $message === 'call_origination.connect');
         $this->assertSame(CallOriginationStatus::CONNECTED, $call->fresh()->status);
     }
 
@@ -475,7 +475,7 @@ class CallOriginationCallbackTest extends TestCase
     {
         $call = $this->connectedToExternal();
         Log::listen(function (MessageLogged $event): void {
-            if (str_starts_with($event->message, 'Call origination connect refused')) {
+            if ($event->message === 'call_origination.connect') {
                 throw new RuntimeException('log channel down');
             }
         });

@@ -202,7 +202,12 @@ class CallOriginationCallbackController extends Controller
 
         // Outside the write's try: a logging fault must not read as a failed write, and must not change the answer.
         try {
-            Log::info('Call origination connect refused: no longer allowed', ['call_origination_id' => $call->id, 'outcome' => $refusal->value]);
+            Log::info('call_origination.connect', [
+                'organization_id' => $call->organization_id,
+                'call_origination_id' => $call->id,
+                'matrix_row' => $call->matrixRow(),
+                'outcome' => $refusal->value,
+            ]);
         } catch (Throwable $e) {
             // The log channel just failed, so it is not used again; report() goes to the exception handler's own sinks.
             report($e);

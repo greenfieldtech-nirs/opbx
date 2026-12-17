@@ -14,6 +14,7 @@ use App\Services\CallOrigination\OriginLegRequest;
 use App\Services\CallOrigination\OutsideLegPolicy;
 use App\Services\CloudonixClient\ApplicationCallResult;
 use App\Services\CloudonixClient\CloudonixCallsClient;
+use App\Support\PhoneNumberMask;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -35,6 +36,15 @@ class PlaceCallOrigination implements ShouldQueue
     /** Pinned: the app's QUEUE_CONNECTION (database, or sync) must never run this inline or strand it (TH-33). */
     private const CONNECTION = 'redis';
 
+    private const ORIGIN_RINGING = 'origin_ringing';
+
+    private const ALREADY_CLAIMED = 'already_claimed';
+
+    private const UNKNOWN = 'unknown';
+
+    /** Placement lines logged at warning: the run needs a look. Every other outcome is info. */
+    private const WARNING_OUTCOMES = ['provider_error', 'internal_error', self::UNKNOWN];
+
     public int $tries = 1;
 
     public int $timeout = 15;
@@ -51,6 +61,7 @@ class PlaceCallOrigination implements ShouldQueue
         OutsideLegPolicy $policy,
         OriginLegRequest $originLegRequest,
     ): void {
+        $startedAt = hrtime(true);
         $call = CallOrigination::withoutGlobalScope(OrganizationScope::class)->find($this->callOriginationId);
 
         if ($call === null) {
@@ -59,11 +70,32 @@ class PlaceCallOrigination implements ShouldQueue
             return;
         }
 
+        $claimAttemptAt = now();
+        $outcome = $this->run($call, $transitions, $policy, $originLegRequest);
+
+        // The one line per run that the fraud alert counts: numbers masked, never a full number (SR-12, SR-20).
+        CallOrigination::logSafely(in_array($outcome, self::WARNING_OUTCOMES, true) ? 'warning' : 'info', 'call_origination.placement', [
+            'organization_id' => $call->organization_id,
+            'call_origination_id' => $call->id,
+            'matrix_row' => $call->matrixRow(),
+            'outcome' => $outcome,
+            'queue_wait_ms' => max(0, (int) $call->created_at->diffInMilliseconds($claimAttemptAt)),
+            'duration_ms' => (int) ((hrtime(true) - $startedAt) / 1_000_000),
+            'origin' => PhoneNumberMask::mask($call->origin),
+            'destination' => PhoneNumberMask::mask($call->destination),
+        ]);
+    }
+
+    /** @return string how this run ended: a CallOriginationOutcome value or one of this job's own outcomes */
+    private function run(
+        CallOrigination $call,
+        CallOriginationTransitions $transitions,
+        OutsideLegPolicy $policy,
+        OriginLegRequest $originLegRequest,
+    ): string {
         // The only gate to the provider. An exception here fails the job, and failed() expires the still-queued row.
         if (! $transitions->claim($call->id, now()->subSeconds(OriginationConfig::maxQueueSeconds()))) {
-            $transitions->expire($call->id);
-
-            return;
+            return $transitions->expire($call->id) ? CallOriginationOutcome::EXPIRED->value : self::ALREADY_CLAIMED;
         }
 
         $prepared = $this->prepare($call, $policy, $originLegRequest);
@@ -71,13 +103,13 @@ class PlaceCallOrigination implements ShouldQueue
         if ($prepared instanceof CallOriginationOutcome) {
             // If this write throws, the row stays placing and holds its limit slot: the same fail-closed end as an unknown outcome (ADR-0005 decision 4).
             $transitions->fail($call->id, $prepared);
-            Log::info('PlaceCallOrigination: not placed', ['call_origination_id' => $call->id, 'outcome' => $prepared->value]);
 
-            return;
+            return $prepared->value;
         }
 
         [$client, $payload] = $prepared;
-        $this->record($transitions, $call, $this->place($client, $payload, $call->id));
+
+        return $this->record($transitions, $call, $this->place($client, $payload, $call->id));
     }
 
     /** A queued row that never ran ends as expired; a placing row is left, the call may exist. */
@@ -126,25 +158,28 @@ class PlaceCallOrigination implements ShouldQueue
         }
     }
 
-    private function record(CallOriginationTransitions $transitions, CallOrigination $call, ApplicationCallResult $result): void
+    /** An unknown outcome leaves the row placing: the call may exist. */
+    private function record(CallOriginationTransitions $transitions, CallOrigination $call, ApplicationCallResult $result): string
     {
-        match ($result->outcome) {
+        // The writes return false when a callback moved the row first, which is not an error.
+        return match ($result->outcome) {
             ApplicationCallResult::ACCEPTED => $this->accepted($transitions, $call, $result),
             ApplicationCallResult::REFUSED => $this->refused($transitions, $call),
-            default => Log::warning('PlaceCallOrigination: provider outcome unknown, row stays placing', ['call_origination_id' => $call->id]),
+            default => self::UNKNOWN,
         };
     }
 
-    private function accepted(CallOriginationTransitions $transitions, CallOrigination $call, ApplicationCallResult $result): void
+    private function accepted(CallOriginationTransitions $transitions, CallOrigination $call, ApplicationCallResult $result): string
     {
-        // false: a callback moved the row first, which is not an error.
         $transitions->acceptOrigin($call->id, $result->token);
+
+        return self::ORIGIN_RINGING;
     }
 
-    private function refused(CallOriginationTransitions $transitions, CallOrigination $call): void
+    private function refused(CallOriginationTransitions $transitions, CallOrigination $call): string
     {
-        // false: a callback moved the row first, which is not an error.
         $transitions->fail($call->id, CallOriginationOutcome::PROVIDER_ERROR);
-        Log::warning('PlaceCallOrigination: provider refused the origin leg', ['call_origination_id' => $call->id]);
+
+        return CallOriginationOutcome::PROVIDER_ERROR->value;
     }
 }
