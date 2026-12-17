@@ -11,8 +11,6 @@ class CallOriginationConfigTest extends TestCase
 {
     private const KEYS = [
         // key => [env var, default]
-        'max_concurrent' => ['CALL_ORIGINATION_MAX_CONCURRENT', 10],
-        'max_per_minute' => ['CALL_ORIGINATION_MAX_PER_MINUTE', 30],
         'ring_timeout' => ['CALL_ORIGINATION_RING_TIMEOUT', 30],
         'idempotency_ttl' => ['CALL_ORIGINATION_IDEMPOTENCY_TTL', 86400],
         'max_call_seconds' => ['CALL_ORIGINATION_MAX_CALL_SECONDS', 14400],

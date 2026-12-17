@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed - 2026-12-17 (Call originations: no limit on calls in progress)
+
+`POST /api/v1/call-originations` no longer limits the number of calls in progress or the number of new calls per minute. The settings `CALL_ORIGINATION_MAX_CONCURRENT` and `CALL_ORIGINATION_MAX_PER_MINUTE` and the error codes `concurrent_call_limit` and `rate_limit` are removed; delete the two settings from your environment file. The call length caps, the `Idempotency-Key` handling and the organization's API request limit (which can still answer `429`) are unchanged.
+
 ### Changed - 2026-12-16 (Call originations: one answer for an extension that cannot be used)
 
 `POST /api/v1/call-originations` now answers `422 unknown_extension` ("The origin or the destination is not a usable extension.") with `details` null whenever an extension cannot be used: the number is unknown, the extension is inactive, an origin extension is of a type that cannot place calls, or a Forward or Custom Logic destination is named by an API key without `call-originations-external`. The answer does not say which of the two numbers failed. It is decided after every other refusal (a reused idempotency key, missing voice settings, the limits), and an idempotent replay is answered before it. The error codes `extension_inactive` and `extension_type_cannot_originate` are removed. An external origin without that permission still answers `403 external_origin_not_permitted`.

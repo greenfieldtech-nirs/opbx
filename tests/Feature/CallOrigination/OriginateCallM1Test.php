@@ -52,6 +52,16 @@ final class OriginateCallM1Test extends TestCase
         );
     }
 
+    public function test_an_organization_with_many_calls_in_progress_still_gets_202(): void
+    {
+        $this->fakeProviderAccepts();
+        CallOrigination::factory()->count(31)->connected()->create(['organization_id' => $this->org->id]);
+
+        $this->originate($this->grantedToken())->assertStatus(202);
+
+        $this->assertSame(32, CallOrigination::count());
+    }
+
     public function test_a_granted_key_gets_202_and_the_origin_leg_is_placed(): void
     {
         $this->fakeProviderAccepts();

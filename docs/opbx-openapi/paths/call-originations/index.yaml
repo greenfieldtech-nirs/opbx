@@ -29,8 +29,7 @@ paths:
         origin (403); origin equal to destination (422 `same_origin_and_destination`); the `Idempotency-Key`
         (409 `idempotency_key_reused`, or a replay); the voice configuration (422 `voice_not_configured`);
         an external origin against the outbound rules and the inbound blacklist (422 `origin_not_allowed`,
-        `origin_blocked` or `outbound_route_misconfigured`); the limits (429 `concurrent_call_limit` or
-        `rate_limit`); the extensions (422 `unknown_extension`). When OPBX is busy and could not queue the
+        `origin_blocked` or `outbound_route_misconfigured`); the extensions (422 `unknown_extension`). When OPBX is busy and could not queue the
         call, it answers 503 `service_busy`. Nothing was queued then, and a retry is safe.
 
         Every extension that cannot be used answers the same 422 `unknown_extension`, for the origin and
@@ -60,17 +59,12 @@ paths:
 
         Send an `Idempotency-Key` on every request, so that a retry after a network failure never places a
         second call. A retry with the same key and the same body returns 202 with the call's current state and
-        places no new call, also when a limit was reached since. The response then carries the header
-        `Idempotent-Replayed: true`.
+        places no new call. The response then carries the header `Idempotent-Replayed: true`.
 
-        Limits per organization: at most `CALL_ORIGINATION_MAX_CONCURRENT` calls in progress and
-        `CALL_ORIGINATION_MAX_PER_MINUTE` new calls in any 60 seconds. Only accepted API calls count.
-        A call that is over a limit answers 429 with a `Retry-After` header. The organization-wide request
-        limit of the API may also answer 429, in the shared shape.
+        The number of calls in progress is not limited. The organization-wide request limit of the API
+        may answer 429, in the shared shape.
 
         Settings of the platform operator (environment variables, with their defaults):
-        - `CALL_ORIGINATION_MAX_CONCURRENT` (default 10): calls in progress per organization.
-        - `CALL_ORIGINATION_MAX_PER_MINUTE` (default 30): new calls per organization per minute.
         - `CALL_ORIGINATION_RING_TIMEOUT` (default 30): seconds the origin leg rings.
         - `CALL_ORIGINATION_IDEMPOTENCY_TTL` (default 86400): seconds an `Idempotency-Key` is remembered.
         - `CALL_ORIGINATION_MAX_CALL_SECONDS` (default 14400): longest call when the origin is an extension.
@@ -184,8 +178,6 @@ paths:
                           - origin_blocked
                           - outbound_route_misconfigured
                           - idempotency_key_reused
-                          - concurrent_call_limit
-                          - rate_limit
                           - service_busy
                         message:
                           type: string
@@ -250,30 +242,7 @@ paths:
                       details:
                         field: origin
         '429':
-          description: |
-            An organization limit is reached and no call was queued. `error.code` is `concurrent_call_limit`
-            or `rate_limit`. Never answered for a replay.
-          headers:
-            Retry-After:
-              description: Seconds to wait before retrying
-              schema:
-                type: integer
-          content:
-            application/json:
-              schema: *callOriginationError
-              examples:
-                concurrentCallLimit:
-                  value:
-                    error:
-                      code: concurrent_call_limit
-                      message: Too many calls are in progress. Retry later.
-                      details: null
-                rateLimit:
-                  value:
-                    error:
-                      code: rate_limit
-                      message: Too many calls were placed in the last minute. Retry later.
-                      details: null
+          $ref: ../../components/responses/TooManyRequests.yaml
         '503':
           description: |
             Retryable. `error.code` is `service_busy`: OPBX could not queue the call in time. Nothing was

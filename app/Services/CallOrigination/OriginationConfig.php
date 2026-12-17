@@ -15,13 +15,13 @@ final class OriginationConfig
         return max(1, (int) config("call_origination.{$key}"));
     }
 
-    /** How long a queued call may wait for a worker: the limiter, the job's claim and the sweep all read this one value. */
+    /** How long a queued call may wait for a worker: the job's claim and the sweep both read this one value. */
     public static function maxQueueSeconds(): int
     {
         return self::atLeastOne('max_queue_seconds');
     }
 
-    /** Within 1..5 s so the contract's "answered within 5 s" holds whatever the config says; also the limiter's short window. */
+    /** Within 1..5 s so the contract's "answered within 5 s" holds whatever the config says. */
     public static function providerTimeoutSeconds(): int
     {
         return min(self::MAX_PROVIDER_TIMEOUT_SECONDS, self::atLeastOne('provider_timeout'));

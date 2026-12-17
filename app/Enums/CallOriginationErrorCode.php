@@ -20,7 +20,5 @@ enum CallOriginationErrorCode: string
     case ORIGIN_BLOCKED = 'origin_blocked';
     case OUTBOUND_ROUTE_MISCONFIGURED = 'outbound_route_misconfigured';
     case IDEMPOTENCY_KEY_REUSED = 'idempotency_key_reused';
-    case CONCURRENT_CALL_LIMIT = 'concurrent_call_limit';
-    case RATE_LIMIT = 'rate_limit';
     case SERVICE_BUSY = 'service_busy';
 }

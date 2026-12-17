@@ -172,17 +172,13 @@ Only accepted requests are stored. A refused request (`4xx`) or a `503` is proce
 
 ## Limits
 
-The platform operator sets these through environment variables (see [Configuration](#configuration)). Only calls started through this API count, and only accepted requests count.
+The number of calls in progress is not limited. The platform operator sets the call length and wait limits below through environment variables (see [Configuration](#configuration)).
 
 | Limit | Default |
 |-------|---------|
-| Calls in progress per organization | 10 |
-| Accepted requests per organization in any 60 seconds | 30 |
 | Length of a call with an external origin | 3600 seconds |
 | Length of any other call | 14400 seconds |
 | Time a call may wait to be placed | 30 seconds (at most 120) |
-
-When a limit is reached the API answers `429` with `concurrent_call_limit` or `rate_limit` and a `Retry-After` header. No call is placed.
 
 ## Configuration
 
@@ -190,8 +186,6 @@ When a limit is reached the API answers `429` with `concurrent_call_limit` or `r
 
 | Variable | Purpose |
 |----------|---------|
-| `CALL_ORIGINATION_MAX_CONCURRENT` | Calls in progress per organization (10) |
-| `CALL_ORIGINATION_MAX_PER_MINUTE` | Accepted requests per organization in 60 seconds (30) |
 | `CALL_ORIGINATION_RING_TIMEOUT` | Seconds the origin rings before the call is given up (30) |
 | `CALL_ORIGINATION_IDEMPOTENCY_TTL` | Seconds an `Idempotency-Key` is remembered (86400) |
 | `CALL_ORIGINATION_MAX_CALL_SECONDS` | Longest call, in seconds (14400) |
@@ -211,7 +205,7 @@ When a limit is reached the API answers `429` with `concurrent_call_limit` or `r
 | `403` | The organization is suspended | Contact the platform operator |
 | `409` `idempotency_key_reused` | The key was used with a different body | Use a new key for a new call |
 | `422` | A field is missing or malformed, or the numbers are refused before queueing (for example `unknown_extension` (no usable extension has the number: unknown, inactive, an origin that cannot place calls, or a Forward or Custom Logic destination without `call-originations-external`), `invalid_number`, `same_origin_and_destination`, `voice_not_configured`, or an external origin refused: `origin_not_allowed`, `origin_blocked`, `outbound_route_misconfigured`) | Fix the request. `details.field` names `origin` or `destination`, except for `unknown_extension`, which has no `details` and does not say which number failed |
-| `429` `concurrent_call_limit` / `rate_limit` | An organization limit is reached | Wait `Retry-After` seconds |
+| `429` | The organization's API request limit is reached | Wait `Retry-After` seconds |
 | `503` `service_busy` | OPBX could not queue the call in time. Nothing was queued | Retry with the same key |
 
 ## Related API endpoints

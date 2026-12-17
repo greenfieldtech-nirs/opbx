@@ -18,13 +18,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Monolog\Level;
 use Monolog\LogRecord;
 use RuntimeException;
+use Tests\Feature\CallOrigination\Support\ClaimThenThrowQueue;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
 
@@ -193,27 +193,13 @@ final class CallOriginationLoggingTest extends TestCase
         $this->assertSame(0, CallOrigination::count());
     }
 
-    public function test_a_429_refusal_logs_one_request_line(): void
-    {
-        config(['call_origination.max_concurrent' => 1]);
-        $this->queuedRow(['status' => CallOriginationStatus::CONNECTED]);
-
-        $this->originate($this->grantedToken())->assertStatus(429);
-
-        $this->assertRequestLine('concurrent_call_limit', 'info', 'M1');
-    }
-
     public function test_a_503_refusal_logs_one_request_line_at_warning(): void
     {
-        config(['call_origination.lock_wait_seconds' => 0]);
-        $token = $this->grantedToken();
-        $lock = Cache::lock("call-origination:limits:{$this->org->id}", 10);
-        $this->assertTrue($lock->get());
+        Queue::swap(new ClaimThenThrowQueue($this->app, claimFirst: false));
 
-        $this->originate($token)->assertStatus(503);
+        $this->originate($this->grantedToken())->assertStatus(503);
 
         $this->assertRequestLine('service_busy', 'warning', 'M1');
-        $lock->release();
     }
 
     public function test_an_invalid_number_logs_a_null_matrix_row_and_masks_the_value(): void

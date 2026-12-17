@@ -204,16 +204,10 @@ final class PlacementClaimRaceTest extends OriginationRaceTestCase
         $this->assertSame(1, $this->providerRequestCount(), 'the retry made no second leg');
         $this->assertSame(CallOriginationStatus::PLACING, $row->status);
 
-        // A signed connect callback stores the token; 300 s is past the short window (no-token placing), so only the long window can count it.
-        CallOrigination::withoutGlobalScope(OrganizationScope::class)->whereKey($call->id)->update(['created_at' => now()->subSeconds(300)]);
+        // A signed connect callback stores the token and still makes no second leg.
         $this->postConnect($this->row($call->id), ['Session' => 'late-token-1'])->assertOk();
         $row = $this->row($call->id);
         $this->assertSame('late-token-1', $row->session_token);
-
-        config(['call_origination.max_concurrent' => 1]);
-        $this->app['auth']->forgetGuards();
-        $this->withToken($this->token)->postJson('/api/v1/call-originations', ['origin' => '101', 'destination' => '102'])
-            ->assertStatus(429)->assertJsonPath('error.code', 'concurrent_call_limit');
         $this->assertSame(1, $this->providerRequestCount());
     }
 
