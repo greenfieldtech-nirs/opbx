@@ -7,10 +7,12 @@ namespace Tests\Feature\CallOrigination;
 use App\Enums\CallOriginationPartyType;
 use App\Enums\CallOriginationStatus;
 use App\Jobs\PlaceCallOrigination;
+use App\Logging\OpbxJsonFormatter;
 use App\Models\CallDetailRecord;
 use App\Models\CallOrigination;
 use App\Models\OutboundWhitelist;
 use App\Services\VoiceRouting\OutboundRoutingService;
+use DateTimeImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -20,6 +22,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Monolog\Level;
+use Monolog\LogRecord;
 use RuntimeException;
 use Tests\Feature\CallOrigination\Support\FakesCloudonixOrigination;
 use Tests\TestCase;
@@ -145,7 +149,8 @@ final class CallOriginationLoggingTest extends TestCase
     public function test_a_replay_logs_replayed_not_queued(): void
     {
         $this->fakeProviderAccepts();
-        $request = fn () => $this->withToken($this->grantedToken())->withHeader('Idempotency-Key', 'k-1')
+        $token = $this->grantedToken();
+        $request = fn () => $this->withToken($token)->withHeader('Idempotency-Key', 'k-1')
             ->postJson('/api/v1/call-originations', ['origin' => '101', 'destination' => '102'])->assertStatus(202);
         $request();
         $request();
@@ -274,6 +279,23 @@ final class CallOriginationLoggingTest extends TestCase
         $this->runJob($call);
 
         $this->assertPlacementLine('already_claimed', 'info');
+    }
+
+    public function test_the_json_formatter_keeps_the_alert_keys_at_the_top_level(): void
+    {
+        $this->fakeProviderAccepts();
+        $this->originate($this->grantedToken())->assertStatus(202);
+
+        foreach (['call_origination.request', 'call_origination.placement'] as $message) {
+            $event = $this->onlyLine($message);
+            $json = (new OpbxJsonFormatter)->format(new LogRecord(new DateTimeImmutable, 'stack', Level::fromName(ucfirst($event->level)), $event->message, $event->context));
+            $line = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+
+            foreach ($event->context as $key => $value) {
+                $this->assertSame($value, $line[$key], $message.' '.$key);
+            }
+            $this->assertStringContainsString($message, $line['msg']);
+        }
     }
 
     // No full number, sd or sig in any line
