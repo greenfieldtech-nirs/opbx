@@ -20,8 +20,9 @@ properties:
     type: string
     description: |
       `queued`: accepted and waiting to be placed (at most `CALL_ORIGINATION_MAX_QUEUE_SECONDS` plus 60 seconds).
-      `placing`: the numbers are being checked and the origin leg is requested. A call still `placing` more than
-      2 minutes after `created_at` has an unknown provider outcome.
+      `placing`: the numbers are being checked and the origin leg is requested. A call still `placing` about
+      2 minutes after `created_at` (longer if the operator raised `CALL_ORIGINATION_MAX_QUEUE_SECONDS`) has an
+      unknown provider outcome.
       `origin_ringing`: the provider accepted the origin leg.
       `connected`: the origin answered and the destination is being routed.
       `ended`: the call is over.
@@ -44,6 +45,9 @@ properties:
       With `ended`: `answered`, `no_answer`, `busy`, `failed` (the provider reported that the origin call failed),
       or `destination_not_allowed`, `destination_blocked` or `outbound_route_misconfigured` when the destination
       was refused at the moment the origin answered (it was not dialed).
+      A call can also end as `ended` with `cancelled` (the API key, its permissions, the organization, the voice
+      settings or an extension of the call no longer held when the origin answered) or `internal_error` (an
+      error in OPBX while the destination was being connected).
       With `failed`: `destination_not_allowed` (no active outbound rule allows the number),
       `destination_blocked` (the number is on the inbound blacklist), `outbound_route_misconfigured` (the rule has
       no trunk), `origin_not_allowed` and `origin_blocked` (the same checks for an external origin),

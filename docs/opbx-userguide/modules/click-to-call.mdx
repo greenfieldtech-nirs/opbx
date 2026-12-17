@@ -83,7 +83,7 @@ curl -X POST https://pbx.example.com/api/v1/call-originations \
      -H "Authorization: Bearer opbxk_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX" \
      -H "Idempotency-Key: crm-7f3c2a10-click-1" \
      -H "Content-Type: application/json" \
-     -d '{"origin": "101", "destination": "+15550100123"}'
+     -d '{"origin": "101", "destination": "+12025550102"}'
 ```
 
 | Field | Notes |
@@ -102,7 +102,7 @@ An extension number is matched first. Anything that is neither an extension of y
     "status": "queued",
     "outcome": null,
     "origin": { "type": "extension", "number": "101" },
-    "destination": { "type": "external", "number": "+15550100123" },
+    "destination": { "type": "external", "number": "+12025550102" },
     "created_at": "2026-12-13T10:00:00Z",
     "answered_at": null,
     "ended_at": null
