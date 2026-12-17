@@ -45,8 +45,8 @@ paths:
 
         Poll `GET /v1/call-originations/{id}` until `status` is `ended` or `failed`, then read `outcome`.
         A call still `placing` more than 2 minutes after `created_at` has an unknown provider outcome. Keep
-        polling at a low rate and do not place it again. To try again after `failed`, send a new
-        `Idempotency-Key`. The same key returns the same failed call for 24 hours.
+        polling at a low rate and do not place it again.
+        To try again after `failed`, send a new `Idempotency-Key`. The same key returns the same failed call for 24 hours.
 
         The origin is called first. Only its own devices ring: no voicemail and no call forwarding.
         The destination is dialed after the origin answers. It is routed like a call that the origin
@@ -101,11 +101,11 @@ paths:
                 summary: Click-to-call from an extension to an external number
                 value:
                   origin: '101'
-                  destination: '+15550100123'
+                  destination: '+12025550102'
               externalToQueue:
                 summary: Callback into a queue extension (needs the external-origin permission)
                 value:
-                  origin: '+15550100123'
+                  origin: '+12025550102'
                   destination: '500'
       responses:
         '202':
@@ -138,7 +138,7 @@ paths:
                     number: '101'
                   destination:
                     type: external
-                    number: '+15550100123'
+                    number: '+12025550102'
                   api_key_id: 12
                   created_at: '2026-12-16T10:00:00+00:00'
                   answered_at: null

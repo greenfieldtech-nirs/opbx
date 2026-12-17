@@ -239,7 +239,7 @@ final class OpenApiContractTest extends TestCase
             'origin_type' => CallOriginationPartyType::EXTENSION,
             'destination_type' => CallOriginationPartyType::EXTERNAL,
             'origin' => '101',
-            'destination' => '+15550100123',
+            'destination' => '+12025550102',
             'created_at' => now(),
         ]);
         $real = (new CallOriginationResource($call))->toArray(Request::create('/'));

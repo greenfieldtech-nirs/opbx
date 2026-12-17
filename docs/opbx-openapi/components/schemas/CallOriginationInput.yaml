@@ -13,4 +13,4 @@ properties:
     type: string
     maxLength: 32
     description: Extension number of the organization (any type), or an E.164 number. It is dialed after the origin answers.
-    example: '+15550100123'
+    example: '+12025550102'

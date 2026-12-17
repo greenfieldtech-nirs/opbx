@@ -91,6 +91,7 @@ or Redoc. Validate it with the Redocly command under [Validation](#validation).
 | **AI Assistants** | AI assistant configuration, providers and the AI Real Time Monitor |
 | **AI Load Balancers** | Load balancer configuration |
 | **Call Detail Records** | CDR records, statistics, export and recording |
+| **Call Origination** | Place a call between two parties with an organization API key (click-to-call) and read its state |
 | **Recordings** | Recording management and download |
 | **Inbound Blacklist** | Blocked caller management |
 | **Outbound Whitelist** | Outbound dialing restrictions |
