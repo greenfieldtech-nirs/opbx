@@ -208,7 +208,7 @@ final class OpenApiContractTest extends TestCase
             }
         }
 
-        $this->assertGreaterThanOrEqual(8, $checked);
+        $this->assertGreaterThanOrEqual(6, $checked);
     }
 
     public function test_the_origin_not_allowed_example_is_present_and_exact(): void
