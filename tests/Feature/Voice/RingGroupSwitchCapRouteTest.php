@@ -145,6 +145,24 @@ class RingGroupSwitchCapRouteTest extends TestCase
         $this->assertSame(2, $this->switchCount());
     }
 
+    /** A legitimate call: group A falls back to a balancer, that to B, B to C, C to D; three switches, and D rings. */
+    public function test_a_legit_call_through_a_balancer_and_two_more_groups_still_connects(): void
+    {
+        $a = $this->group([$this->extension('1001', ExtensionType::USER)]);
+        $b = $this->group([$this->extension('1002', ExtensionType::USER)]);
+        $c = $this->group([$this->extension('1003', ExtensionType::USER)]);
+        $d = $this->group([$this->extension('1008', ExtensionType::USER)]);
+        $this->balancerBetween($a, $b, '3001', false);
+        $b->update(['fallback_action' => RingGroupFallbackAction::RING_GROUP, 'fallback_ring_group_id' => $c->id]);
+        $c->update(['fallback_action' => RingGroupFallbackAction::RING_GROUP, 'fallback_ring_group_id' => $d->id]);
+
+        $answers = $this->alternateCallbacks([$a, $b, $c], 3);
+
+        $this->assertStringContainsString('<Number>1008</Number>', $answers[2]);
+        $this->assertDoesNotMatchRegularExpression(self::HANGUP_PATTERN, implode($answers));
+        $this->assertSame(3, $this->switchCount());
+    }
+
     public function test_ring_turns_retries_inside_one_group_never_create_a_counter(): void
     {
         $members = array_map(fn (string $n) => $this->extension($n, ExtensionType::USER), ['1011', '1012', '1013', '1014']);
