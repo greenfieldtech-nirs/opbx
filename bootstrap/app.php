@@ -16,6 +16,7 @@ use App\Http\Middleware\RateLimitSensitiveOperations;
 use App\Http\Middleware\ResolveApiKey;
 use App\Http\Middleware\ResolveEmbedToken;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\ApplyOriginationCategory;
 use App\Http\Middleware\TagCallFlowLogs;
 use App\Http\Middleware\VerifyCloudonixSignature;
 use App\Http\Middleware\VerifyVoiceWebhookAuth;
@@ -60,6 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant.scope' => EnsureTenantScope::class,
             'webhook.signature' => VerifyCloudonixSignature::class,
             'log.callflow' => TagCallFlowLogs::class,
+            'origination.category' => ApplyOriginationCategory::class,
             'log.voice' => LogVoiceRequests::class,
             'webhook.idempotency' => EnsureWebhookIdempotency::class,
             'voice.webhook.auth' => VerifyVoiceWebhookAuth::class,

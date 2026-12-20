@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\VoiceRouting;
 
 use App\Enums\ExtensionType;
+use App\Models\CallOrigination;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Scopes\OrganizationScope;
@@ -98,11 +99,10 @@ class VoiceRoutingManager
         $from = $request->input('From');
         $orgId = (int) $request->input('_organization_id');
 
-        // Extension-to-extension traffic - recorded under call_recording_mode
-        // 'internal'. Read downstream by whichever Dial-building strategy
-        // ultimately handles this request. The category comes from a request attribute
-        // (set server-side by the origination connect), never from the body a caller sends.
-        $request->merge(['_call_category' => $request->attributes->get('origination_category', 'internal')]);
+        // Extension-to-extension traffic is recorded under call_recording_mode 'internal' unless the origination
+        // connect set the category. Read downstream by whichever Dial-building strategy ultimately handles
+        // this request. It comes from a request attribute set server-side, never from the body a caller sends.
+        $request->merge(['_call_category' => $request->attributes->get(CallOrigination::CATEGORY_ATTRIBUTE, 'internal')]);
 
         Log::info('VoiceRoutingManager: Subscriber direction call', [
             'to' => PhoneNumberMask::mask($to),

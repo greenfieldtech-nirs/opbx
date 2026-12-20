@@ -72,7 +72,7 @@ Route::prefix('voice')->middleware(['log.callflow', 'log.voice'])->group(functio
 
     // IVR digit input callback
     Route::post('/ivr-input', [VoiceRoutingController::class, 'handleIvrInput'])
-        ->middleware(['voice.webhook.auth'])
+        ->middleware(['voice.webhook.auth', 'origination.category'])
         ->name('voice.ivr-input');
 
     // API-originated calls: authenticated by a purpose-bound HMAC signed URL, not the voice bearer token
@@ -98,7 +98,7 @@ Route::prefix('voice')->middleware(['log.callflow', 'log.voice'])->group(functio
 Route::prefix('callbacks')->middleware(['log.callflow', 'log.voice'])->group(function (): void {
     // Ring group callback for sequential routing (round robin, priority, etc.)
     Route::post('/voice/ring-group-callback', [VoiceRoutingController::class, 'handleRingGroupCallback'])
-        ->middleware(['voice.webhook.auth'])
+        ->middleware(['voice.webhook.auth', 'origination.category'])
         ->name('voice.ring-group-callback');
 
     // Conference room PIN / host PIN digits

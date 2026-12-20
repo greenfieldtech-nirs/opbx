@@ -88,9 +88,7 @@ class CallOriginationCallbackController extends Controller
         ], fn ($value) => $value !== null && $value !== ''));
 
         // An outside origin routed inbound (M3, own DID) is recorded under the outbound mode (D-3).
-        if ($call->origin_type !== CallOriginationPartyType::EXTENSION) {
-            $request->attributes->set('origination_category', 'outbound');
-        }
+        $request->attributes->set(CallOrigination::CATEGORY_ATTRIBUTE, $call->recordingCategory());
 
         return OrganizationScope::bypass(fn () => $this->routing->handleInbound($request));
     }
