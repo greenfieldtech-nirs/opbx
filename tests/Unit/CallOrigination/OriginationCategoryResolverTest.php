@@ -9,6 +9,9 @@ use App\Models\CallOrigination;
 use App\Models\Organization;
 use App\Services\CallOrigination\OriginationCategoryResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 final class OriginationCategoryResolverTest extends TestCase
@@ -59,5 +62,86 @@ final class OriginationCategoryResolverTest extends TestCase
         $this->rowFor($owner, CallOriginationPartyType::EXTERNAL, 'tok-owned');
 
         $this->assertNull(app(OriginationCategoryResolver::class)->forSession($other->id, 'tok-owned'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function storableCategories(): array
+    {
+        return ['internal' => ['internal'], 'outbound' => ['outbound']];
+    }
+
+    #[DataProvider('storableCategories')]
+    public function test_a_remembered_category_is_returned_for_a_session_with_no_row(string $category): void
+    {
+        $resolver = app(OriginationCategoryResolver::class);
+
+        $resolver->remember(7, 'tok-stored', $category);
+
+        $this->assertSame($category, $resolver->forSession(7, 'tok-stored'));
+        $this->assertSame($category, $resolver->forSessionOrOrdinary(7, 'tok-stored'));
+    }
+
+    #[DataProvider('unstorableCategories')]
+    public function test_only_internal_and_outbound_are_remembered(string $category): void
+    {
+        $resolver = app(OriginationCategoryResolver::class);
+
+        $resolver->remember(7, 'tok-stored', $category);
+
+        $this->assertFalse(Cache::has('callcategory:7:tok-stored'));
+        $this->assertNull($resolver->forSession(7, 'tok-stored'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function unstorableCategories(): array
+    {
+        return ['inbound' => ['inbound'], 'anything else' => ['record-everything'], 'empty' => ['']];
+    }
+
+    public function test_a_remembered_category_of_another_organization_is_not_returned(): void
+    {
+        $resolver = app(OriginationCategoryResolver::class);
+        $resolver->remember(7, 'tok-stored', 'internal');
+
+        $this->assertNull($resolver->forSession(8, 'tok-stored'));
+    }
+
+    public function test_a_remembered_category_needs_the_exact_token(): void
+    {
+        $resolver = app(OriginationCategoryResolver::class);
+        $resolver->remember(7, 'Tok-Stored', 'internal');
+
+        $this->assertNull($resolver->forSession(7, 'tok-stored'));
+    }
+
+    public function test_the_origination_row_wins_over_a_remembered_category(): void
+    {
+        $org = Organization::factory()->create();
+        $this->rowFor($org, CallOriginationPartyType::EXTERNAL, 'tok-both');
+        $resolver = app(OriginationCategoryResolver::class);
+        $resolver->remember($org->id, 'tok-both', 'internal');
+
+        $this->assertSame('outbound', $resolver->forSession($org->id, 'tok-both'));
+    }
+
+    public function test_a_remembered_category_expires_after_four_hours(): void
+    {
+        $resolver = app(OriginationCategoryResolver::class);
+        $resolver->remember(7, 'tok-stored', 'internal');
+
+        $this->travel(14399)->seconds();
+        $this->assertSame('internal', $resolver->forSession(7, 'tok-stored'));
+
+        $this->travel(2)->seconds();
+        $this->assertNull($resolver->forSession(7, 'tok-stored'));
+    }
+
+    public function test_a_failing_cache_write_does_not_fail_the_call(): void
+    {
+        Cache::shouldReceive('put')->once()->andThrow(new RuntimeException('cache down'));
+
+        app(OriginationCategoryResolver::class)->remember(7, 'tok-stored', 'internal');
+
+        $this->assertTrue(true);
     }
 }

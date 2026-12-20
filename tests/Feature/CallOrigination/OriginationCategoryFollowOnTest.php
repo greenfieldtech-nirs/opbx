@@ -8,18 +8,23 @@ use App\Enums\CallOriginationPartyType;
 use App\Enums\ExtensionType;
 use App\Enums\RingGroupStrategy;
 use App\Models\CallOrigination;
+use App\Models\CallQueue;
 use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\IvrMenu;
 use App\Models\IvrMenuOption;
 use App\Models\Organization;
+use App\Models\QueueCall;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
 use App\Services\RoutingSentryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -219,6 +224,145 @@ final class OriginationCategoryFollowOnTest extends TestCase
 
         $this->assertStringContainsString('<Dial', $xml);
         $this->assertStringNotContainsString('record=', $xml);
+    }
+
+    private function cacheKey(?Organization $org = null): string
+    {
+        return 'callcategory:'.($org ?? $this->org)->id.':'.self::SESSION;
+    }
+
+    /** The first leg of an internal call: extension 2001 dials the IVR extension 3000, whose digit 1 reaches 2002. */
+    private function internalCallToAnIvr(): IvrMenu
+    {
+        $menu = IvrMenu::factory()->active()->create(['organization_id' => $this->org->id, 'max_turns' => 3]);
+        IvrMenuOption::create([
+            'ivr_menu_id' => $menu->id, 'input_digits' => '1', 'description' => 'Two',
+            'destination_type' => 'extension', 'destination_id' => $this->user('2002')->id, 'priority' => 1,
+        ]);
+        Extension::factory()->create([
+            'organization_id' => $this->org->id, 'type' => ExtensionType::IVR, 'status' => 'active',
+            'extension_number' => '3000', 'configuration' => ['ivr_id' => $menu->id],
+        ]);
+        $this->postJson(route('voice.route'), $this->payload(['Direction' => 'subscriber', 'From' => '2001', 'To' => '3000']), $this->headers())->assertOk();
+
+        return $menu;
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function internalCallModes(): array
+    {
+        return ['internal mode records' => ['internal', true], 'inbound mode does not' => ['inbound', false]];
+    }
+
+    #[DataProvider('internalCallModes')]
+    public function test_the_dial_after_an_ivr_digit_of_an_internal_call_follows_the_internal_mode(string $mode, bool $records): void
+    {
+        $this->setRecordingMode($mode);
+        $menu = $this->internalCallToAnIvr();
+
+        $xml = $this->pressOne($menu);
+
+        $this->assertStringContainsString('<Dial', $xml);
+        $this->assertSame($records, str_contains($xml, 'record='));
+    }
+
+    public function test_an_internal_call_stores_its_category_under_the_organization_and_session(): void
+    {
+        $this->internalCallToAnIvr();
+
+        $this->assertSame('internal', Cache::get($this->cacheKey()));
+    }
+
+    public function test_a_ring_group_retry_of_an_internal_call_follows_the_internal_mode(): void
+    {
+        $this->setRecordingMode('internal');
+        $group = RingGroup::factory()->create(['organization_id' => $this->org->id, 'strategy' => RingGroupStrategy::SEQUENTIAL, 'ring_turns' => 1]);
+        foreach (['2003', '2004'] as $i => $number) {
+            RingGroupMember::create(['ring_group_id' => $group->id, 'extension_id' => $this->user($number)->id, 'priority' => $i + 1]);
+        }
+        Extension::factory()->create([
+            'organization_id' => $this->org->id, 'type' => ExtensionType::RING_GROUP, 'status' => 'active',
+            'extension_number' => '3100', 'configuration' => ['ring_group_id' => $group->id],
+        ]);
+        $this->postJson(route('voice.route'), $this->payload(['Direction' => 'subscriber', 'From' => '2001', 'To' => '3100']), $this->headers())->assertOk();
+
+        $xml = $this->postJson(
+            route('voice.ring-group-callback', ['ring_group_id' => $group->id, 'attempt_number' => 1], false),
+            $this->payload(['DialCallStatus' => 'no-answer']),
+            $this->headers(),
+        )->assertOk()->getContent();
+
+        $this->assertStringContainsString('2004', $xml);
+        $this->assertStringContainsString('record=', $xml);
+    }
+
+    public function test_the_queue_legs_of_an_internal_call_follow_the_stored_category(): void
+    {
+        $this->internalCallToAnIvr();
+        $queue = CallQueue::factory()->create(['organization_id' => $this->org->id]);
+        $call = QueueCall::factory()->create(['organization_id' => $this->org->id, 'call_queue_id' => $queue->id, 'call_id' => self::SESSION]);
+
+        $this->assertSame('internal', app(OriginationCategoryResolver::class)->forQueueCall($call));
+    }
+
+    public function test_an_ordinary_inbound_call_stores_nothing_and_keeps_the_inbound_mode(): void
+    {
+        $this->setRecordingMode('outbound');
+        $menu = $this->ivrOnTheDid();
+
+        $xml = $this->pressOne($menu);
+
+        $this->assertStringNotContainsString('record=', $xml);
+        $this->assertFalse(Cache::has($this->cacheKey()));
+    }
+
+    #[DataProvider('spoofedCategories')]
+    public function test_a_category_sent_on_the_first_leg_is_never_stored(string $where): void
+    {
+        $url = route('voice.route', [], false).($where === 'query' ? '?_call_category=internal' : '');
+        $spoof = $where === 'body' ? ['_call_category' => 'internal'] : [];
+
+        $this->postJson($url, $this->payload(['Direction' => 'outbound', 'From' => '2001', 'To' => '+19875550999'] + $spoof), $this->headers());
+        $this->postJson($url, $this->payload($spoof), $this->headers());
+
+        $this->assertFalse(Cache::has($this->cacheKey()));
+    }
+
+    public function test_a_stored_category_of_another_organization_does_not_set_the_category(): void
+    {
+        $other = Organization::factory()->create();
+        Cache::put($this->cacheKey($other), 'internal', 600);
+        $this->setRecordingMode('internal');
+        $menu = $this->ivrOnTheDid();
+
+        $xml = $this->pressOne($menu);
+
+        $this->assertStringNotContainsString('record=', $xml);
+    }
+
+    public function test_the_click_to_call_row_wins_over_a_stored_category(): void
+    {
+        $this->originationRow(CallOriginationPartyType::EXTERNAL);
+        Cache::put($this->cacheKey(), 'internal', 600);
+        $this->setRecordingMode('outbound');
+        $menu = $this->ivrOnTheDid();
+
+        $this->assertStringContainsString('record=', $this->pressOne($menu));
+    }
+
+    public function test_a_missing_stored_category_falls_back_to_inbound_without_an_error_or_warning(): void
+    {
+        $this->setRecordingMode('internal');
+        $menu = $this->internalCallToAnIvr();
+        Cache::flush();
+        Log::spy();
+
+        $xml = $this->pressOne($menu);
+
+        $this->assertStringContainsString('<Dial', $xml);
+        $this->assertStringNotContainsString('record=', $xml);
+        Log::shouldNotHaveReceived('error');
+        Log::shouldNotHaveReceived('warning');
     }
 
     private function originationQueryCount(callable $request): int
