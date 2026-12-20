@@ -521,14 +521,8 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             'extension_type' => $fallbackExtension->type->value,
         ]);
 
-        // Use the same routing logic as normal extension dialing
-        // This ensures all extension types (user, ai_assistant, conference, etc.) work correctly
-        $destination = ['extension' => $fallbackExtension];
-
-        // Get the VoiceRoutingManager instance and delegate to it
-        $voiceRoutingManager = app(VoiceRoutingManager::class);
-
-        return $voiceRoutingManager->executeStrategy($fallbackExtension->type, $request, new DidNumber, $destination);
+        // Resolves the extension's own destination, so ring group, IVR, queue and conference extensions work too.
+        return app(VoiceRoutingManager::class)->executeForExtension($fallbackExtension, $request);
     }
 
     private function handleFallbackRingGroup(RingGroup $ringGroup, Request $request): Response
