@@ -23,6 +23,7 @@ use App\Services\AiMonitor\AiCallRecorder;
 use App\Services\CloudonixSettingsResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\AlbsDistributionService;
+use App\Services\VoiceRouting\RingGroupSwitchCap;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
@@ -411,6 +412,12 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
             'fallback_extension_number' => $fallbackExtension->extension_number,
         ]);
 
+        // A hand-over to a ring group's extension is one switch of the call; other types are not counted.
+        if ($fallbackExtension->type === ExtensionType::RING_GROUP
+            && ! app(RingGroupSwitchCap::class)->allows($aiLoadBalancer->organization_id, $request)) {
+            return $this->handleFallbackHangup($aiLoadBalancer);
+        }
+
         return app(VoiceRoutingManager::class)->executeForExtension($fallbackExtension, $request);
     }
 
@@ -446,6 +453,10 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
             'fallback_ring_group_id' => $fallbackRingGroup->id,
             'fallback_ring_group_name' => $fallbackRingGroup->name,
         ]);
+
+        if (! app(RingGroupSwitchCap::class)->allows($aiLoadBalancer->organization_id, $request)) {
+            return $this->handleFallbackHangup($aiLoadBalancer);
+        }
 
         $destination = ['ring_group' => $fallbackRingGroup];
 
