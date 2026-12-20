@@ -8,6 +8,7 @@ use App\Models\CloudonixSettings;
 use App\Models\Extension;
 use App\Models\SessionUpdate;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
 use App\Services\CallQueue\QueueCallLifecycleService;
 use App\Services\CloudonixClient\CloudonixCallsClient;
 use App\Services\CloudonixSettingsResolver;
@@ -44,6 +45,7 @@ final class AttendedTransferService
     public function __construct(
         private readonly CallTransferService $transfers,
         private readonly QueueCallLifecycleService $queueLifecycle,
+        private readonly OriginationCategoryResolver $originations,
         private readonly float $targetWaitSeconds = self::TARGET_WAIT_SECONDS,
     ) {}
 
@@ -103,7 +105,7 @@ final class AttendedTransferService
             'party' => 'caller',
             'from' => (string) $from->extension_number,
             'to' => $target,
-            'category' => $this->recordingCategory($caller, $move['mode']),
+            'category' => $this->recordingCategory($caller, $move),
         ]);
         $callerMoved = $this->transfers->move($client, $caller, $move, $callerUrl);
 
@@ -212,11 +214,16 @@ final class AttendedTransferService
     }
 
     /**
-     * Recording category of the room, as for the caller's call.
+     * Recording category of the room, as for the caller's call: an API-originated call keeps its
+     * origination category (D-3). The call's session is the caller's in a conference, else the user's own.
+     *
+     * @param  array{mode: string, caller_token: string|null}  $move
      */
-    private function recordingCategory(SessionUpdate $caller, string $mode): string
+    private function recordingCategory(SessionUpdate $caller, array $move): string
     {
-        return match ($mode) {
+        $originated = $this->originations->forSession((int) $caller->organization_id, $move['caller_token'] ?? (string) $caller->session_token);
+
+        return $originated ?? match ($move['mode']) {
             'fork-application' => 'outbound',
             'conference' => 'inbound',
             'fork' => $this->isExtension((int) $caller->organization_id, ltrim((string) $caller->destination, '+')) ? 'internal' : 'outbound',

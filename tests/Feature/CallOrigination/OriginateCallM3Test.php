@@ -14,6 +14,8 @@ use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\InboundBlacklist;
+use App\Models\IvrMenu;
+use App\Models\IvrMenuOption;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Scopes\OrganizationScope;
@@ -22,6 +24,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Testing\TestResponse;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -233,6 +236,48 @@ final class OriginateCallM3Test extends TestCase
         $this->assertSame($routed->getContent(), $connected->getContent());
         Http::assertSent(fn (Request $r) => str_contains($r->url(), '/queue/enqueue') && $r['callId'] === self::PROVIDER_TOKEN);
         $this->assertSame('connected', $call->fresh()->status->value);
+    }
+
+    /** T-063: the signed connect, then the IVR digit callback of the same session; the second Dial keeps the outside origin's category. */
+    #[DataProvider('followOnModes')]
+    public function test_the_dial_after_an_ivr_digit_follows_the_outside_origin_category_end_to_end(string $mode, bool $records): void
+    {
+        $this->rule();
+        CloudonixSettings::withoutGlobalScope(OrganizationScope::class)
+            ->where('organization_id', $this->org->id)->update(['call_recording_mode' => $mode]);
+        $agent = Extension::withoutGlobalScopes()->where('organization_id', $this->org->id)->where('extension_number', '102')->firstOrFail();
+        $menu = IvrMenu::factory()->active()->create(['organization_id' => $this->org->id, 'max_turns' => 3]);
+        IvrMenuOption::create([
+            'ivr_menu_id' => $menu->id, 'input_digits' => '1', 'description' => 'Agent',
+            'destination_type' => 'extension', 'destination_id' => $agent->id, 'priority' => 1,
+        ]);
+        Extension::factory()->create([
+            'organization_id' => $this->org->id, 'extension_number' => '600', 'type' => ExtensionType::IVR,
+            'configuration' => ['ivr_menu_id' => $menu->id],
+        ]);
+        Redis::del('ivr:call:'.self::PROVIDER_TOKEN);
+
+        try {
+            $this->fromExternal(null, '600')->assertStatus(202);
+            $connected = $this->postJson($this->originLegPayload()['url'], ['Session' => self::PROVIDER_TOKEN])->assertOk();
+            $this->assertStringContainsString('<Gather', $connected->getContent());
+
+            $digit = $this->postJson(route('voice.ivr-input', ['menu_id' => $menu->id], false), [
+                'CallSid' => self::PROVIDER_TOKEN, 'Session' => self::PROVIDER_TOKEN, 'Digits' => '1',
+                'From' => self::ORIGIN, 'To' => '600', 'Domain' => self::DOMAIN, 'Direction' => 'subscriber',
+            ], ['Authorization' => 'Bearer '.self::KEY])->assertOk()->getContent();
+
+            $this->assertStringContainsString('<Dial', $digit);
+            $this->assertSame($records, str_contains($digit, 'record='));
+        } finally {
+            Redis::del('ivr:call:'.self::PROVIDER_TOKEN);
+        }
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function followOnModes(): array
+    {
+        return ['outbound mode records' => ['outbound', true], 'inbound mode does not' => ['inbound', false]];
     }
 
     public function test_a_no_answer_ends_the_row_and_fetches_no_destination_cxml(): void

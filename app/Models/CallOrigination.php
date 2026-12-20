@@ -65,6 +65,15 @@ class CallOrigination extends Model
         return 'M'.(($extensionOrigin ? 0 : 2) + ($insideDestination ? 1 : 2));
     }
 
+    /** The request attribute the connect sets for the first Dial; VoiceRoutingManager reads it. */
+    public const CATEGORY_ATTRIBUTE = 'origination_category';
+
+    /** The recording mode the call follows (D-3): an extension origin is internal, an outside origin is outbound. */
+    public function recordingCategory(): string
+    {
+        return $this->origin_type === CallOriginationPartyType::EXTENSION ? 'internal' : 'outbound';
+    }
+
     public function matrixRow(): string
     {
         return self::matrixRowFor(

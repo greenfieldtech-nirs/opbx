@@ -59,6 +59,8 @@ use App\Services\Auth0\Auth0ProfileNormalizer;
 use App\Services\Auth0\Auth0Service;
 use App\Services\Auth0\Auth0StateStore;
 use App\Services\AutoDialer\AutoDialerCloudonixService;
+use App\Services\CallOrigination\OriginationCategoryResolver;
+use App\Services\CallOrigination\SessionTokenResolver;
 use App\Services\CallTracking\CallTrackingDestinationResolver;
 use App\Services\Cloudonix\CloudonixVoiceService;
 use App\Services\CloudonixClient\CloudonixClient;
@@ -224,7 +226,9 @@ class AppServiceProvider extends ServiceProvider
                     $ivrRouting,
                     $ringGroupRouting,
                     $strategyExecutor,
-                    $app->make(CoachRoutingService::class)
+                    $app->make(CoachRoutingService::class),
+                    $app->make(SessionTokenResolver::class),
+                    $app->make(OriginationCategoryResolver::class)
                 );
             }
         );

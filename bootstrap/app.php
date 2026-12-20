@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Exceptions\OperateAsSelfMutationException;
 use App\Http\Middleware\ApplyOperateAsOrganization;
+use App\Http\Middleware\ApplyOriginationCategory;
 use App\Http\Middleware\BypassOrganizationScope;
 use App\Http\Middleware\DialerWorkerAuth;
 use App\Http\Middleware\EnforceApiKeyScope;
@@ -60,6 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant.scope' => EnsureTenantScope::class,
             'webhook.signature' => VerifyCloudonixSignature::class,
             'log.callflow' => TagCallFlowLogs::class,
+            'origination.category' => ApplyOriginationCategory::class,
             'log.voice' => LogVoiceRequests::class,
             'webhook.idempotency' => EnsureWebhookIdempotency::class,
             'voice.webhook.auth' => VerifyVoiceWebhookAuth::class,

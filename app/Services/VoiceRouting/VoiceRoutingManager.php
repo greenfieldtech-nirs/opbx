@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Services\VoiceRouting;
 
 use App\Enums\ExtensionType;
+use App\Models\CallOrigination;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
+use App\Services\CallOrigination\SessionTokenResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\InboundBlacklist\InboundBlacklistService;
 use App\Support\PhoneNumberMask;
@@ -33,6 +36,9 @@ use Illuminate\Support\Facades\Log;
  */
 class VoiceRoutingManager
 {
+    /** Request attribute (set server-side only) that stops handleInbound from storing the call category for its session. */
+    public const SKIP_CATEGORY_MEMORY_ATTRIBUTE = 'skip_category_memory';
+
     public function __construct(
         private readonly VoiceRoutingCacheService $cache,
         private readonly InboundBlacklistService $inboundBlacklistService,
@@ -43,7 +49,9 @@ class VoiceRoutingManager
         private readonly IvrRoutingService $ivrRouting,
         private readonly RingGroupRoutingService $ringGroupRouting,
         private readonly VoiceRoutingStrategyExecutor $strategyExecutor,
-        private readonly CoachRoutingService $coachRouting
+        private readonly CoachRoutingService $coachRouting,
+        private readonly SessionTokenResolver $sessionTokens,
+        private readonly OriginationCategoryResolver $categories
     ) {}
 
     /**
@@ -74,13 +82,38 @@ class VoiceRoutingManager
             'org_id' => $orgId,
         ]);
 
-        return match ($direction) {
+        // A category sent in the body or query is never trusted: start from the default, and the handlers below
+        // replace it with the category their own rule decides.
+        $request->merge(['_call_category' => OriginationCategoryResolver::ORDINARY_CATEGORY]);
+        $request->query->remove('_call_category');
+
+        $response = match ($direction) {
             'subscriber' => $this->handleSubscriberDirection($request),
             'inbound' => $this->handleInboundDirection($request),
             'outbound' => $this->handleOutgoingDirection($request),
             'application' => $this->handleApplicationDirection($request),
             default => $this->handleUnknownDirection($request, $direction),
         };
+
+        $this->rememberCategoryForFollowOnLegs($request, $orgId);
+
+        return $response;
+    }
+
+    /**
+     * Follow-on webhooks (IVR digit, ring-group retry, queue legs) carry the session token but not the category.
+     * A blind transfer moves a session that belongs to another call, so it must not overwrite that call's category.
+     */
+    private function rememberCategoryForFollowOnLegs(Request $request, int $orgId): void
+    {
+        if ($request->attributes->get(self::SKIP_CATEGORY_MEMORY_ATTRIBUTE, false)) {
+            return;
+        }
+
+        $token = $this->sessionTokens->fromRequest($request);
+        if ($token !== null && $orgId > 0) {
+            $this->categories->remember($orgId, $token, (string) $request->input('_call_category'));
+        }
     }
 
     /**
@@ -98,11 +131,10 @@ class VoiceRoutingManager
         $from = $request->input('From');
         $orgId = (int) $request->input('_organization_id');
 
-        // Extension-to-extension traffic - recorded under call_recording_mode
-        // 'internal'. Read downstream by whichever Dial-building strategy
-        // ultimately handles this request. The category comes from a request attribute
-        // (set server-side by the origination connect), never from the body a caller sends.
-        $request->merge(['_call_category' => $request->attributes->get('origination_category', 'internal')]);
+        // Extension-to-extension traffic is recorded under call_recording_mode 'internal' unless the origination
+        // connect set the category. Read downstream by whichever Dial-building strategy ultimately handles
+        // this request. It comes from a request attribute set server-side, never from the body a caller sends.
+        $request->merge(['_call_category' => $request->attributes->get(CallOrigination::CATEGORY_ATTRIBUTE, 'internal')]);
 
         Log::info('VoiceRoutingManager: Subscriber direction call', [
             'to' => PhoneNumberMask::mask($to),
