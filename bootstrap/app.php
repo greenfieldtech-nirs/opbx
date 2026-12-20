@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Exceptions\OperateAsSelfMutationException;
 use App\Http\Middleware\ApplyOperateAsOrganization;
+use App\Http\Middleware\ApplyOriginationCategory;
 use App\Http\Middleware\BypassOrganizationScope;
 use App\Http\Middleware\DialerWorkerAuth;
 use App\Http\Middleware\EnforceApiKeyScope;
@@ -16,7 +17,6 @@ use App\Http\Middleware\RateLimitSensitiveOperations;
 use App\Http\Middleware\ResolveApiKey;
 use App\Http\Middleware\ResolveEmbedToken;
 use App\Http\Middleware\SecurityHeaders;
-use App\Http\Middleware\ApplyOriginationCategory;
 use App\Http\Middleware\TagCallFlowLogs;
 use App\Http\Middleware\VerifyCloudonixSignature;
 use App\Http\Middleware\VerifyVoiceWebhookAuth;
