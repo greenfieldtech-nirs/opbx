@@ -115,6 +115,60 @@ class SipForwardSaveRejectedTest extends TestCase
             ->assertStatus(200);
     }
 
+    public function test_full_body_update_of_an_extension_with_a_legacy_sip_target_is_a_clean_422(): void
+    {
+        $extension = $this->forwardExtension();
+        $extension->update(['configuration' => ['forward_to' => 'sip:legacy@example.com']]);
+
+        // What the edit form sends: the whole configuration, legacy value included.
+        $this->putJson("/api/v1/extensions/{$extension->id}", [
+            'type' => 'forward',
+            'status' => 'active',
+            'voicemail_enabled' => false,
+            'configuration' => ['forward_to' => 'sip:legacy@example.com'],
+            'default_caller_id_did_id' => null,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['configuration.forward_to' => self::MESSAGE]);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function sipTargetsWithPaddingAndCase(): array
+    {
+        return [
+            'sips lower' => ['sips:100@example.com'],
+            'sip trailing spaces' => ['sip:100@example.com   '],
+            'sip mixed case' => ['SiP:100@example.com'],
+            'tab then sip' => ["\tsip:100@example.com"],
+        ];
+    }
+
+    #[DataProvider('sipTargetsWithPaddingAndCase')]
+    public function test_extension_and_campaign_reject_sips_lowercase_and_padded_sip_targets(string $target): void
+    {
+        $this->postJson('/api/v1/extensions', $this->extensionPayload($target))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['configuration.forward_to' => self::MESSAGE]);
+
+        $this->postJson('/api/v1/call-tracking-campaigns', $this->campaignPayload($target))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['destination_config.forward_to' => self::MESSAGE]);
+    }
+
+    public function test_renaming_a_campaign_with_a_legacy_sip_forward_still_saves(): void
+    {
+        $campaign = CallTrackingCampaign::factory()->create([
+            'organization_id' => $this->organization->id,
+            'destination_type' => 'forward',
+            'destination_config' => ['forward_to' => 'sip:legacy@example.com'],
+        ]);
+
+        $this->putJson("/api/v1/call-tracking-campaigns/{$campaign->id}", ['name' => 'Renamed'])
+            ->assertStatus(200);
+
+        $this->assertSame('Renamed', $campaign->fresh()->name);
+    }
+
     #[DataProvider('sipTargets')]
     public function test_storing_a_forward_campaign_to_a_sip_address_is_rejected(string $target): void
     {
