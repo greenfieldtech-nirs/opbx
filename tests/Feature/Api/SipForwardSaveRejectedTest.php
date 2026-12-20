@@ -64,8 +64,7 @@ class SipForwardSaveRejectedTest extends TestCase
     {
         $this->postJson('/api/v1/extensions', $this->extensionPayload($target))
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['configuration.forward_to'])
-            ->assertJsonPath('errors.configuration\.forward_to.0', self::MESSAGE);
+            ->assertJsonValidationErrors(['configuration.forward_to' => self::MESSAGE]);
     }
 
     #[DataProvider('numericTargets')]
@@ -82,7 +81,7 @@ class SipForwardSaveRejectedTest extends TestCase
 
         $this->putJson("/api/v1/extensions/{$extension->id}", ['configuration' => ['forward_to' => $target]])
             ->assertStatus(422)
-            ->assertJsonPath('errors.configuration\.forward_to.0', self::MESSAGE);
+            ->assertJsonValidationErrors(['configuration.forward_to' => self::MESSAGE]);
     }
 
     #[DataProvider('numericTargets')]
@@ -104,7 +103,7 @@ class SipForwardSaveRejectedTest extends TestCase
 
         $this->putJson("/api/v1/extensions/{$extension->id}", ['configuration' => ['forward_to' => $target]])
             ->assertStatus(422)
-            ->assertJsonPath('errors.configuration\.forward_to.0', self::MESSAGE);
+            ->assertJsonValidationErrors(['configuration.forward_to' => self::MESSAGE]);
     }
 
     public function test_updating_another_field_of_an_extension_with_a_legacy_sip_target_still_saves(): void
@@ -112,7 +111,7 @@ class SipForwardSaveRejectedTest extends TestCase
         $extension = $this->forwardExtension();
         $extension->update(['configuration' => ['forward_to' => 'sip:legacy@example.com']]);
 
-        $this->putJson("/api/v1/extensions/{$extension->id}", ['voicemail_enabled' => true])
+        $this->putJson("/api/v1/extensions/{$extension->id}", ['status' => 'inactive'])
             ->assertStatus(200);
     }
 
@@ -121,7 +120,7 @@ class SipForwardSaveRejectedTest extends TestCase
     {
         $this->postJson('/api/v1/call-tracking-campaigns', $this->campaignPayload($target))
             ->assertStatus(422)
-            ->assertJsonPath('errors.destination_config\.forward_to.0', self::MESSAGE);
+            ->assertJsonValidationErrors(['destination_config.forward_to' => self::MESSAGE]);
     }
 
     #[DataProvider('numericTargets')]
@@ -141,7 +140,7 @@ class SipForwardSaveRejectedTest extends TestCase
             'destination_config' => ['forward_to' => $target],
         ])
             ->assertStatus(422)
-            ->assertJsonPath('errors.destination_config\.forward_to.0', self::MESSAGE);
+            ->assertJsonValidationErrors(['destination_config.forward_to' => self::MESSAGE]);
     }
 
     #[DataProvider('numericTargets')]

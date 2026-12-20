@@ -183,7 +183,7 @@ paths:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:
@@ -359,7 +359,7 @@ paths:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:
@@ -498,7 +498,7 @@ paths:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:

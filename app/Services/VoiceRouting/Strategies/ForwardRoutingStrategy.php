@@ -10,8 +10,10 @@ use App\Models\Extension;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\ForwardTargetPolicy;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
 
 class ForwardRoutingStrategy implements RoutingStrategy
 {
@@ -67,17 +69,15 @@ class ForwardRoutingStrategy implements RoutingStrategy
             ->where('extension_number', $forwardTo)
             ->first();
 
-        if (! $targetExtension) {
-            return response(CxmlBuilder::unavailable("Target extension $forwardTo not found"), 200, ['Content-Type' => 'application/xml']);
-        }
-
-        if (! $targetExtension->isActive()) {
-            return response(CxmlBuilder::unavailable("Target extension $forwardTo is inactive"), 200, ['Content-Type' => 'application/xml']);
-        }
-
-        $sipUri = $targetExtension->getSipUri();
+        // The configured value is never spoken to the caller: one generic answer for every unreachable target.
+        $sipUri = $targetExtension?->isActive() ? $targetExtension->getSipUri() : null;
         if (! $sipUri) {
-            return response(CxmlBuilder::unavailable("Target extension $forwardTo has no valid SIP URI"), 200, ['Content-Type' => 'application/xml']);
+            Log::warning('Forward target extension is not reachable', [
+                'extension_id' => $extension->id,
+                'forward_to' => PhoneNumberMask::mask($forwardTo),
+            ]);
+
+            return $this->destinationNotConfigured();
         }
 
         return response(

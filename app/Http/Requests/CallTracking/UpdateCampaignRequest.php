@@ -7,6 +7,7 @@ namespace App\Http\Requests\CallTracking;
 use App\Enums\CallTrackingCampaignStatus;
 use App\Enums\CallTrackingDestinationType;
 use App\Models\CallTrackingCampaign;
+use App\Rules\NotSipForwardTarget;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
@@ -98,7 +99,7 @@ class UpdateCampaignRequest extends FormRequest
         $rules = match ($type) {
             CallTrackingDestinationType::FORWARD => [
                 'field' => 'forward_to',
-                'rule' => 'required|string|max:50',
+                'rule' => ['required', 'string', 'max:50', new NotSipForwardTarget],
             ],
             CallTrackingDestinationType::EXTENSION => [
                 'field' => 'extension_id',
