@@ -280,6 +280,17 @@ class RingGroupSwitchCapRouteTest extends TestCase
         $this->assertSame(2, $this->switchCount());
     }
 
+    public function test_the_call_sid_wins_when_it_differs_from_the_session(): void
+    {
+        [$a] = $this->fallbackPair();
+        $path = route('voice.ring-group-callback', ['ring_group_id' => $a->id, 'attempt_number' => 1], false);
+
+        $this->postBody($path, ['DialCallStatus' => 'no-answer', 'Session' => 'other-session-token']);
+
+        $this->assertSame(1, $this->switchCount());
+        $this->assertNull(Cache::get('ringgroup:switches:'.$this->org->id.':other-session-token'));
+    }
+
     public function test_a_switch_without_a_call_id_is_refused_with_a_warning(): void
     {
         Log::spy();

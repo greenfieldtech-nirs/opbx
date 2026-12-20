@@ -97,6 +97,11 @@ class AlbsFollowThroughController extends Controller
             ?? $request->input('Session')
             ?? $request->input('session');
 
+        // The ring group switch cap reads CallSid from the request, so a header-only id must reach it there.
+        if (! $request->input('CallSid') && $callSid) {
+            $request->merge(['CallSid' => $callSid]);
+        }
+
         $metadata = $this->getMetadataFromCallSid($callSid, (int) $request->input('_organization_id'));
 
         Log::info('ALBS Follow Through: Loaded destination metadata', [
