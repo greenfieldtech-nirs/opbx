@@ -17,8 +17,6 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class ApplyOriginationCategory
 {
-    private const ORDINARY_CATEGORY = 'inbound';
-
     public function __construct(
         private readonly SessionTokenResolver $tokens,
         private readonly OriginationCategoryResolver $categories,
@@ -34,7 +32,7 @@ class ApplyOriginationCategory
             : null;
 
         // Merge writes the input source, which also wins over a same-named query parameter.
-        $request->merge(['_call_category' => $category ?? self::ORDINARY_CATEGORY]);
+        $request->merge(['_call_category' => $category ?? OriginationCategoryResolver::ORDINARY_CATEGORY]);
         $request->query->remove('_call_category');
 
         return $next($request);

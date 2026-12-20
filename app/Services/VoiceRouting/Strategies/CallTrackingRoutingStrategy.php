@@ -9,6 +9,7 @@ use App\Enums\ExtensionType;
 use App\Models\CallTrackingNumber;
 use App\Models\DidNumber;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CallTracking\CallTrackingDestinationResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
@@ -108,10 +109,10 @@ class CallTrackingRoutingStrategy implements RoutingStrategy
                 'forward_to' => PhoneNumberMask::mask((string) $forwardTo),
             ]);
 
-            // Call tracking DIDs are always reached by an external caller.
+            // An external caller, so inbound, unless an API-originated call set its category (T-063).
             $recording = app(CallRecordingDecisionService::class)->resolve(
                 $did->organization_id,
-                'inbound'
+                $request->input('_call_category', OriginationCategoryResolver::ORDINARY_CATEGORY)
             );
 
             return response(
