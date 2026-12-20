@@ -24,6 +24,7 @@ use App\Services\CloudonixSettingsResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\AlbsDistributionService;
 use App\Services\VoiceRouting\VoiceRoutingManager;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -321,7 +322,7 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
             'ai_assistant_id' => $aiAssistant->id,
             'ai_assistant_name' => $aiAssistant->name,
             'provider' => $provider,
-            'phone_number' => $phoneNumber,
+            'phone_number' => PhoneNumberMask::mask($phoneNumber),
         ]);
 
         // Generate callback URL for follow-through when call fails

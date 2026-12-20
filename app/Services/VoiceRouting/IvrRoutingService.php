@@ -19,6 +19,7 @@ use App\Scopes\OrganizationScope;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\IvrStateService;
 use App\Services\VoiceRouting\Strategies\IvrRoutingStrategy;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -53,7 +54,7 @@ class IvrRoutingService
 
             Log::debug('IvrRoutingService: Processing DTMF input', [
                 'call_sid' => $callSid,
-                'digits' => $digits,
+                'digits' => PhoneNumberMask::mask($digits),
                 'menu_id' => $menuId,
                 'org_id' => $orgId,
             ]);
@@ -100,7 +101,7 @@ class IvrRoutingService
 
             Log::debug('IvrRoutingService: Option lookup result', [
                 'call_sid' => $callSid,
-                'digits' => $digits,
+                'digits' => PhoneNumberMask::mask($digits),
                 'option_found' => $option !== null,
                 'option_id' => $option?->id,
             ]);
@@ -188,7 +189,7 @@ class IvrRoutingService
         Log::info('IvrRoutingService: Valid option selected', [
             'call_sid' => $callSid,
             'menu_id' => $ivrMenu->id,
-            'digits' => $digits,
+            'digits' => PhoneNumberMask::mask($digits),
             'destination_type' => $option->destination_type->value,
             'destination_id' => $option->destination_id,
         ]);
@@ -217,7 +218,7 @@ class IvrRoutingService
         Log::info('IvrRoutingService: Invalid option selected', [
             'call_sid' => $callSid,
             'menu_id' => $ivrMenu->id,
-            'digits' => $digits,
+            'digits' => PhoneNumberMask::mask($digits),
             'turn_count' => $turnCount,
             'max_turns' => $ivrMenu->max_turns,
         ]);
