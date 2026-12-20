@@ -19,7 +19,6 @@ use App\Scopes\OrganizationScope;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\IvrStateService;
 use App\Services\VoiceRouting\Strategies\IvrRoutingStrategy;
-use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -38,6 +37,12 @@ class IvrRoutingService
         private readonly VoiceRoutingStrategyExecutor $strategyExecutor
     ) {}
 
+    /** A menu choice (1-2 characters, e.g. `1` or `#`) stays readable; longer entries may be a PIN or account code. */
+    private function loggableDigits(?string $digits): string
+    {
+        return strlen((string) $digits) <= 2 ? (string) $digits : '***';
+    }
+
     /**
      * Handle IVR DTMF input from caller.
      *
@@ -54,7 +59,7 @@ class IvrRoutingService
 
             Log::debug('IvrRoutingService: Processing DTMF input', [
                 'call_sid' => $callSid,
-                'digits' => PhoneNumberMask::mask($digits),
+                'digits' => $this->loggableDigits($digits),
                 'menu_id' => $menuId,
                 'org_id' => $orgId,
             ]);
@@ -101,7 +106,7 @@ class IvrRoutingService
 
             Log::debug('IvrRoutingService: Option lookup result', [
                 'call_sid' => $callSid,
-                'digits' => PhoneNumberMask::mask($digits),
+                'digits' => $this->loggableDigits($digits),
                 'option_found' => $option !== null,
                 'option_id' => $option?->id,
             ]);
@@ -189,7 +194,7 @@ class IvrRoutingService
         Log::info('IvrRoutingService: Valid option selected', [
             'call_sid' => $callSid,
             'menu_id' => $ivrMenu->id,
-            'digits' => PhoneNumberMask::mask($digits),
+            'digits' => $this->loggableDigits($digits),
             'destination_type' => $option->destination_type->value,
             'destination_id' => $option->destination_id,
         ]);
@@ -218,7 +223,7 @@ class IvrRoutingService
         Log::info('IvrRoutingService: Invalid option selected', [
             'call_sid' => $callSid,
             'menu_id' => $ivrMenu->id,
-            'digits' => PhoneNumberMask::mask($digits),
+            'digits' => $this->loggableDigits($digits),
             'turn_count' => $turnCount,
             'max_turns' => $ivrMenu->max_turns,
         ]);

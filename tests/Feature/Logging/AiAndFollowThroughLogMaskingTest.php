@@ -270,9 +270,9 @@ final class AiAndFollowThroughLogMaskingTest extends TestCase
         $this->ivrInput('4155550199');
 
         $this->assertNoRecordHolds('4155550199');
-        $this->assertSame('***0199', $this->contextOf('IvrRoutingService: Processing DTMF input')['digits']);
-        $this->assertSame('***0199', $this->contextOf('IvrRoutingService: Invalid option selected')['digits']);
-        $this->assertSame('***0199', $this->contextOf('IvrRoutingService: Option lookup result')['digits']);
+        $this->assertSame('***', $this->contextOf('IvrRoutingService: Processing DTMF input')['digits']);
+        $this->assertSame('***', $this->contextOf('IvrRoutingService: Invalid option selected')['digits']);
+        $this->assertSame('***', $this->contextOf('IvrRoutingService: Option lookup result')['digits']);
     }
 
     public function test_a_four_digit_entry_appears_in_no_log_record(): void
