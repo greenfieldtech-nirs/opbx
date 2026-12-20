@@ -16,6 +16,7 @@ use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\IvrMenu;
+use App\Models\IvrMenuOption;
 use App\Models\Organization;
 use App\Services\VoiceRouting\Strategies\IvrRoutingStrategy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -272,6 +273,33 @@ final class AiAndFollowThroughLogMaskingTest extends TestCase
         $this->assertSame('***0199', $this->contextOf('IvrRoutingService: Processing DTMF input')['digits']);
         $this->assertSame('***0199', $this->contextOf('IvrRoutingService: Invalid option selected')['digits']);
         $this->assertSame('***0199', $this->contextOf('IvrRoutingService: Option lookup result')['digits']);
+    }
+
+    public function test_a_four_digit_entry_appears_in_no_log_record(): void
+    {
+        $this->ivrInput('4821');
+
+        $this->assertNoRecordHolds('4821');
+    }
+
+    public function test_a_valid_single_digit_option_is_logged_readable(): void
+    {
+        $menu = IvrMenu::factory()->active()->create([
+            'organization_id' => $this->org->id, 'max_turns' => 3, 'tts_text' => 'Press one', 'failover_destination_type' => 'unavailable',
+        ]);
+        IvrMenuOption::create([
+            'ivr_menu_id' => $menu->id, 'input_digits' => '1', 'destination_type' => 'unavailable', 'destination_id' => 0, 'priority' => 1,
+        ]);
+        $presenting = Request::create('/voice/ivr', 'POST', [
+            'CallSid' => self::CALL_SID, 'From' => self::CALLER, 'To' => self::CALLED, '_organization_id' => $this->org->id,
+        ]);
+        app(IvrRoutingStrategy::class)->route($presenting, new DidNumber, ['ivr_menu' => $menu]);
+
+        $this->postJson(route('voice.ivr-input', ['menu_id' => $menu->id]), [
+            'CallSid' => self::CALL_SID, 'From' => self::CALLER, 'To' => self::CALLED, 'Domain' => self::DOMAIN, 'Digits' => '1',
+        ], $this->auth())->assertOk();
+
+        $this->assertSame('1', $this->contextOf('IvrRoutingService: Valid option selected')['digits']);
     }
 
     public function test_one_typed_digit_is_logged_unchanged(): void
