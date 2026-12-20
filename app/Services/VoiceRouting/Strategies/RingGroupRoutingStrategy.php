@@ -111,6 +111,14 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             }
         }
 
+        // The attempt and rr_start in a callback belong to the group that built the URL: a group reached
+        // through another group's fallback starts at its own first member.
+        $callbackGroupId = $request->input('ring_group_id');
+        if ($callbackGroupId !== null && (int) $callbackGroupId !== $ringGroup->id) {
+            $attempt = 0;
+            $request->merge(['rr_start' => null]);
+        }
+
         // For simultaneous ring groups, if this is a callback (all targets failed),
         // immediately trigger fallback instead of re-dialing
         if ($ringGroup->strategy === StrategyEnum::SIMULTANEOUS && $callbackType === 'ring_group_fallback') {
@@ -412,23 +420,8 @@ class RingGroupRoutingStrategy implements RoutingStrategy
      */
     private function tryNextMemberOrFallback(RingGroup $ringGroup, Request $request, int $attempt): Response
     {
-        $members = $ringGroup->getMembers();
-        $memberCount = $members->count();
-        $nextAttempt = $attempt + 1;
-
-        if ($nextAttempt >= $memberCount) {
-            Log::info('RingGroupRoutingStrategy: No more members to try, falling back', [
-                'ring_group_id' => $ringGroup->id,
-                'current_attempt' => $attempt,
-                'next_attempt' => $nextAttempt,
-                'member_count' => $memberCount,
-            ]);
-
-            return $this->handleFallback($ringGroup, $request);
-        }
-
-        // Continue to next member
-        return $this->handleSequential($ringGroup, $request, $nextAttempt);
+        // handleSequential falls back itself once members * ring_turns attempts are used up.
+        return $this->handleSequential($ringGroup, $request, $attempt + 1);
     }
 
     public function handleFallback(RingGroup $ringGroup, Request $request): Response
