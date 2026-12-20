@@ -122,4 +122,39 @@ final class RingGroupAttemptCarryTest extends TestCase
         // Callback after b (attempt 2) picks c, which is refused: turn 2 starts at a (attempt 3).
         $this->assertSame('4001', $this->firstDial($this->noAnswerCallback($group, 2)));
     }
+
+    public function test_whitelist_refused_member_does_not_end_a_group_with_more_ring_turns_left(): void
+    {
+        // No whitelist rule exists, so the outside number of c is refused by the dial gate.
+        $group = $this->group(
+            [$this->extension('5001'), $this->extension('5002'), $this->forwardTo('5003', '+442071230123')],
+            ['ring_turns' => 2, 'fallback_action' => RingGroupFallbackAction::EXTENSION, 'fallback_extension_id' => $this->extension('1009')->id],
+        );
+
+        $xml = $this->noAnswerCallback($group, 2);
+
+        $this->assertSame('5001', $this->firstDial($xml));
+        $this->assertStringNotContainsString('442071230123', $xml);
+    }
+
+    public function test_all_members_refused_falls_back_within_one_request(): void
+    {
+        $group = $this->group(
+            [$this->forwardTo('6001', '+442071230123'), $this->forwardTo('6002', '+442071230124')],
+            ['ring_turns' => 2, 'fallback_action' => RingGroupFallbackAction::EXTENSION, 'fallback_extension_id' => $this->extension('1009')->id],
+        );
+
+        $xml = $this->noAnswerCallback($group, 0);
+
+        $this->assertSame('1009', $this->firstDial($xml));
+        $this->assertStringNotContainsString('4420712301', $xml);
+    }
+
+    private function forwardTo(string $number, string $target): Extension
+    {
+        return Extension::factory()->create([
+            'organization_id' => $this->org->id, 'type' => ExtensionType::FORWARD, 'status' => 'active',
+            'extension_number' => $number, 'configuration' => ['forward_to' => $target],
+        ]);
+    }
 }
