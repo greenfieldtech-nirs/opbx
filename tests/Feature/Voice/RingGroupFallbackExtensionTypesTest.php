@@ -125,6 +125,67 @@ class RingGroupFallbackExtensionTypesTest extends TestCase
         $this->assertStringContainsString(self::HANGUP, $this->runGroup($this->emptyGroupFallingBackTo($target)));
     }
 
+    /** Route level: the provider's callback after the only member did not answer; members are exhausted, the fallback extension answers. */
+    #[DataProvider('reachableTypes')]
+    public function test_the_callback_with_members_exhausted_reaches_the_fallback_extension_destination(ExtensionType $type, string $expected): void
+    {
+        $target = $this->targetExtension('3001', $type);
+        $group = $this->groupWithOneMember('1001', $target);
+
+        $xml = $this->postCallback($group);
+
+        $this->assertStringContainsString($expected, $xml);
+        $this->assertStringNotContainsString('not found', $xml);
+        $this->assertStringNotContainsString(self::HANGUP, $xml);
+    }
+
+    /** T-069 carry: a fallback to another group's extension starts that group at its first member, not at the failed attempt. */
+    public function test_the_callback_fallback_to_a_ring_group_extension_starts_that_group_at_its_first_member(): void
+    {
+        $other = $this->memberGroup();
+        RingGroupMember::create(['ring_group_id' => $other->id, 'extension_id' => $this->extension('1006', ExtensionType::USER)->id, 'priority' => 2]);
+        $target = $this->extension('3001', ExtensionType::RING_GROUP, ['ring_group_id' => $other->id]);
+
+        $xml = $this->postCallback($this->groupWithOneMember('1001', $target));
+
+        $this->assertStringContainsString('<Number>1005</Number>', $xml);
+        $this->assertStringNotContainsString('<Number>1006</Number>', $xml);
+    }
+
+    public function test_the_callback_fallback_to_the_groups_own_extension_ends_in_the_hangup(): void
+    {
+        $group = $this->groupWithOneMember('1001', null);
+        $own = $this->extension('3001', ExtensionType::RING_GROUP, ['ring_group_id' => $group->id]);
+        $group->update(['fallback_extension_id' => $own->id]);
+
+        $xml = $this->postCallback($group);
+
+        $this->assertStringContainsString(self::HANGUP, $xml);
+        $this->assertStringNotContainsString('<Number', $xml);
+    }
+
+    private function groupWithOneMember(string $number, ?Extension $fallback): RingGroup
+    {
+        $group = $this->emptyGroupFallingBackTo($fallback);
+        RingGroupMember::create(['ring_group_id' => $group->id, 'extension_id' => $this->extension($number, ExtensionType::USER)->id, 'priority' => 1]);
+
+        return $group;
+    }
+
+    private function postCallback(RingGroup $group): string
+    {
+        $token = 'rgf-'.uniqid();
+
+        return $this->postJson(
+            route('voice.ring-group-callback', ['ring_group_id' => $group->id, 'attempt_number' => 1], false),
+            [
+                'From' => '+15559876543', 'To' => '+12025550111', 'Direction' => 'inbound',
+                'CallSid' => $token, 'Session' => $token, 'Domain' => 'rgf.example.com', 'DialCallStatus' => 'no-answer',
+            ],
+            ['Authorization' => 'Bearer rgf-key', 'Accept' => 'application/xml'],
+        )->assertOk()->getContent();
+    }
+
     private function targetExtension(string $number, ExtensionType $type): Extension
     {
         $config = match ($type) {
