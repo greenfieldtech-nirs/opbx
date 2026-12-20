@@ -139,7 +139,18 @@ class ForwardTargetPolicyTest extends TestCase
             'extension_id' => 7,
             'organization_id' => $this->organization->id,
             'forward_to' => '***0123',
+            'reason' => 'no_whitelist_rule',
         ]);
+    }
+
+    public function test_a_refused_sip_target_at_dial_time_logs_the_sip_address_reason(): void
+    {
+        Log::spy();
+
+        $allowed = $this->policy()->allowsAtDial($this->organization->id, ' SIP:100@example.com', ['source' => 'forward_extension']);
+
+        $this->assertFalse($allowed);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context) => $context['reason'] === 'sip_address');
     }
 
     public function test_an_allowed_target_at_dial_time_writes_no_warning(): void

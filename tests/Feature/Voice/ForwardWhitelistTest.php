@@ -13,6 +13,7 @@ use App\Models\IvrMenuOption;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Services\RoutingSentryService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
@@ -167,11 +168,56 @@ class ForwardWhitelistTest extends TestCase
         $this->assertSingleMaskedSkipWarning($logged, 'forward_extension');
     }
 
-    private function assertSingleMaskedSkipWarning(\ArrayObject $logged, string $source): void
+    /** @return array<string, array{0: string}> */
+    public static function spokenForwardValues(): array
+    {
+        return [
+            'a digit string that is no extension' => ['123456'],
+            'a spaced number with a rule' => ['+1 202 555 0123'],
+        ];
+    }
+
+    #[DataProvider('spokenForwardValues')]
+    public function test_a_forward_extension_never_speaks_its_target_when_no_extension_matches(string $forwardTo): void
+    {
+        $this->whitelistUs();
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', $forwardTo));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('Forward destination not configured', $xml);
+        $this->assertStringNotContainsString('123456', $xml);
+        $this->assertStringNotContainsString('202 555', $xml);
+    }
+
+    public function test_a_forward_extension_never_speaks_an_inactive_target_extension_number(): void
+    {
+        $this->extensionOf(ExtensionType::USER, '2999', 'x')->update(['status' => 'inactive']);
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', '2999'));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('Forward destination not configured', $xml);
+        $this->assertStringNotContainsString('2999', $xml);
+    }
+
+    public function test_a_user_forward_that_passes_the_gate_but_is_not_dialable_speaks_no_number(): void
+    {
+        $this->whitelistUs();
+        $this->routeDidTo($this->extensionOf(ExtensionType::USER, '2001', '+1 202 555 0123'));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringNotContainsString('202 555', $xml);
+        $this->assertStringNotContainsString('2025550123', $xml);
+    }
+
+    private function assertSingleMaskedSkipWarning(\ArrayObject $logged, string $source, string $reason = 'sip_address'): void
     {
         $warnings = array_values(array_filter($logged->getArrayCopy(), fn (array $line) => $line[0] === 'warning' && str_starts_with($line[1], 'Forward skipped')));
         $this->assertCount(1, $warnings);
         $this->assertSame($source, $warnings[0][2]['source']);
+        $this->assertSame($reason, $warnings[0][2]['reason']);
         $this->assertSame('***0123', $warnings[0][2]['forward_to']);
         foreach ($logged->getArrayCopy() as $line) {
             $this->assertStringNotContainsString('gateway.example.com', json_encode($line));
@@ -189,7 +235,7 @@ class ForwardWhitelistTest extends TestCase
         $warnings = array_values(array_filter($logged->getArrayCopy(), fn (array $line) => $line[0] === 'warning' && str_starts_with($line[1], 'Forward skipped')));
         $this->assertCount(1, $warnings);
         $this->assertSame(
-            ['source' => 'forward_extension', 'extension_id' => $extension->id, 'organization_id' => $this->organization->id, 'forward_to' => '***0123'],
+            ['source' => 'forward_extension', 'extension_id' => $extension->id, 'organization_id' => $this->organization->id, 'forward_to' => '***0123', 'reason' => 'no_whitelist_rule'],
             $warnings[0][2],
         );
         foreach ($logged->getArrayCopy() as $line) {
@@ -209,6 +255,39 @@ class ForwardWhitelistTest extends TestCase
         $this->assertCount(1, $warnings);
         $this->assertSame('user_forward', $warnings[0][2]['source']);
         $this->assertSame($extension->id, $warnings[0][2]['extension_id']);
+    }
+
+    public function test_an_unreachable_target_extension_warns_with_organization_and_a_not_found_reason(): void
+    {
+        $extension = $this->extensionOf(ExtensionType::FORWARD, '2100', '2999');
+        $this->routeDidTo($extension);
+        $logged = $this->captureLogs();
+
+        $this->inboundCall();
+
+        $this->assertUnreachableWarning($logged, $extension, 'not_found');
+    }
+
+    public function test_an_inactive_target_extension_warns_with_an_inactive_reason(): void
+    {
+        $this->extensionOf(ExtensionType::USER, '2999', 'x')->update(['status' => 'inactive']);
+        $extension = $this->extensionOf(ExtensionType::FORWARD, '2100', '2999');
+        $this->routeDidTo($extension);
+        $logged = $this->captureLogs();
+
+        $this->inboundCall();
+
+        $this->assertUnreachableWarning($logged, $extension, 'inactive');
+    }
+
+    private function assertUnreachableWarning(\ArrayObject $logged, Extension $extension, string $reason): void
+    {
+        $warnings = array_values(array_filter($logged->getArrayCopy(), fn (array $line) => $line[0] === 'warning' && str_starts_with($line[1], 'ForwardRoutingStrategy:')));
+        $this->assertCount(1, $warnings);
+        $this->assertSame(
+            ['extension_id' => $extension->id, 'organization_id' => $this->organization->id, 'reason' => $reason, 'forward_to' => PhoneNumberMask::mask('2999')],
+            $warnings[0][2],
+        );
     }
 
     public function test_an_allowed_forward_writes_no_skip_line(): void

@@ -7,6 +7,7 @@ namespace App\Http\Requests\CallTracking;
 use App\Enums\CallTrackingCampaignStatus;
 use App\Enums\CallTrackingDestinationType;
 use App\Models\CallTrackingCampaign;
+use App\Rules\NotSipForwardTarget;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
@@ -78,7 +79,8 @@ class UpdateCampaignRequest extends FormRequest
      */
     private function validateDestinationConfig($validator): void
     {
-        $destinationType = $this->input('destination_type');
+        // A config-only update is checked against the type the campaign already has.
+        $destinationType = $this->input('destination_type') ?? $this->route('call_tracking_campaign')?->destination_type?->value;
         $destinationConfig = $this->input('destination_config');
 
         if ($destinationType === null || $destinationConfig === null) {
@@ -98,7 +100,7 @@ class UpdateCampaignRequest extends FormRequest
         $rules = match ($type) {
             CallTrackingDestinationType::FORWARD => [
                 'field' => 'forward_to',
-                'rule' => 'required|string|max:50',
+                'rule' => ['required', 'string', 'max:50', new NotSipForwardTarget],
             ],
             CallTrackingDestinationType::EXTENSION => [
                 'field' => 'extension_id',

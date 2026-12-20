@@ -405,7 +405,8 @@ class VoiceRoutingRefactorTest extends TestCase
 
         $response->assertStatus(200);
         $content = $response->getContent();
-        $this->assertStringContainsString('Target extension 9999 not found', $content);
+        $this->assertStringContainsString('Forward destination not configured', $content);
+        $this->assertStringNotContainsString('9999', $content);
     }
 
     #[Test]
@@ -441,7 +442,8 @@ class VoiceRoutingRefactorTest extends TestCase
 
         $response->assertStatus(200);
         $content = $response->getContent();
-        $this->assertStringContainsString('Target extension 1005 is inactive', $content);
+        $this->assertStringContainsString('Forward destination not configured', $content);
+        $this->assertStringNotContainsString('1005', $content);
     }
 
     #[Test]

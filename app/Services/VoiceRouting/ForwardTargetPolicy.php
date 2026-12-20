@@ -29,7 +29,7 @@ class ForwardTargetPolicy
     public function isAllowed(int $organizationId, string $target): bool
     {
         // A forward is a number: SIP addresses are never dialed (owner decision, 2026-12-15).
-        if ($this->isSipAddress($target)) {
+        if (self::isSipAddress($target)) {
             return false;
         }
 
@@ -101,6 +101,7 @@ class ForwardTargetPolicy
             ...$context,
             'organization_id' => $organizationId,
             'forward_to' => PhoneNumberMask::mask($target),
+            'reason' => self::isSipAddress($target) ? 'sip_address' : 'no_whitelist_rule',
         ]);
 
         return false;
@@ -138,9 +139,12 @@ class ForwardTargetPolicy
         }
     }
 
-    private function isSipAddress(string $target): bool
+    /** One reading for the save-time check and the dial-time check: case-insensitive, outer whitespace ignored. */
+    public static function isSipAddress(string $target): bool
     {
-        return str_starts_with(strtolower($target), 'sip:') || str_starts_with(strtolower($target), 'sips:');
+        $scheme = strtolower(ltrim($target));
+
+        return str_starts_with($scheme, 'sip:') || str_starts_with($scheme, 'sips:');
     }
 
     private function isOutsideNumber(string $target): bool
