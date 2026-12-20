@@ -419,16 +419,23 @@ class VoiceRoutingManager
             'type' => $extension->type->value,
         ]);
 
-        // Resolve the destination based on extension type
-        $destination = $this->extensionRouting->resolveExtensionDestination($extension, $orgId);
+        return $this->executeForExtension($extension, $request);
+    }
 
-        // Validate required entities are present
+    /**
+     * Answer a call to an already looked-up extension: resolve its destination, validate it and run its strategy.
+     *
+     * A broken extension (for example a ring group extension with no ring group) answers the error response.
+     */
+    public function executeForExtension(Extension $extension, Request $request): Response
+    {
+        $destination = $this->extensionRouting->resolveExtensionDestination($extension, (int) $extension->organization_id);
+
         $validationError = $this->extensionRouting->validateDestinationEntities($extension->type, $destination);
         if ($validationError) {
             return $this->createErrorResponse($validationError);
         }
 
-        // Execute the appropriate strategy
         return $this->strategyExecutor->executeStrategy(
             $extension->type,
             $request,

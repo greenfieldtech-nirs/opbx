@@ -21,6 +21,7 @@ use App\Services\VoiceRouting\Strategies\RingGroupRoutingStrategy;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -39,6 +40,7 @@ class ForwardMemberExtensionTypesTest extends TestCase
     {
         parent::setUp();
         Queue::fake();
+        Http::fake(['http://acd-worker:8084/*' => Http::response(['position' => 1], 200)]);
         $this->org = Organization::factory()->create(['status' => 'active']);
         CloudonixSettings::factory()->create([
             'organization_id' => $this->org->id, 'domain_name' => 'fme.example.com',
@@ -52,7 +54,7 @@ class ForwardMemberExtensionTypesTest extends TestCase
         return [
             'ring group' => [ExtensionType::RING_GROUP, '<Number>1005</Number>'],
             'ivr' => [ExtensionType::IVR, '<Gather'],
-            'queue' => [ExtensionType::QUEUE, 'queue'],
+            'queue' => [ExtensionType::QUEUE, 'queue-poll'],
             'conference' => [ExtensionType::CONFERENCE, '<Conference'],
         ];
     }
@@ -207,7 +209,10 @@ class ForwardMemberExtensionTypesTest extends TestCase
     /** @param  array<string, mixed>  $input */
     private function request(array $input = []): Request
     {
-        return Request::create('/voice/route', 'POST', ['_organization_id' => $this->org->id, ...$input]);
+        return Request::create('/voice/route', 'POST', [
+            '_organization_id' => $this->org->id, 'CallSid' => 'fme-call', 'Session' => 'fme-session',
+            'From' => '1100', 'To' => '1001', ...$input,
+        ]);
     }
 
     /** @param  array<string, mixed>  $input */
