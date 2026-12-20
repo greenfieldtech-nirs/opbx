@@ -131,7 +131,7 @@ class QueueConferenceController extends Controller
         $this->offers->markCallerJoined($queueCall->call_id);
 
         $recording = app(CallRecordingDecisionService::class)
-            ->resolve($callQueue->organization_id, app(OriginationCategoryResolver::class)->forSessionOrOrdinary($callQueue->organization_id, $queueCall->call_id));
+            ->resolve($callQueue->organization_id, app(OriginationCategoryResolver::class)->forQueueCall($queueCall));
 
         return (new CxmlBuilder)
             ->dialQueueConference(
