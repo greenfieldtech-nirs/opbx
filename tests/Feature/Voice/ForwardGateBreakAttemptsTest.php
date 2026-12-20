@@ -317,7 +317,7 @@ class ForwardGateBreakAttemptsTest extends TestCase
         ]);
         $group->update(['fallback_ring_group_id' => $group->id]);
         RingGroupMember::create(['ring_group_id' => $group->id, 'extension_id' => $this->extension('1002', ExtensionType::USER)->id, 'priority' => 1]);
-        $request = Request::create('/voice/ring-group-fallback', 'POST', ['_organization_id' => $this->org->id]);
+        $request = Request::create('/voice/ring-group-fallback', 'POST', ['_organization_id' => $this->org->id, 'CallSid' => 'gate-call-1']);
 
         $xml = OrganizationScope::bypass(fn () => app(RingGroupRoutingStrategy::class)->handleFallback($group->fresh(), $request))->getContent();
 
