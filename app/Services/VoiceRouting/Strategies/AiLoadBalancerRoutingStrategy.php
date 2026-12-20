@@ -411,16 +411,7 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
             'fallback_extension_number' => $fallbackExtension->extension_number,
         ]);
 
-        $destination = ['extension' => $fallbackExtension];
-
-        $voiceRoutingManager = app(VoiceRoutingManager::class);
-
-        return $voiceRoutingManager->executeStrategy(
-            $fallbackExtension->type,
-            $request,
-            new DidNumber,
-            $destination
-        );
+        return app(VoiceRoutingManager::class)->executeForExtension($fallbackExtension, $request);
     }
 
     /** Public: the follow-through controller reuses it. */

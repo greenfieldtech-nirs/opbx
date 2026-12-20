@@ -6,6 +6,7 @@ namespace Tests\Feature\Voice;
 
 use App\Enums\ExtensionType;
 use App\Enums\RingGroupFallbackAction;
+use App\Enums\UserStatus;
 use App\Models\AiAssistant;
 use App\Models\AiAssistantLoadBalancer;
 use App\Models\CallQueue;
@@ -107,8 +108,9 @@ class AiLoadBalancerFallbackExtensionTypesTest extends TestCase
 
     public function test_an_inactive_fallback_extension_still_hangs_up(): void
     {
-        $this->balancerFallingBackTo($this->targetExtension('4001', ExtensionType::IVR), '3001');
-        Extension::where('extension_number', '4001')->update(['status' => 'inactive']);
+        $target = $this->targetExtension('4001', ExtensionType::IVR);
+        $target->update(['status' => UserStatus::INACTIVE]);
+        $this->balancerFallingBackTo($target, '3001');
 
         $xml = $this->dial('3001');
 
