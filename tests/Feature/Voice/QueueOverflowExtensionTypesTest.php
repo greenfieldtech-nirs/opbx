@@ -88,6 +88,24 @@ class QueueOverflowExtensionTypesTest extends TestCase
         Http::assertSentCount(2); // poll decision and dequeue on overflow: the caller is not enqueued again
     }
 
+    public function test_self_queue_overflow_with_a_string_queue_id_is_refused_and_a_second_poll_ends_quietly(): void
+    {
+        $queue = $this->queue();
+        $self = $this->extension('3001', ExtensionType::QUEUE, ['call_queue_id' => (string) $queue->id]);
+        $queue->update(['fallback_action' => RingGroupFallbackAction::EXTENSION, 'fallback_extension_id' => $self->id]);
+        $this->enter($queue);
+
+        $first = $this->poll($queue);
+        $second = $this->poll($queue);
+
+        $this->assertStringContainsString('No agents available. Goodbye.', $first);
+        $this->assertStringNotContainsString('queue-poll', $first);
+        $this->assertStringNotContainsString('No agents available', $second);
+        $this->assertStringContainsString('<Hangup', $second);
+        $this->assertSame(0, QueueCall::withoutGlobalScopes()->where('call_queue_id', $queue->id)->whereNull('disposition')->count());
+        $this->assertSame(1, QueueCall::withoutGlobalScopes()->where('call_queue_id', $queue->id)->count());
+    }
+
     /** @return array<string, array{0: ExtensionType, 1: array<string, mixed>, 2: string}> */
     public static function unchangedTypes(): array
     {
