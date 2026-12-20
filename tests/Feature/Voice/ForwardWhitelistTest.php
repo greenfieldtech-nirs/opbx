@@ -13,6 +13,7 @@ use App\Models\IvrMenuOption;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Services\RoutingSentryService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
@@ -254,6 +255,39 @@ class ForwardWhitelistTest extends TestCase
         $this->assertCount(1, $warnings);
         $this->assertSame('user_forward', $warnings[0][2]['source']);
         $this->assertSame($extension->id, $warnings[0][2]['extension_id']);
+    }
+
+    public function test_an_unreachable_target_extension_warns_with_organization_and_a_not_found_reason(): void
+    {
+        $extension = $this->extensionOf(ExtensionType::FORWARD, '2100', '2999');
+        $this->routeDidTo($extension);
+        $logged = $this->captureLogs();
+
+        $this->inboundCall();
+
+        $this->assertUnreachableWarning($logged, $extension, 'not_found');
+    }
+
+    public function test_an_inactive_target_extension_warns_with_an_inactive_reason(): void
+    {
+        $this->extensionOf(ExtensionType::USER, '2999', 'x')->update(['status' => 'inactive']);
+        $extension = $this->extensionOf(ExtensionType::FORWARD, '2100', '2999');
+        $this->routeDidTo($extension);
+        $logged = $this->captureLogs();
+
+        $this->inboundCall();
+
+        $this->assertUnreachableWarning($logged, $extension, 'inactive');
+    }
+
+    private function assertUnreachableWarning(\ArrayObject $logged, Extension $extension, string $reason): void
+    {
+        $warnings = array_values(array_filter($logged->getArrayCopy(), fn (array $line) => $line[0] === 'warning' && str_starts_with($line[1], 'ForwardRoutingStrategy:')));
+        $this->assertCount(1, $warnings);
+        $this->assertSame(
+            ['extension_id' => $extension->id, 'organization_id' => $this->organization->id, 'reason' => $reason, 'forward_to' => PhoneNumberMask::mask('2999')],
+            $warnings[0][2],
+        );
     }
 
     public function test_an_allowed_forward_writes_no_skip_line(): void

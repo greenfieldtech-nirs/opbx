@@ -79,7 +79,8 @@ class UpdateCampaignRequest extends FormRequest
      */
     private function validateDestinationConfig($validator): void
     {
-        $destinationType = $this->input('destination_type');
+        // A config-only update is checked against the type the campaign already has.
+        $destinationType = $this->input('destination_type') ?? $this->route('call_tracking_campaign')?->destination_type?->value;
         $destinationConfig = $this->input('destination_config');
 
         if ($destinationType === null || $destinationConfig === null) {

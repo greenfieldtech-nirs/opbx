@@ -72,8 +72,14 @@ class ForwardRoutingStrategy implements RoutingStrategy
         // The configured value is never spoken to the caller: one generic answer for every unreachable target.
         $sipUri = $targetExtension?->isActive() ? $targetExtension->getSipUri() : null;
         if (! $sipUri) {
-            Log::warning('Forward target extension is not reachable', [
+            Log::warning('ForwardRoutingStrategy: Forward target extension is not reachable', [
                 'extension_id' => $extension->id,
+                'organization_id' => $organizationId,
+                'reason' => match (true) {
+                    $targetExtension === null => 'not_found',
+                    ! $targetExtension->isActive() => 'inactive',
+                    default => 'no_sip_uri',
+                },
                 'forward_to' => PhoneNumberMask::mask($forwardTo),
             ]);
 

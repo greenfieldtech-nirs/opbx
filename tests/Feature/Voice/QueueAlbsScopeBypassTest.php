@@ -64,7 +64,7 @@ class QueueAlbsScopeBypassTest extends TestCase
 
         $xml = $this->overflowToForward('1002');
 
-        // The answer comes from the target lookup itself (not an earlier refusal) and nothing is dialed.
+        // The same answer as any refusal; that the lookup ran and found nothing is pinned by ForwardWhitelistTest's warning tests.
         $this->assertStringContainsString('Forward destination not configured', $xml);
         $this->assertStringNotContainsString('1002', $xml);
         $this->assertStringNotContainsString('<Dial', $xml);
