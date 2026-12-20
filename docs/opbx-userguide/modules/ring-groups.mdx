@@ -156,7 +156,7 @@ Once a member answers, the ring group is done with the call. When that conversat
 
 For Sequential, drag members by their handle to change the order; for Simultaneous and Round Robin the rows have up and down arrows instead. The top member rings first.
 
-Only **active** member extensions are rung. An inactive member is skipped without an error. A **Forward** member goes to a user extension or an outside number with a rule in the [Outbound Whitelist](/opbx/modules/outbound-whitelist). Without a matching rule the forward is saved with a warning and skipped when a call comes in. Forwards to SIP addresses are not dialed.
+Only **active** member extensions are rung. An inactive member is skipped without an error. A **Forward** member goes to an extension of your organization, of any type (user, ring group, IVR menu, call queue, conference room, AI assistant or AI load balancer), or to an outside number with a rule in the [Outbound Whitelist](/opbx/modules/outbound-whitelist). If a forward would send the call back to a ring group that is already on the path of this call, that member is skipped and the next one is tried. Without a matching rule the forward is saved with a warning and skipped when a call comes in. Forwards to SIP addresses are not dialed.
 
 ### What the caller hears with Simultaneous
 
