@@ -10,7 +10,6 @@ use App\Models\Extension;
 use App\Models\IvrMenu;
 use App\Models\IvrMenuOption;
 use App\Models\Organization;
-use App\Scopes\OrganizationScope;
 use App\Services\RoutingSentryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -85,5 +84,6 @@ final class OriginationCategoryRedisTest extends TestCase
             ->assertOk()->getContent();
 
         $this->assertStringContainsString('<Dial', $xml);
-        $this->assertStringContainsString('record=', $xml, 'The follow-on leg must read the internal category back from Redis.');    }
+        $this->assertStringContainsString('record=', $xml, 'The follow-on leg must read the internal category back from Redis.');
+    }
 }

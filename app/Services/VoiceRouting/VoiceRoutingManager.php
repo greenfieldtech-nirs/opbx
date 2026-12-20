@@ -36,6 +36,9 @@ use Illuminate\Support\Facades\Log;
  */
 class VoiceRoutingManager
 {
+    /** Request attribute (set server-side only) that stops handleInbound from storing the call category for its session. */
+    public const SKIP_CATEGORY_MEMORY_ATTRIBUTE = 'skip_category_memory';
+
     public function __construct(
         private readonly VoiceRoutingCacheService $cache,
         private readonly InboundBlacklistService $inboundBlacklistService,
@@ -97,9 +100,16 @@ class VoiceRoutingManager
         return $response;
     }
 
-    /** Follow-on webhooks (IVR digit, ring-group retry, queue legs) carry the session token but not the category. */
+    /**
+     * Follow-on webhooks (IVR digit, ring-group retry, queue legs) carry the session token but not the category.
+     * A blind transfer moves a session that belongs to another call, so it must not overwrite that call's category.
+     */
     private function rememberCategoryForFollowOnLegs(Request $request, int $orgId): void
     {
+        if ($request->attributes->get(self::SKIP_CATEGORY_MEMORY_ATTRIBUTE, false)) {
+            return;
+        }
+
         $token = $this->sessionTokens->fromRequest($request);
         if ($token !== null && $orgId > 0) {
             $this->categories->remember($orgId, $token, (string) $request->input('_call_category'));
