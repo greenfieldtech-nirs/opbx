@@ -71,6 +71,19 @@ class QueueOverflowExtensionTypesTest extends TestCase
         $this->assertStringNotContainsString('No agents available', $xml);
     }
 
+    public function test_overflow_to_a_conference_with_a_pin_asks_for_the_pin_and_does_not_join(): void
+    {
+        $room = ConferenceRoom::factory()->withPin('4321')->create(['organization_id' => $this->org->id]);
+        $fallback = $this->extension('3001', ExtensionType::CONFERENCE, ['conference_room_id' => $room->id]);
+
+        $xml = $this->overflowTo($fallback);
+
+        $this->assertStringContainsString('<Gather', $xml);
+        $this->assertStringContainsString('conference PIN', $xml);
+        $this->assertStringNotContainsString('<Conference', $xml);
+        $this->assertStringNotContainsString('4321', $xml);
+    }
+
     public function test_overflow_to_the_queue_itself_is_refused_without_recursion_or_error_log(): void
     {
         $queue = $this->queue();
