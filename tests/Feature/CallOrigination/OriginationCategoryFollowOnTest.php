@@ -160,6 +160,35 @@ final class OriginationCategoryFollowOnTest extends TestCase
         $this->assertStringContainsString('record=', $xml);
     }
 
+    /** @return array<string, array{string, bool}> */
+    public static function ringGroupSpoofs(): array
+    {
+        return [
+            'in the body' => ['body', false], 'in the query' => ['query', false],
+            'row of another organization' => ['none', true],
+        ];
+    }
+
+    #[DataProvider('ringGroupSpoofs')]
+    public function test_a_ring_group_retry_of_an_ordinary_call_ignores_a_sent_category_and_a_foreign_row(string $where, bool $foreignRow): void
+    {
+        if ($foreignRow) {
+            $this->originationRow(CallOriginationPartyType::EXTERNAL, Organization::factory()->create());
+        }
+        $this->setRecordingMode('outbound');
+        $group = RingGroup::factory()->create(['organization_id' => $this->org->id, 'strategy' => RingGroupStrategy::SEQUENTIAL, 'ring_turns' => 1]);
+        foreach (['2003', '2004'] as $i => $number) {
+            RingGroupMember::create(['ring_group_id' => $group->id, 'extension_id' => $this->user($number)->id, 'priority' => $i + 1]);
+        }
+        $params = ['ring_group_id' => $group->id, 'attempt_number' => 1] + ($where === 'query' ? ['_call_category' => 'outbound'] : []);
+        $body = $this->payload(['DialCallStatus' => 'no-answer'] + ($where === 'body' ? ['_call_category' => 'outbound'] : []));
+
+        $xml = $this->postJson(route('voice.ring-group-callback', $params, false), $body, $this->headers())->assertOk()->getContent();
+
+        $this->assertStringContainsString('2004', $xml);
+        $this->assertStringNotContainsString('record=', $xml);
+    }
+
     /** @return array<string, array{string}> */
     public static function spoofedCategories(): array
     {
