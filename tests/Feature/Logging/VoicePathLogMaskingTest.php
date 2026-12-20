@@ -16,6 +16,7 @@ use App\Models\QueueCall;
 use App\Models\SessionUpdate;
 use App\Models\User;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
 use App\Services\CallQueue\QueueCallLifecycleService;
 use App\Services\VoiceRouting\AttendedTransferService;
 use App\Services\VoiceRouting\CallTransferService;
@@ -89,7 +90,7 @@ final class VoicePathLogMaskingTest extends TestCase
 
         // A target that never fetches its consult URL is given up on quickly here.
         $this->app->bind(AttendedTransferService::class, fn ($app) => new AttendedTransferService(
-            $app->make(CallTransferService::class), $app->make(QueueCallLifecycleService::class), 0.3,
+            $app->make(CallTransferService::class), $app->make(QueueCallLifecycleService::class), $app->make(OriginationCategoryResolver::class), 0.3,
         ));
     }
 
