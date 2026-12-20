@@ -150,6 +150,36 @@ final class RingGroupAttemptCarryTest extends TestCase
         $this->assertStringNotContainsString('4420712301', $xml);
     }
 
+    public function test_simultaneous_fallback_group_rings_its_members_after_a_forward_member_callback(): void
+    {
+        $groupB = $this->group(
+            [$this->extension('7101'), $this->extension('7102')],
+            ['strategy' => RingGroupStrategy::SIMULTANEOUS, 'fallback_action' => RingGroupFallbackAction::EXTENSION, 'fallback_extension_id' => $this->extension('1009')->id],
+        );
+        $groupA = $this->group(
+            [$this->extension('7001'), $this->forwardTo('7002', '+12025550199')],
+            ['fallback_action' => RingGroupFallbackAction::RING_GROUP, 'fallback_ring_group_id' => $groupB->id],
+        );
+        $token = Str::random(32);
+
+        // The callback after A's Forward member carries callback_type=ring_group_fallback (getRingGroupCallbackUrl).
+        $xml = $this->postJson(
+            route('voice.ring-group-callback', [
+                'ring_group_id' => $groupA->id,
+                'attempt_number' => 2,
+                'session_data' => json_encode(['ring_group_id' => $groupA->id, 'attempt_number' => 2, 'callback_type' => 'ring_group_fallback']),
+            ], false),
+            [
+                'From' => '+15559876543', 'To' => '+12025550111', 'Direction' => 'inbound',
+                'CallSid' => $token, 'Session' => $token, 'Domain' => 'rg.example.com',
+                'DialCallStatus' => 'no-answer',
+            ],
+            ['Authorization' => 'Bearer '.self::API_KEY, 'Accept' => 'application/xml'],
+        )->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('1009', $xml, 'B fell back at once: '.$xml);
+    }
+
     private function forwardTo(string $number, string $target): Extension
     {
         return Extension::factory()->create([
