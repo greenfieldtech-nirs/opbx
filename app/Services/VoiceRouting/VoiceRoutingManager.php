@@ -9,6 +9,8 @@ use App\Models\CallOrigination;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
+use App\Services\CallOrigination\SessionTokenResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\InboundBlacklist\InboundBlacklistService;
 use App\Support\PhoneNumberMask;
@@ -44,7 +46,9 @@ class VoiceRoutingManager
         private readonly IvrRoutingService $ivrRouting,
         private readonly RingGroupRoutingService $ringGroupRouting,
         private readonly VoiceRoutingStrategyExecutor $strategyExecutor,
-        private readonly CoachRoutingService $coachRouting
+        private readonly CoachRoutingService $coachRouting,
+        private readonly SessionTokenResolver $sessionTokens,
+        private readonly OriginationCategoryResolver $categories
     ) {}
 
     /**
@@ -75,13 +79,31 @@ class VoiceRoutingManager
             'org_id' => $orgId,
         ]);
 
-        return match ($direction) {
+        // A category sent in the body or query is never trusted: start from the default, and the handlers below
+        // replace it with the category their own rule decides.
+        $request->merge(['_call_category' => OriginationCategoryResolver::ORDINARY_CATEGORY]);
+        $request->query->remove('_call_category');
+
+        $response = match ($direction) {
             'subscriber' => $this->handleSubscriberDirection($request),
             'inbound' => $this->handleInboundDirection($request),
             'outbound' => $this->handleOutgoingDirection($request),
             'application' => $this->handleApplicationDirection($request),
             default => $this->handleUnknownDirection($request, $direction),
         };
+
+        $this->rememberCategoryForFollowOnLegs($request, $orgId);
+
+        return $response;
+    }
+
+    /** Follow-on webhooks (IVR digit, ring-group retry, queue legs) carry the session token but not the category. */
+    private function rememberCategoryForFollowOnLegs(Request $request, int $orgId): void
+    {
+        $token = $this->sessionTokens->fromRequest($request);
+        if ($token !== null && $orgId > 0) {
+            $this->categories->remember($orgId, $token, (string) $request->input('_call_category'));
+        }
     }
 
     /**
