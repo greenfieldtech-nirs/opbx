@@ -71,7 +71,7 @@ class QueueOverflowExtensionTypesTest extends TestCase
         $this->assertStringNotContainsString('No agents available', $xml);
     }
 
-    public function test_overflow_to_the_queue_itself_answers_the_hold_once_without_recursion_or_error_log(): void
+    public function test_overflow_to_the_queue_itself_is_refused_without_recursion_or_error_log(): void
     {
         $queue = $this->queue();
         $self = $this->extension('3001', ExtensionType::QUEUE, ['call_queue_id' => $queue->id]);
@@ -81,11 +81,11 @@ class QueueOverflowExtensionTypesTest extends TestCase
 
         $xml = $this->poll($queue);
 
-        $this->assertStringContainsString('queue-poll', $xml);
-        $this->assertSame(1, substr_count($xml, '<Response'));
-        $this->assertStringNotContainsString('No agents available', $xml);
+        $this->assertStringContainsString('No agents available. Goodbye.', $xml);
+        $this->assertStringContainsString('<Hangup', $xml);
+        $this->assertStringNotContainsString('queue-poll', $xml);
         $log->shouldNotHaveReceived('error');
-        Http::assertSentCount(3); // poll decision, dequeue on overflow, one enqueue: no second round
+        Http::assertSentCount(2); // poll decision and dequeue on overflow: the caller is not enqueued again
     }
 
     /** @return array<string, array{0: ExtensionType, 1: array<string, mixed>, 2: string}> */
