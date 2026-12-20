@@ -209,6 +209,31 @@ class SipForwardSaveRejectedTest extends TestCase
             ->assertStatus(200);
     }
 
+    /** @return array<string, array{string}> */
+    public static function configOnlyMethods(): array
+    {
+        return ['put' => ['putJson'], 'patch' => ['patchJson']];
+    }
+
+    #[DataProvider('configOnlyMethods')]
+    public function test_updating_only_the_config_of_a_forward_campaign_to_a_sip_address_is_rejected(string $method): void
+    {
+        $campaign = $this->forwardCampaign();
+
+        $this->$method("/api/v1/call-tracking-campaigns/{$campaign->id}", ['destination_config' => ['forward_to' => 'sip:100@example.com']])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['destination_config.forward_to' => self::MESSAGE]);
+    }
+
+    #[DataProvider('configOnlyMethods')]
+    public function test_updating_only_the_config_of_a_forward_campaign_to_a_number_is_accepted(string $method): void
+    {
+        $campaign = $this->forwardCampaign();
+
+        $this->$method("/api/v1/call-tracking-campaigns/{$campaign->id}", ['destination_config' => ['forward_to' => '+15551234567']])
+            ->assertStatus(200);
+    }
+
     /** @return array<string, mixed> */
     private function extensionPayload(string $target): array
     {
