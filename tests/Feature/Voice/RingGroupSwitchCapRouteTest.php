@@ -102,29 +102,22 @@ class RingGroupSwitchCapRouteTest extends TestCase
         $this->assertStopsOnTheSixthAnswer($answers);
     }
 
-    public function test_a_group_and_a_balancer_falling_back_to_each_other_stop_at_the_sixth_switch(): void
+    /** @return array<string, array{0: bool}> */
+    public static function balancerFallbackKinds(): array
     {
-        $group = $this->group([$this->extension('1001', ExtensionType::USER)]);
-        $this->extension('3001', ExtensionType::RING_GROUP, ['ring_group_id' => $group->id]);
-        $balancer = AiAssistantLoadBalancer::factory()->create(['organization_id' => $this->org->id]);
-        $entry = $this->extension('3002', ExtensionType::AI_LOAD_BALANCER, ['ai_load_balancer_id' => $balancer->id]);
-        $balancer->update(['fallback_action' => RingGroupFallbackAction::EXTENSION, 'fallback_extension_id' => Extension::where('extension_number', '3001')->value('id')]);
-        $group->update(['fallback_action' => RingGroupFallbackAction::AI_LOAD_BALANCER, 'fallback_ai_load_balancer_id' => $balancer->id]);
-
-        $answers = $this->alternateCallbacks([$group], 6);
-
-        $this->assertNotNull($entry);
-        $this->assertStopsOnTheSixthAnswer($answers);
+        return ['ring group extension' => [true], 'ring group id' => [false]];
     }
 
-    public function test_a_balancer_falling_back_to_a_ring_group_by_id_is_counted(): void
+    /** A falls back to a balancer that falls back to B, B to a balancer that falls back to A. */
+    #[DataProvider('balancerFallbackKinds')]
+    public function test_two_groups_looping_through_balancers_stop_at_the_sixth_switch(bool $viaExtension): void
     {
-        $group = $this->group([$this->extension('1001', ExtensionType::USER)]);
-        $balancer = AiAssistantLoadBalancer::factory()->create(['organization_id' => $this->org->id]);
-        $balancer->update(['fallback_action' => RingGroupFallbackAction::RING_GROUP, 'fallback_ring_group_id' => $group->id]);
-        $group->update(['fallback_action' => RingGroupFallbackAction::AI_LOAD_BALANCER, 'fallback_ai_load_balancer_id' => $balancer->id]);
+        $a = $this->group([$this->extension('1001', ExtensionType::USER)]);
+        $b = $this->group([$this->extension('1002', ExtensionType::USER)]);
+        $this->balancerBetween($a, $b, '3001', $viaExtension);
+        $this->balancerBetween($b, $a, '3002', $viaExtension);
 
-        $answers = $this->alternateCallbacks([$group], 6);
+        $answers = $this->alternateCallbacks([$a, $b], 6);
 
         $this->assertStopsOnTheSixthAnswer($answers);
     }
@@ -230,6 +223,17 @@ class RingGroupSwitchCapRouteTest extends TestCase
         return [$a, $b];
     }
 
+    /** Makes $from fall back to a new balancer whose own fallback is $to, by extension or by ring group id. */
+    private function balancerBetween(RingGroup $from, RingGroup $to, string $toExtensionNumber, bool $viaExtension): void
+    {
+        $toExtension = $this->extension($toExtensionNumber, ExtensionType::RING_GROUP, ['ring_group_id' => $to->id]);
+        $balancer = AiAssistantLoadBalancer::factory()->create(['organization_id' => $this->org->id]);
+        $balancer->update($viaExtension
+            ? ['fallback_action' => RingGroupFallbackAction::EXTENSION, 'fallback_extension_id' => $toExtension->id]
+            : ['fallback_action' => RingGroupFallbackAction::RING_GROUP, 'fallback_ring_group_id' => $to->id]);
+        $from->update(['fallback_action' => RingGroupFallbackAction::AI_LOAD_BALANCER, 'fallback_ai_load_balancer_id' => $balancer->id]);
+    }
+
     /** @param  list<Extension>  $members */
     private function group(array $members, RingGroupStrategy $strategy = RingGroupStrategy::SEQUENTIAL, int $ringTurns = 1): RingGroup
     {
@@ -305,8 +309,8 @@ class RingGroupSwitchCapRouteTest extends TestCase
     /** @param  list<string>  $answers */
     private function assertStopsOnTheSixthAnswer(array $answers): void
     {
-        foreach (array_slice($answers, 0, 5) as $answer) {
-            $this->assertDoesNotMatchRegularExpression(self::HANGUP_PATTERN, $answer);
+        foreach (array_slice($answers, 0, 5) as $index => $answer) {
+            $this->assertDoesNotMatchRegularExpression(self::HANGUP_PATTERN, $answer, 'Stopped early, on answer '.($index + 1));
         }
         $this->assertMatchesRegularExpression(self::HANGUP_PATTERN, $answers[5]);
     }

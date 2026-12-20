@@ -82,8 +82,9 @@ class RingGroupSwitchCapTest extends TestCase
         }
         Log::spy();
 
-        $cap->allows(1, $request);
+        $refused = ! $cap->allows(1, $request);
 
+        $this->assertTrue($refused);
         Log::shouldHaveReceived('warning')
             ->with('RingGroupSwitchCap: ring group switch cap reached, ending the call', ['organization_id' => 1, 'switches' => 6, 'max' => 5])
             ->once();

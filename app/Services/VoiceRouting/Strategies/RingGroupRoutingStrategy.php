@@ -22,6 +22,7 @@ use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\AlbsDistributionService;
 use App\Services\VoiceRouting\ForwardTargetPolicy;
 use App\Services\VoiceRouting\RingGroupConferenceService;
+use App\Services\VoiceRouting\RingGroupSwitchCap;
 use App\Services\VoiceRouting\VoiceRoutingManager;
 use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
@@ -414,7 +415,18 @@ class RingGroupRoutingStrategy implements RoutingStrategy
         }
         $request->attributes->set(self::FORWARD_HOP_RING_GROUPS_ATTRIBUTE, [...$hopped, $ringGroup->id]);
 
+        if ($this->switchCapReached($targetExtension, $ringGroup, $request)) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+
         return app(VoiceRoutingManager::class)->executeForExtension($targetExtension, $request);
+    }
+
+    /** A hand-over to another ring group's extension counts as one switch of the call; other extension types do not. */
+    private function switchCapReached(Extension $target, RingGroup $from, Request $request): bool
+    {
+        return $target->type === ExtensionType::RING_GROUP
+            && ! app(RingGroupSwitchCap::class)->allows($from->organization_id, $request);
     }
 
     /** @return array<string, mixed> */
@@ -521,6 +533,10 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             'extension_type' => $fallbackExtension->type->value,
         ]);
 
+        if ($this->switchCapReached($fallbackExtension, $ringGroup, $request)) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+
         // Resolves the extension's own destination, so ring group, IVR, queue and conference extensions work too.
         return app(VoiceRoutingManager::class)->executeForExtension($fallbackExtension, $request);
     }
@@ -539,6 +555,10 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             ->first();
 
         if (! $fallbackRingGroup || ! $fallbackRingGroup->isActive()) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+
+        if (! app(RingGroupSwitchCap::class)->allows($ringGroup->organization_id, $request)) {
             return $this->handleFallbackHangup($ringGroup);
         }
 
