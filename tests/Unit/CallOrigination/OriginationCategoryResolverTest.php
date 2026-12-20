@@ -41,6 +41,17 @@ final class OriginationCategoryResolverTest extends TestCase
         $this->assertNull(app(OriginationCategoryResolver::class)->forSession($org->id, 'tok-none'));
     }
 
+    public function test_a_token_that_differs_only_in_case_is_an_ordinary_call(): void
+    {
+        $org = Organization::factory()->create();
+        $this->rowFor($org, CallOriginationPartyType::EXTERNAL, 'Tok-Mixed');
+        $resolver = app(OriginationCategoryResolver::class);
+
+        $this->assertNull($resolver->forSession($org->id, 'tok-mixed'));
+        $this->assertSame('inbound', $resolver->forSessionOrOrdinary($org->id, 'tok-mixed'));
+        $this->assertSame('outbound', $resolver->forSession($org->id, 'Tok-Mixed'));
+    }
+
     public function test_a_token_of_another_organization_has_no_category(): void
     {
         $owner = Organization::factory()->create();

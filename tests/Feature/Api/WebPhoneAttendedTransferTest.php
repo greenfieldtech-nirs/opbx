@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Enums\CallOriginationPartyType;
 use App\Enums\ExtensionType;
 use App\Enums\QueueCallDisposition;
 use App\Enums\UserRole;
+use App\Models\CallOrigination;
 use App\Models\CallQueue;
 use App\Models\CloudonixSettings;
 use App\Models\Extension;
@@ -21,6 +23,7 @@ use App\Services\VoiceRouting\AttendedTransferService;
 use App\Services\VoiceRouting\CallTransferService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Sanctum\Sanctum;
@@ -209,6 +212,100 @@ final class WebPhoneAttendedTransferTest extends TestCase
         $this->complete()->assertOk();
 
         $this->assertStringEndsWith('/sessions/customer-tok/application', $this->cloudonixRequests()[1]->url());
+    }
+
+    /** An API-originated call: M1 starts at an extension, M3 at an outside number. */
+    private function originated(CallOriginationPartyType $origin, string $token): void
+    {
+        $row = CallOrigination::factory()->create(['organization_id' => $this->org->id, 'origin_type' => $origin]);
+        $row->forceFill(['session_token' => $token])->save();
+    }
+
+    /** The recording category signed into the URL the caller is moved to (the last Cloudonix request). */
+    private function signedCategory(): string
+    {
+        $request = Arr::last($this->cloudonixRequests());
+        $url = (string) ($request['url'] ?? $request['callee']['url']);
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return (string) app(AttendedTransferService::class)->verifiedContext($query['sd'], $query['sig'])['category'];
+    }
+
+    /** A conference-bridged caller: the Web Phone's leg is linked to the caller's session. */
+    private function conferenceCall(): void
+    {
+        $this->row(['session_token' => 'agent-leg-tok', 'direction' => 'application', 'caller_id' => '+15551230000', 'destination' => '1006', 'call_ids' => [self::CALL_ID_WEBPHONE]]);
+        app(ConferenceLegLinks::class)->link(['agent-leg-tok'], 'customer-tok');
+    }
+
+    public function test_an_outside_origin_call_is_recorded_as_outbound_in_the_default_mode(): void
+    {
+        $this->originated(CallOriginationPartyType::EXTERNAL, 'sess-tok');
+        $this->inboundCall();
+        $this->consultCall();
+        $this->fakeCloudonix();
+
+        $this->complete()->assertOk();
+
+        $this->assertSame('outbound', $this->signedCategory());
+    }
+
+    public function test_an_extension_origin_call_is_recorded_as_internal_in_the_default_mode(): void
+    {
+        $this->originated(CallOriginationPartyType::EXTENSION, 'sess-tok');
+        $this->inboundCall();
+        $this->consultCall();
+        $this->fakeCloudonix();
+
+        $this->complete()->assertOk();
+
+        $this->assertSame('internal', $this->signedCategory());
+    }
+
+    public function test_an_outside_origin_call_is_recorded_as_outbound_in_the_conference_mode(): void
+    {
+        $this->originated(CallOriginationPartyType::EXTERNAL, 'customer-tok');
+        $this->conferenceCall();
+        $this->consultCall();
+        $this->fakeCloudonix();
+
+        $this->complete()->assertOk();
+
+        $this->assertSame('outbound', $this->signedCategory());
+    }
+
+    public function test_an_extension_origin_call_is_recorded_as_internal_in_the_conference_mode(): void
+    {
+        $this->originated(CallOriginationPartyType::EXTENSION, 'customer-tok');
+        $this->conferenceCall();
+        $this->consultCall();
+        $this->fakeCloudonix();
+
+        $this->complete()->assertOk();
+
+        $this->assertSame('internal', $this->signedCategory());
+    }
+
+    public function test_an_ordinary_call_keeps_its_category(): void
+    {
+        $this->inboundCall();
+        $this->consultCall();
+        $this->fakeCloudonix();
+
+        $this->complete()->assertOk();
+
+        $this->assertSame('inbound', $this->signedCategory());
+    }
+
+    public function test_an_ordinary_conference_call_keeps_its_category(): void
+    {
+        $this->conferenceCall();
+        $this->consultCall();
+        $this->fakeCloudonix();
+
+        $this->complete()->assertOk();
+
+        $this->assertSame('inbound', $this->signedCategory());
     }
 
     public function test_a_consult_call_the_extension_did_not_place_is_not_found(): void
