@@ -32,6 +32,10 @@ class RingGroupRoutingStrategy implements RoutingStrategy
 {
     private const VISITED_RING_GROUPS_ATTRIBUTE = 'visited_ring_group_ids';
 
+    // Groups whose Forward member already hopped to another extension in this request; kept apart from the
+    // visited list because marking a group visited at the hop would make its own later fallback hang up.
+    private const FORWARD_HOP_RING_GROUPS_ATTRIBUTE = 'forward_hop_ring_group_ids';
+
     public function __construct(private readonly ForwardTargetPolicy $forwardPolicy) {}
 
     /**
@@ -398,11 +402,19 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             return $this->tryNextMemberOrFallback($ringGroup, $request, $attempt);
         }
 
-        // Route to the target extension using proper routing strategy
-        $destination = ['extension' => $targetExtension];
-        $voiceRoutingManager = app(VoiceRoutingManager::class);
+        // A group already on this hop path (self or mutual loop) skips the member instead of recursing.
+        $hopped = $request->attributes->get(self::FORWARD_HOP_RING_GROUPS_ATTRIBUTE, []);
+        if (in_array($ringGroup->id, $hopped, true)) {
+            Log::warning('RingGroupRoutingStrategy: Forward member hop skipped, ring group already on the hop path', [
+                'ring_group_id' => $ringGroup->id,
+                'member_extension_number' => $member->extension_number,
+            ]);
 
-        return $voiceRoutingManager->executeStrategy($targetExtension->type, $request, new DidNumber, $destination);
+            return $this->tryNextMemberOrFallback($ringGroup, $request, $attempt);
+        }
+        $request->attributes->set(self::FORWARD_HOP_RING_GROUPS_ATTRIBUTE, [...$hopped, $ringGroup->id]);
+
+        return app(VoiceRoutingManager::class)->executeForExtension($targetExtension, $request);
     }
 
     /** @return array<string, mixed> */
