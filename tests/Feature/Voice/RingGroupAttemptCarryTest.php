@@ -14,6 +14,8 @@ use App\Models\Organization;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -161,6 +163,8 @@ final class RingGroupAttemptCarryTest extends TestCase
             ['fallback_action' => RingGroupFallbackAction::RING_GROUP, 'fallback_ring_group_id' => $groupB->id],
         );
         $token = Str::random(32);
+        Queue::fake();
+        Http::fake(fn () => Http::response(['token' => 'leg-'.Str::random(8)], 200));
 
         // The callback after A's Forward member carries callback_type=ring_group_fallback (getRingGroupCallbackUrl).
         $xml = $this->postJson(
@@ -177,7 +181,7 @@ final class RingGroupAttemptCarryTest extends TestCase
             ['Authorization' => 'Bearer '.self::API_KEY, 'Accept' => 'application/xml'],
         )->assertOk()->getContent();
 
-        $this->assertStringNotContainsString('1009', $xml, 'B fell back at once: '.$xml);
+        $this->assertStringContainsString('<Conference', $xml, 'B did not ring its members: '.$xml);
     }
 
     private function forwardTo(string $number, string $target): Extension
