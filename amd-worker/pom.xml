@@ -13,8 +13,8 @@
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <vertx.version>5.2.3</vertx.version>
-        <jackson.version>2.23.0</jackson.version>
+        <vertx.version>5.2.4</vertx.version>
+        <jackson.version>2.23.1</jackson.version>
         <jackson-annotations.version>2.23</jackson-annotations.version>
         <onnxruntime.version>1.32.0</onnxruntime.version>
         <jtransforms.version>3.2</jtransforms.version>
