@@ -15,6 +15,7 @@ use App\Models\RingGroupMember;
 use App\Scopes\OrganizationScope;
 use App\Services\VoiceRouting\CallTransferService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\URL;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -89,5 +90,18 @@ final class OriginationCategoryFirstLegTest extends TestCase
 
         $this->assertStringContainsString('<Dial', $xml);
         $this->assertSame($records, str_contains($xml, 'record='));
+    }
+
+    /** The session belongs to an ordinary inbound call: later legs must keep resolving to the inbound rule. */
+    public function test_a_blind_transfer_stores_no_category_for_the_follow_on_legs_of_its_session(): void
+    {
+        $this->user('2001');
+        $this->user('2002');
+        $signed = app(CallTransferService::class)->transferUrl($this->org->id, '2001', '2002');
+        $path = parse_url($signed, PHP_URL_PATH).'?'.parse_url($signed, PHP_URL_QUERY);
+
+        $this->post($path, ['CallSid' => 'xfer-2', 'Session' => 'xfer-2'])->assertOk();
+
+        $this->assertNull(Cache::get('callcategory:'.$this->org->id.':xfer-2'));
     }
 }
