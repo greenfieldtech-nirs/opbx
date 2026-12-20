@@ -55,11 +55,11 @@ class RingGroupSwitchCapTest extends TestCase
         $this->assertTrue($cap->allows(1, $this->requestForCall('cap-unit-d')));
     }
 
-    public function test_a_request_without_a_call_id_is_allowed_and_stores_nothing(): void
+    public function test_a_request_without_a_call_id_is_refused_and_stores_nothing(): void
     {
         $cap = new RingGroupSwitchCap;
 
-        $this->assertTrue($cap->allows(1, new Request));
+        $this->assertFalse($cap->allows(1, new Request));
         $this->assertFalse(Cache::has('ringgroup:switches:1:'));
     }
 

@@ -422,10 +422,10 @@ class RingGroupRoutingStrategy implements RoutingStrategy
         return app(VoiceRoutingManager::class)->executeForExtension($targetExtension, $request);
     }
 
-    /** A hand-over to another ring group's extension counts as one switch of the call; other extension types do not. */
+    /** A hand-over to a ring group or call queue extension counts as one switch of the call; other extension types do not. */
     private function switchCapReached(Extension $target, RingGroup $from, Request $request): bool
     {
-        return $target->type === ExtensionType::RING_GROUP
+        return in_array($target->type, [ExtensionType::RING_GROUP, ExtensionType::QUEUE], true)
             && ! app(RingGroupSwitchCap::class)->allows($from->organization_id, $request);
     }
 
@@ -655,6 +655,10 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             ->first();
 
         if (! $callQueue || ! $callQueue->isActive()) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+
+        if (! app(RingGroupSwitchCap::class)->allows($ringGroup->organization_id, $request)) {
             return $this->handleFallbackHangup($ringGroup);
         }
 
