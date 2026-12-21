@@ -20,6 +20,14 @@ class CxmlBuilderTest extends TestCase
         $this->assertStringContainsString('timeout="30"', $cxml);
     }
 
+    public function test_dial_extension_hangs_up_right_after_the_dial(): void
+    {
+        $cxml = CxmlBuilder::dialExtension('sip:1001@example.com', 30);
+
+        $this->assertMatchesRegularExpression('#</Dial><Hangup/></Response>#', preg_replace('/>\s+</', '><', $cxml));
+        $this->assertDoesNotMatchRegularExpression('#<Dial[^>]*\saction=#', $cxml);
+    }
+
     public function test_dial_ring_group_generates_valid_cxml(): void
     {
         $sipUris = [
