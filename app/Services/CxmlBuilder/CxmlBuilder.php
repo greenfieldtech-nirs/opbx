@@ -383,6 +383,8 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->dial($sipUri, $timeout ?? config('cloudonix.cxml.default_timeout', 30), null, null, null, null, $record, $recordingStatusCallback);
+        // Without it Cloudonix tries its next route after an unanswered Dial and the caller waits twice as long.
+        $builder->hangup();
 
         return $builder->build();
     }
