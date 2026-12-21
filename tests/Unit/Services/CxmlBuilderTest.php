@@ -25,6 +25,7 @@ class CxmlBuilderTest extends TestCase
         $cxml = CxmlBuilder::dialExtension('sip:1001@example.com', 30);
 
         $this->assertMatchesRegularExpression('#</Dial><Hangup/></Response>#', preg_replace('/>\s+</', '><', $cxml));
+        $this->assertDoesNotMatchRegularExpression('#<Dial[^>]*\saction=#', $cxml);
     }
 
     public function test_dial_ring_group_generates_valid_cxml(): void
