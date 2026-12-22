@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Webhooks;
 
+use App\Http\Middleware\VerifyCloudonixSignature;
 use App\Models\CallDetailRecord;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
@@ -306,6 +307,21 @@ class CloudonixWebhookControllerTest extends TestCase
         ], json_encode($payload))->assertUnauthorized();
 
         $this->assertNothingStored($other);
+    }
+
+    public function test_session_update_takes_the_tenant_from_the_authenticated_organization_not_the_payload_domain(): void
+    {
+        $other = $this->createOtherOrganization();
+        $payload = ['domain' => 'other.cloudonix.net', '_organization_id' => $this->org->id]
+            + $this->extensionPayload('evt-tenant', 'connected', '2026-10-11T10:01:00Z');
+
+        // The middleware always makes these two agree, so it is skipped to tell the two sources apart.
+        $this->withoutMiddleware(VerifyCloudonixSignature::class)
+            ->postJson('/api/webhooks/cloudonix/session-update', $payload)
+            ->assertOk();
+
+        $this->assertSame(1, SessionUpdate::withoutGlobalScopes()->where('event_id', 'evt-tenant')->where('organization_id', $this->org->id)->count());
+        $this->assertSame(0, SessionUpdate::withoutGlobalScopes()->where('organization_id', $other->id)->count());
     }
 
     private function assertNothingStored(Organization $other): void
