@@ -101,6 +101,7 @@ async function main(what) {
       const Native = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Native { constructor(...args) { super(...args); window.__pcs.push(this); } };
     });
+    if (process.env.FIRE_DEBUG) page.on('console', (m) => console.error('[page]', m.text().slice(0, 300)));
     await page.goto(`${BASE}/ui/login`);
     await page.getByPlaceholder('admin@example.com').fill(env('FIRE_WEB_EMAIL'));
     await page.getByPlaceholder('Enter your password').fill(env('FIRE_WEB_PASSWORD'));
@@ -128,7 +129,9 @@ async function main(what) {
       await connected();
       await bothHear('Q1a', since);
       results.push('Q1a');
-      await sleep(2000);
+      // Let the PBX close the first call before the second: right after it, the call to the same extension is declined.
+      await page.getByText('Registered', { exact: true }).waitFor({ timeout: 30000 });
+      await sleep(8000);
     }
     if (what !== 'q1a') {
       const since = Date.now();
