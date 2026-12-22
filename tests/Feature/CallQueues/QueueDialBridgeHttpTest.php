@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\CallQueues;
 
 use App\Enums\QueueCallDisposition;
+use App\Jobs\ReconcileQueueCallDispositionJob;
 use App\Models\CallQueue;
 use App\Models\CallQueueAgent;
 use App\Models\CloudonixSettings;
@@ -14,6 +15,7 @@ use App\Models\QueueCall;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -166,11 +168,7 @@ final class QueueDialBridgeHttpTest extends TestCase
         $this->assertNotNull($this->queueCall->refresh()->answered_at);
         $this->assertSame($this->agents[1]->id, $this->queueCall->agent_user_id);
 
-        $this->postJson('/api/webhooks/cloudonix/cdr', [
-            'timestamp' => time(), 'domain' => self::DOMAIN, 'from' => '+15550001111', 'to' => '+15550002222',
-            'disposition' => 'ANSWER', 'duration' => 30, 'billsec' => 25, 'call_id' => 'sip-cdr-1',
-            'session' => ['token' => self::CALL_ID, 'id' => 777001],
-        ], $this->auth())->assertOk();
+        $this->postCdr();
 
         $this->queueCall->refresh();
         $this->assertSame(QueueCallDisposition::ANSWERED, $this->queueCall->disposition);
@@ -179,6 +177,49 @@ final class QueueDialBridgeHttpTest extends TestCase
             [['dial_failed', $first], ['answered', $second], ['ended', $second]],
             $this->events
         );
+    }
+
+    public function test_cdr_before_the_second_dial_callback_does_not_abandon_the_answered_call(): void
+    {
+        Queue::fake([ReconcileQueueCallDispositionJob::class]);
+        $this->offer(0);
+        $this->polls = [$this->dialAction(1)];
+        $this->dialCallback('unknown', 0);
+        $this->sessionUpdate('connected', ['caller-leg', 'agent-leg-2']);
+
+        $this->postCdr();
+
+        $this->assertNull($this->queueCall->refresh()->disposition, 'parked until the dial result arrives');
+        Queue::assertPushed(ReconcileQueueCallDispositionJob::class);
+
+        $this->dialCallback('completed', 12);
+        app()->call([new ReconcileQueueCallDispositionJob($this->queueCall->id), 'handle']);
+
+        $this->assertSame(QueueCallDisposition::ANSWERED, $this->queueCall->refresh()->disposition);
+        $this->assertSame($this->agents[1]->id, $this->queueCall->agent_user_id);
+    }
+
+    public function test_poll_while_the_reoffer_rings_keeps_the_dial(): void
+    {
+        $this->offer(0);
+        $this->polls = [$this->dialAction(1)];
+        $this->dialCallback('unknown', 0);
+        $this->polls = [['action' => 'wait', 'position' => 1]];
+
+        $content = $this->voiceCallback('queue-poll', ['CallStatus' => 'in-progress']);
+
+        $this->assertStringContainsString('<Dial', $content);
+        $this->assertStringContainsString('1002', $content);
+        $this->assertCount(1, $this->polls, 'the worker is not asked for another offer');
+    }
+
+    private function postCdr(): void
+    {
+        $this->postJson('/api/webhooks/cloudonix/cdr', [
+            'timestamp' => time(), 'domain' => self::DOMAIN, 'from' => '+15550001111', 'to' => '+15550002222',
+            'disposition' => 'ANSWER', 'duration' => 30, 'billsec' => 25, 'call_id' => 'sip-cdr-1',
+            'session' => ['token' => self::CALL_ID, 'id' => 777001],
+        ], $this->auth())->assertOk();
     }
 
     private function dialAction(int $agent): array

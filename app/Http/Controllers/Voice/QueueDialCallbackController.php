@@ -87,23 +87,26 @@ class QueueDialCallbackController extends Controller
             ->whereNull('disposition')
             ->first();
 
-        if ($queueCall) {
-            $dialOffer = app(QueueDialOfferService::class);
-            $result = app(AcdWorkerClient::class)->poll(
-                $callQueue->organization_id,
-                $callQueue->id,
-                $queueCall->call_id,
-                $dialOffer->roster($callQueue),
-                $callQueue->strategy->value,
-                $callQueue->max_wait_seconds
-            );
+        // Already finalized (e.g. the CDR came first): there is no caller to hold.
+        if (! $queueCall) {
+            return response(CxmlBuilder::simpleHangup(), 200, ['Content-Type' => 'application/xml']);
+        }
 
-            if (($result['action'] ?? 'wait') === 'dial') {
-                $dialResponse = $dialOffer->buildDialResponse($request, $callQueue, $queueCall, $result['agents'] ?? []);
+        $dialOffer = app(QueueDialOfferService::class);
+        $result = app(AcdWorkerClient::class)->poll(
+            $callQueue->organization_id,
+            $callQueue->id,
+            $queueCall->call_id,
+            $dialOffer->roster($callQueue),
+            $callQueue->strategy->value,
+            $callQueue->max_wait_seconds
+        );
 
-                if ($dialResponse !== null) {
-                    return $dialResponse;
-                }
+        if (($result['action'] ?? 'wait') === 'dial') {
+            $dialResponse = $dialOffer->buildDialResponse($request, $callQueue, $queueCall, $result['agents'] ?? []);
+
+            if ($dialResponse !== null) {
+                return $dialResponse;
             }
         }
 

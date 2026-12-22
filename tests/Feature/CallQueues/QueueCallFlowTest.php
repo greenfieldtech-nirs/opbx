@@ -645,8 +645,16 @@ class QueueCallFlowTest extends TestCase
         $this->assertFalse(QueueCall::withoutGlobalScope(OrganizationScope::class)->where('call_queue_id', $target->id)->exists());
     }
 
+    public function test_failed_dial_for_a_finalized_call_hangs_up(): void
+    {
+        Http::fake(['http://acd-worker:8084/*' => Http::response([], 204)]);
+
+        $this->assertStringContainsString('<Hangup/>', $this->dialCallback('canceled', '0'));
+    }
+
     public function test_dial_callback_failed_returns_caller_to_hold(): void
     {
+        $this->pendingQueueCall();
         app(QueueCallLifecycleService::class)->markDial($this->queue->id, self::CALL_ID, $this->agent->id);
 
         Http::fake(['http://acd-worker:8084/*' => Http::response([], 204)]);

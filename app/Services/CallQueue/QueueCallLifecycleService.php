@@ -47,6 +47,8 @@ class QueueCallLifecycleService
         $ids = implode(',', array_map('intval', (array) $agentUserIds));
 
         Redis::setex(self::DIAL_MARKER_PREFIX.$callId, self::DIAL_MARKER_TTL_SECONDS, $queueId.':'.$ids);
+        // A dial result belongs to one offer: a stale 'failed' would abandon an answered call.
+        Redis::del("acd:dialresult:{$callId}");
     }
 
     /**
