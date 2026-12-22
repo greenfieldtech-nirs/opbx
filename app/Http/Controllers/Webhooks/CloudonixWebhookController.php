@@ -237,11 +237,22 @@ class CloudonixWebhookController extends Controller
             'status' => $validated['status'] ?? null,
         ]);
 
+        // The tenant is the organization the webhook middleware authenticated.
+        $organizationId = (int) $request->input('_organization_id');
+        if ($organizationId <= 0) {
+            Log::error('Session update: authenticated organization missing', [
+                'request_id' => $requestId,
+                'session_id' => $validated['id'] ?? null,
+                'event_id' => $validated['eventId'] ?? null,
+            ]);
+
+            return response()->json(['error' => 'Organization not identified'], 403);
+        }
+
         try {
             // A deleted session is over: later updates for its token are late
             // duplicates and must not re-mark the extension busy.
-            $knownOrganizationId = $this->identifyOrganizationFromDomain($validated['domain']);
-            if ($knownOrganizationId && $this->isSessionDeleted($knownOrganizationId, $validated['token'] ?? null)) {
+            if ($this->isSessionDeleted($organizationId, $validated['token'] ?? null)) {
                 Log::info('Session update ignored: session already deleted', [
                     'request_id' => $requestId,
                     'session_token' => $validated['token'],
@@ -270,8 +281,9 @@ class CloudonixWebhookController extends Controller
                 'congestion', 'congested',               // Maps to 'congestion' event
             ];
             if (! in_array($validated['status'], $allowedStatuses)) {
-                $this->endPresenceForTerminalUpdate($validated);
-                $this->markSessionDeletedIfDeleteAction($knownOrganizationId, $validated);
+                if ($this->endPresenceForTerminalUpdate($organizationId, $validated)) {
+                    $this->markSessionDeletedIfDeleteAction($organizationId, $validated);
+                }
 
                 Log::info('Session update ignored - status not in allowed list', [
                     'request_id' => $requestId,
@@ -283,20 +295,6 @@ class CloudonixWebhookController extends Controller
 
                 // Return 200 OK to acknowledge receipt but indicate no processing
                 return response()->json(['message' => 'Status not processed'], 200);
-            }
-
-            // Identify organization from Cloudonix domain
-            $organizationId = $this->identifyOrganizationFromDomain($validated['domain']);
-            if (! $organizationId) {
-                Log::error('Session update: Organization not identified from domain', [
-                    'request_id' => $requestId,
-                    'session_id' => $validated['id'],
-                    'event_id' => $validated['eventId'],
-                    'domain' => $validated['domain'],
-                    'domain_id' => $validated['domainId'],
-                ]);
-
-                return response()->json(['error' => 'Organization not identified'], 403);
             }
 
             // Check for duplicate event (idempotency)
@@ -311,6 +309,8 @@ class CloudonixWebhookController extends Controller
                     'event_id' => $validated['eventId'],
                     'existing_id' => $existingUpdate->id,
                 ]);
+
+                $this->markSessionDeletedIfDeleteAction($organizationId, $validated);
 
                 return response()->json(['message' => 'Session record updated successfully'], 200);
             }
@@ -377,6 +377,8 @@ class CloudonixWebhookController extends Controller
             return response()->json(['message' => 'Session record updated successfully'], 200);
         } catch (UniqueConstraintViolationException) {
             // A concurrent delivery of the same (org, session, event) won the insert.
+            $this->markSessionDeletedIfDeleteAction($organizationId, $validated);
+
             return response()->json(['message' => 'Session record updated successfully'], 200);
         } catch (\Exception $e) {
             Log::error('Session update processing failed', [
@@ -394,12 +396,6 @@ class CloudonixWebhookController extends Controller
         }
     }
 
-    /**
-     * Terminal statuses outside the notification allow-list ('completed', 'hangup',
-     * 'bye') and deletions are not stored, but they must still clear extension presence.
-     *
-     * @param  array<string, mixed>  $validated
-     */
     private function deletedSessionKey(int $organizationId, string $sessionToken): string
     {
         return "session:deleted:{$organizationId}:{$sessionToken}";
@@ -412,28 +408,30 @@ class CloudonixWebhookController extends Controller
     }
 
     /** @param  array<string, mixed>  $validated */
-    private function markSessionDeletedIfDeleteAction(?int $organizationId, array $validated): void
+    private function markSessionDeletedIfDeleteAction(int $organizationId, array $validated): void
     {
         $token = $validated['token'] ?? null;
-        if (! $organizationId || ! $token || ($validated['action'] ?? null) !== 'deleted') {
+        if (! $token || ($validated['action'] ?? null) !== 'deleted') {
             return;
         }
 
         Cache::put($this->deletedSessionKey($organizationId, (string) $token), true, now()->addDay());
     }
 
-    private function endPresenceForTerminalUpdate(array $validated): void
+    /**
+     * Terminal statuses outside the notification allow-list ('completed', 'hangup',
+     * 'bye') and deletions are not stored, but they must still clear extension presence.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return bool false when the cleanup failed
+     */
+    private function endPresenceForTerminalUpdate(int $organizationId, array $validated): bool
     {
         if (! ExtensionPresenceTracker::endsSession($validated['status'], $validated['action'] ?? null)) {
-            return;
+            return true;
         }
 
         try {
-            $organizationId = $this->identifyOrganizationFromDomain($validated['domain']);
-            if (! $organizationId) {
-                return;
-            }
-
             $this->broadcastCallState($organizationId, $validated);
 
             app(QueueCallLifecycleService::class)->handleSessionEnd(
@@ -444,8 +442,12 @@ class CloudonixWebhookController extends Controller
                 $validated['token'] ?? null,
                 Carbon::parse($validated['modifiedAt'])->getTimestampMs()
             );
+
+            return true;
         } catch (\Throwable $e) {
             Log::warning('Terminal session update: presence cleanup failed', ['error' => $e->getMessage()]);
+
+            return false;
         }
     }
 
@@ -747,17 +749,6 @@ class CloudonixWebhookController extends Controller
                 'error' => $e->getMessage(),
             ]);
         }
-    }
-
-    /**
-     * Identify organization from Cloudonix domain information.
-     */
-    private function identifyOrganizationFromDomain(string $domain): ?int
-    {
-        // Find organization by domain name
-        $settings = CloudonixSettings::forDomain('domain_name', $domain);
-
-        return $settings?->organization_id;
     }
 
     /**

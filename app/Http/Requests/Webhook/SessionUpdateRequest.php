@@ -32,7 +32,7 @@ class SessionUpdateRequest extends FormRequest
     {
         return [
             'id' => ['required', 'integer'],
-            'token' => ['nullable', 'string'],
+            'token' => ['nullable', 'string', 'max:255'],
             'eventId' => ['nullable', 'string'],
             'domainId' => ['nullable', 'integer'],
             'domain' => ['nullable', 'string'],
