@@ -88,6 +88,12 @@ class QueueCallLifecycleService
             return;
         }
 
+        // The caller's session repeats 'connected' while the agent is still being dialed, with
+        // only its own leg in call_ids. A bridge needs a second (agent) leg.
+        if (count(array_unique($sessionUpdate->call_ids ?? [])) < 2) {
+            return;
+        }
+
         // The session's own answer time is the INITIAL answer (caller connected
         // to the voice platform) - it includes the queue wait. The agent bridge
         // is the first answered-status update that arrives while a dial offer is
@@ -189,11 +195,11 @@ class QueueCallLifecycleService
     }
 
     /**
-     * Undo a conference bridge whose winner never connected: the call is
-     * pending again, the agent is released and the call is put back in the
-     * worker queue so the next poll re-offers it.
+     * Undo a bridge whose agent never connected: the call is pending again,
+     * the agent is released and the call is put back in the worker queue so
+     * the next poll re-offers it.
      */
-    public function revertConferenceBridge(QueueCall $queueCall, int $agentUserId): bool
+    public function revertBridge(QueueCall $queueCall, ?int $agentUserId): bool
     {
         $reverted = QueueCall::withoutGlobalScope(OrganizationScope::class)
             ->whereKey($queueCall->getKey())
@@ -535,25 +541,40 @@ class QueueCallLifecycleService
     }
 
     /**
-     * Handle a failed agent dial (no-answer/busy): release the agent back to the pool.
+     * Handle a dial that never bridged: release the agent back to the pool,
+     * undoing any early bridge claim.
      */
     public function handleDialFailed(CallQueue $queue, string $callId): void
     {
         [$markerQueueId] = $this->readDialMarker($callId);
         $agentUserId = $this->attributedAgentId($callId);
 
-        // A ring_all offer never marked its agents busy: nothing to release.
-        if ($agentUserId === null || $markerQueueId !== $queue->id) {
-            return;
+        $claimed = QueueCall::withoutGlobalScope(OrganizationScope::class)
+            ->where('organization_id', $queue->organization_id)
+            ->where('call_queue_id', $queue->id)
+            ->where('call_id', $callId)
+            ->whereNull('disposition')
+            ->whereNotNull('answered_at')
+            ->first();
+
+        if ($claimed) {
+            // 'answered' already dequeued the call in the worker: requeue, not just release.
+            $this->revertBridge($claimed, $claimed->agent_user_id);
+        } elseif ($agentUserId !== null && $markerQueueId === $queue->id) {
+            // A ring_all offer never marked its agents busy: nothing to release.
+            $this->worker->event(
+                $queue->organization_id,
+                $queue->id,
+                $callId,
+                'dial_failed',
+                $agentUserId
+            );
         }
 
-        $this->worker->event(
-            $queue->organization_id,
-            $queue->id,
-            $callId,
-            'dial_failed',
-            $agentUserId
-        );
+        // A late teardown session update must not claim a bridge for the dead offer.
+        if ($markerQueueId === $queue->id) {
+            Redis::del(self::DIAL_MARKER_PREFIX.$callId);
+        }
     }
 
     /**

@@ -29,6 +29,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -517,7 +518,7 @@ class QueueCallFlowTest extends TestCase
 
         $sessionData = array_merge($this->sessionData(), ['callback_type' => 'queue_dial_callback']);
         $response = app(QueueDialCallbackController::class)->handle(
-            $this->callbackRequest($sessionData, ['CallStatus' => 'failed'])
+            $this->callbackRequest($sessionData, ['CallStatus' => 'failed', 'DialMediaDuration' => '25'])
         );
 
         $content = (string) $response->getContent();
@@ -663,6 +664,98 @@ class QueueCallFlowTest extends TestCase
             && $request['agentUserId'] === (string) $this->agent->id);
     }
 
+    #[DataProvider('unbridgedStatuses')]
+    public function test_unbridged_dial_returns_caller_to_queue(string $status): void
+    {
+        app(QueueCallLifecycleService::class)->markDial($this->queue->id, self::CALL_ID, $this->agent->id);
+        $queueCall = $this->pendingQueueCall();
+        Http::fake(['http://acd-worker:8084/*' => Http::response(['action' => 'wait', 'position' => 1], 200)]);
+
+        $content = $this->dialCallback($status, '0');
+
+        $this->assertStringContainsString('<Say>', $content);
+        $this->assertStringNotContainsString('<Hangup', $content);
+        $this->assertNull($queueCall->refresh()->disposition);
+        $this->assertSame('failed', Redis::get('acd:dialresult:'.self::CALL_ID));
+        $this->assertSame([], app(QueueCallLifecycleService::class)->dialOfferAgentIds(self::CALL_ID));
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/events')
+            && $request['type'] === 'dial_failed'
+            && $request['agentUserId'] === (string) $this->agent->id);
+    }
+
+    public static function unbridgedStatuses(): array
+    {
+        return [['unknown'], ['canceled'], ['completed']];
+    }
+
+    public function test_unbridged_dial_undoes_an_early_bridge_claim_and_requeues(): void
+    {
+        app(QueueCallLifecycleService::class)->markDial($this->queue->id, self::CALL_ID, $this->agent->id);
+        $queueCall = $this->pendingQueueCall(['answered_at' => now(), 'agent_user_id' => $this->agent->id]);
+        Redis::setex('acd:bridge:'.self::CALL_ID, 60, now()->toIso8601String());
+        Http::fake(['http://acd-worker:8084/*' => Http::response(['action' => 'wait', 'position' => 1], 200)]);
+
+        $content = $this->dialCallback('unknown', '0');
+
+        $this->assertStringNotContainsString('<Hangup', $content);
+        $queueCall->refresh();
+        $this->assertNull($queueCall->answered_at);
+        $this->assertNull($queueCall->agent_user_id);
+        $this->assertNull(Redis::get('acd:bridge:'.self::CALL_ID));
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/events')
+            && $request['type'] === 'requeue'
+            && $request['agentUserId'] === (string) $this->agent->id);
+    }
+
+    public function test_bridged_dial_hangs_up_and_keeps_the_answer(): void
+    {
+        app(QueueCallLifecycleService::class)->markDial($this->queue->id, self::CALL_ID, $this->agent->id);
+        $queueCall = $this->pendingQueueCall(['answered_at' => now(), 'agent_user_id' => $this->agent->id]);
+        Http::fake(['http://acd-worker:8084/*' => Http::response([], 204)]);
+
+        $content = $this->dialCallback('completed', '9');
+
+        $this->assertStringContainsString('<Hangup/>', $content);
+        $this->assertNotNull($queueCall->refresh()->answered_at);
+        $this->assertSame('answered', Redis::get('acd:dialresult:'.self::CALL_ID));
+        Http::assertNothingSent();
+    }
+
+    public function test_caller_only_connected_repeat_does_not_mark_answered(): void
+    {
+        app(QueueCallLifecycleService::class)->markDial($this->queue->id, self::CALL_ID, $this->agent->id);
+        $queueCall = $this->pendingQueueCall();
+        Http::fake(['http://acd-worker:8084/*' => Http::response([], 204)]);
+
+        app(QueueCallLifecycleService::class)->handleSessionUpdate(SessionUpdate::factory()->create([
+            'organization_id' => $this->organization->id,
+            'session_token' => self::CALL_ID,
+            'status' => 'connected',
+            'call_ids' => ['sip-caller-leg'],
+        ]));
+
+        $this->assertNull($queueCall->refresh()->answered_at);
+        Http::assertNothingSent();
+    }
+
+    private function pendingQueueCall(array $attributes = []): QueueCall
+    {
+        return QueueCall::factory()->create($attributes + [
+            'call_queue_id' => $this->queue->id,
+            'organization_id' => $this->organization->id,
+            'call_id' => self::CALL_ID,
+        ]);
+    }
+
+    private function dialCallback(string $status, string $mediaDuration): string
+    {
+        $sessionData = array_merge($this->sessionData(), ['callback_type' => 'queue_dial_callback']);
+
+        return (string) app(QueueDialCallbackController::class)->handle(
+            $this->callbackRequest($sessionData, ['CallStatus' => $status, 'DialMediaDuration' => $mediaDuration])
+        )->getContent();
+    }
+
     public function test_session_update_answer_marks_queue_call(): void
     {
         $queueCall = QueueCall::factory()->create([
@@ -677,7 +770,7 @@ class QueueCallFlowTest extends TestCase
         $sessionUpdate = SessionUpdate::factory()->create([
             'organization_id' => $this->organization->id,
             'session_token' => self::CALL_ID,
-            'call_ids' => ['sip-call-id-1'], // SIP ids differ from the voice CallSid
+            'call_ids' => ['sip-caller-leg', 'sip-agent-leg'], // SIP ids differ from the voice CallSid
             'status' => 'answered',
         ]);
 
@@ -727,6 +820,7 @@ class QueueCallFlowTest extends TestCase
             'organization_id' => $this->organization->id,
             'session_token' => self::CALL_ID,
             'status' => 'connected',
+            'call_ids' => ['sip-caller-leg', 'sip-agent-leg'],
             'outgoing_subscriber_id' => 250707,
         ]);
 
@@ -763,6 +857,7 @@ class QueueCallFlowTest extends TestCase
             'organization_id' => $this->organization->id,
             'session_token' => self::CALL_ID,
             'status' => 'connected',
+            'call_ids' => ['sip-caller-leg', 'sip-agent-leg'],
         ]);
 
         app(QueueCallLifecycleService::class)->handleSessionUpdate($bridgeUpdate);
@@ -1023,6 +1118,7 @@ class QueueCallFlowTest extends TestCase
             'organization_id' => $this->organization->id,
             'session_token' => self::CALL_ID,
             'status' => 'answer',
+            'call_ids' => ['sip-caller-leg', 'sip-agent-leg'],
             'session_modified_at' => now()->subMinute(),
         ]);
         app(QueueCallLifecycleService::class)->handleSessionUpdate($teardownAnswer);

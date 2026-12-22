@@ -112,6 +112,7 @@ class QueueCallFinalizeIdempotencyTest extends TestCase
                 'organization_id' => $this->organization->id,
                 'session_token' => self::CALL_ID,
                 'status' => 'connected',
+                'call_ids' => ['sip-caller-leg', 'sip-agent-leg'],
                 'session_modified_at' => now(),
             ]));
         }
