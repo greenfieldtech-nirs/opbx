@@ -238,6 +238,20 @@ class CloudonixWebhookController extends Controller
         ]);
 
         try {
+            // A deleted session is over: later updates for its token are late
+            // duplicates and must not re-mark the extension busy.
+            $knownOrganizationId = $this->identifyOrganizationFromDomain($validated['domain']);
+            if ($knownOrganizationId && $this->isSessionDeleted($knownOrganizationId, $validated['token'] ?? null)) {
+                Log::info('Session update ignored: session already deleted', [
+                    'request_id' => $requestId,
+                    'session_token' => $validated['token'],
+                    'event_id' => $validated['eventId'] ?? null,
+                    'action' => $validated['action'] ?? null,
+                    'status' => $validated['status'] ?? null,
+                ]);
+
+                return response()->json(['message' => 'Session already deleted, update ignored'], 200);
+            }
 
             // Filter events by status - only process specific statuses
             // These statuses map to notification events that users care about
@@ -257,6 +271,7 @@ class CloudonixWebhookController extends Controller
             ];
             if (! in_array($validated['status'], $allowedStatuses)) {
                 $this->endPresenceForTerminalUpdate($validated);
+                $this->markSessionDeletedIfDeleteAction($knownOrganizationId, $validated);
 
                 Log::info('Session update ignored - status not in allowed list', [
                     'request_id' => $requestId,
@@ -357,6 +372,8 @@ class CloudonixWebhookController extends Controller
                 ]);
             }
 
+            $this->markSessionDeletedIfDeleteAction($organizationId, $validated);
+
             return response()->json(['message' => 'Session record updated successfully'], 200);
         } catch (UniqueConstraintViolationException) {
             // A concurrent delivery of the same (org, session, event) won the insert.
@@ -383,6 +400,28 @@ class CloudonixWebhookController extends Controller
      *
      * @param  array<string, mixed>  $validated
      */
+    private function deletedSessionKey(int $organizationId, string $sessionToken): string
+    {
+        return "session:deleted:{$organizationId}:{$sessionToken}";
+    }
+
+    private function isSessionDeleted(int $organizationId, ?string $sessionToken): bool
+    {
+        return $sessionToken !== null && $sessionToken !== ''
+            && Cache::has($this->deletedSessionKey($organizationId, $sessionToken));
+    }
+
+    /** @param  array<string, mixed>  $validated */
+    private function markSessionDeletedIfDeleteAction(?int $organizationId, array $validated): void
+    {
+        $token = $validated['token'] ?? null;
+        if (! $organizationId || ! $token || ($validated['action'] ?? null) !== 'deleted') {
+            return;
+        }
+
+        Cache::put($this->deletedSessionKey($organizationId, (string) $token), true, now()->addDay());
+    }
+
     private function endPresenceForTerminalUpdate(array $validated): void
     {
         if (! ExtensionPresenceTracker::endsSession($validated['status'], $validated['action'] ?? null)) {

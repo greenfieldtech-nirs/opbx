@@ -177,6 +177,57 @@ class CloudonixWebhookControllerTest extends TestCase
         $this->assertSame(1, SessionUpdate::withoutGlobalScopes()->count(), 'the terminal update itself is still not stored');
     }
 
+    /** @return array<string, mixed> */
+    private function extensionPayload(string $eventId, string $status, string $modifiedAt, string $token = 'session-tok', string $action = 'dial'): array
+    {
+        return ['status' => $status, 'destination' => '1001', 'modifiedAt' => $modifiedAt, 'token' => $token, 'action' => $action]
+            + $this->sessionPayload($eventId);
+    }
+
+    public function test_session_update_after_deleted_is_dropped_even_with_same_modified_at(): void
+    {
+        $presence = app(ExtensionPresenceTracker::class);
+        $at = '2026-10-11T10:01:00Z';
+
+        $this->postJson('/api/webhooks/cloudonix/session-update', $this->extensionPayload('evt-del', 'connected', $at, action: 'deleted'), $this->auth())->assertOk();
+        $this->assertFalse($presence->isBusy($this->org->id, '+1001'));
+
+        $this->postJson('/api/webhooks/cloudonix/session-update', $this->extensionPayload('evt-late', 'connected', $at), $this->auth())->assertOk();
+
+        $this->assertFalse($presence->isBusy($this->org->id, '+1001'));
+        $this->assertSame(0, SessionUpdate::withoutGlobalScopes()->where('event_id', 'evt-late')->count());
+    }
+
+    public function test_session_update_after_deleted_with_non_allowed_status_is_dropped_even_when_newer(): void
+    {
+        $presence = app(ExtensionPresenceTracker::class);
+
+        $this->postJson('/api/webhooks/cloudonix/session-update', $this->extensionPayload('evt-del', 'completed', '2026-10-11T10:01:00Z', action: 'deleted'), $this->auth())->assertOk();
+        $this->postJson('/api/webhooks/cloudonix/session-update', $this->extensionPayload('evt-late', 'ringing', '2026-10-11T10:02:00Z'), $this->auth())->assertOk();
+
+        $this->assertFalse($presence->isBusy($this->org->id, '+1001'));
+        $this->assertSame(0, SessionUpdate::withoutGlobalScopes()->where('event_id', 'evt-late')->count());
+    }
+
+    public function test_new_session_token_is_processed_after_another_session_was_deleted(): void
+    {
+        $presence = app(ExtensionPresenceTracker::class);
+
+        $this->postJson('/api/webhooks/cloudonix/session-update', $this->extensionPayload('evt-del', 'completed', '2026-10-11T10:01:00Z', 'old-tok', 'deleted'), $this->auth())->assertOk();
+        $this->postJson('/api/webhooks/cloudonix/session-update', $this->extensionPayload('evt-new', 'connected', '2026-10-11T10:02:00Z', 'new-tok'), $this->auth())->assertOk();
+
+        $this->assertTrue($presence->isBusy($this->org->id, '+1001'));
+        $this->assertSame(1, SessionUpdate::withoutGlobalScopes()->where('event_id', 'evt-new')->count());
+    }
+
+    public function test_session_updates_before_any_deleted_are_processed(): void
+    {
+        $this->postJson('/api/webhooks/cloudonix/session-update', $this->extensionPayload('evt-a', 'ringing', '2026-10-11T10:00:01Z'), $this->auth())->assertOk();
+        $this->postJson('/api/webhooks/cloudonix/session-update', $this->extensionPayload('evt-b', 'connected', '2026-10-11T10:00:05Z'), $this->auth())->assertOk();
+
+        $this->assertSame(2, SessionUpdate::withoutGlobalScopes()->where('session_token', 'session-tok')->count());
+    }
+
     public function test_call_status_happy_path_is_accepted(): void
     {
         $this->postJson('/api/webhooks/cloudonix/call-status', [
