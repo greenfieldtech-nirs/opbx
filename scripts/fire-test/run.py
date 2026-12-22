@@ -1073,7 +1073,10 @@ def two_callers_one_phone():
 @test('Q1')
 def web_phone():
     """Playwright drives the WebPhone in Chromium: it calls 1005 and 1005 calls it, with a tone each way (webphone.mjs)."""
-    done = subprocess.run(['node', str(ROOT / 'scripts/fire-test/webphone.mjs')], capture_output=True, text=True, env={**os.environ, 'FIRE_ROOT': str(ROOT)})
+    try:
+        done = subprocess.run(['node', str(ROOT / 'scripts/fire-test/webphone.mjs')], capture_output=True, text=True, env={**os.environ, 'FIRE_ROOT': str(ROOT)}, timeout=240)
+    except subprocess.TimeoutExpired:
+        raise Failed('webphone.mjs did not finish within 240 s')
     check(done.returncode == 0, (done.stderr.strip().splitlines() or ['webphone.mjs failed'])[-1])
     return done.stdout.strip().removeprefix('PASS ')
 

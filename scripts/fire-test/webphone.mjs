@@ -82,19 +82,20 @@ const measureRemote = ({ hz, watch }) => new Promise((resolve) => {
 
 async function main(what) {
   const tmp = fs.mkdtempSync(path.join(process.env.FACTORY_TMP || os.tmpdir(), 'webphone-'));
-  const wav = path.join(tmp, 'mic.wav');
-  toneWav(wav, MIC_HZ);
-  // The Playwright in frontend/ may want a newer Chromium than the one installed: then use the newest installed headless shell.
-  let executablePath = process.env.FIRE_CHROMIUM;
-  if (!executablePath && !fs.existsSync(chromium.executablePath())) {
-    const cache = path.join(os.homedir(), 'Library/Caches/ms-playwright');
-    const shells = fs.existsSync(cache) ? fs.readdirSync(cache).filter((d) => d.startsWith('chromium_headless_shell-')).sort() : [];
-    const found = shells.map((d) => path.join(cache, d, 'chrome-headless-shell-mac-arm64/chrome-headless-shell')).filter(fs.existsSync).at(-1);
-    check(found, 'no Chromium is installed for Playwright (set FIRE_CHROMIUM)');
-    executablePath = found;
-  }
-  const browser = await chromium.launch({ executablePath, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`] });
+  let browser;
   try {
+    const wav = path.join(tmp, 'mic.wav');
+    toneWav(wav, MIC_HZ);
+    // The Playwright in frontend/ may want a newer Chromium than the one installed: then use the newest installed headless shell.
+    let executablePath = process.env.FIRE_CHROMIUM;
+    if (!executablePath && !fs.existsSync(chromium.executablePath())) {
+      const cache = path.join(os.homedir(), 'Library/Caches/ms-playwright');
+      const shells = fs.existsSync(cache) ? fs.readdirSync(cache).filter((d) => d.startsWith('chromium_headless_shell-')).sort() : [];
+      const found = shells.map((d) => path.join(cache, d, 'chrome-headless-shell-mac-arm64/chrome-headless-shell')).filter(fs.existsSync).at(-1);
+      check(found, 'no Chromium is installed for Playwright (set FIRE_CHROMIUM)');
+      executablePath = found;
+    }
+    browser = await chromium.launch({ executablePath, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`] });
     const page = await (await browser.newContext({ permissions: ['microphone'] })).newPage();
     await page.addInitScript(() => {
       window.__pcs = [];
@@ -131,7 +132,7 @@ async function main(what) {
       results.push('Q1a');
       // Let the PBX close the first call before the second: right after it, the call to the same extension is declined.
       await page.getByText('Registered', { exact: true }).waitFor({ timeout: 30000 });
-      await sleep(8000);
+      await sleep(8000); // shortcut: fixed 8 s wait, poll the PBX call state instead if the PBX close time varies
     }
     if (what !== 'q1a') {
       const since = Date.now();
@@ -144,7 +145,7 @@ async function main(what) {
     return results.join(' and ') + ' passed';
   } finally {
     if (what !== '--login-only') try { tell('/hangupall'); } catch { /* the phone is already idle or gone */ }
-    await browser.close();
+    await browser?.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
