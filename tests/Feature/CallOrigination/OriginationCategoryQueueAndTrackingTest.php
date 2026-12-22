@@ -91,6 +91,7 @@ final class OriginationCategoryQueueAndTrackingTest extends TestCase
             ->getContent();
 
         $this->assertStringContainsString('<Dial', $xml);
+        $this->assertStringEndsWith('</Dial><Pause length="3"/><Hangup/></Response>', trim(preg_replace('/>\s+</', '><', $xml)));
         $this->assertSame($records, str_contains($xml, 'record='));
     }
 

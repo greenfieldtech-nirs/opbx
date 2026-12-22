@@ -166,6 +166,20 @@ class CxmlBuilder
     }
 
     /**
+     * End the response after a Dial; without a verb after it Cloudonix retries its next route ("182 We are retrying").
+     *
+     * The pause before the Hangup lets the Dial action callback win the race when the Dial has one.
+     */
+    public function endCallAfterDial(bool $dialHasAction = false): self
+    {
+        if ($dialHasAction) {
+            $this->pause(3);
+        }
+
+        return $this->hangup();
+    }
+
+    /**
      * Add Redirect verb to transfer control to another URL.
      */
     public function redirect(string $url): self
@@ -383,8 +397,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->dial($sipUri, $timeout ?? config('cloudonix.cxml.default_timeout', 30), null, null, null, null, $record, $recordingStatusCallback);
-        // Without it Cloudonix tries its next route after an unanswered Dial and the caller waits twice as long.
-        $builder->hangup();
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -402,6 +415,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->dial($sipUris, $timeout ?? config('cloudonix.cxml.default_timeout', 30), $action, null, null, null, $record, $recordingStatusCallback);
+        $builder->endCallAfterDial($action !== null);
 
         return $builder->build();
     }
@@ -495,6 +509,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->dial($destination, $timeout, null, $trunks, $callerId, $callerName, $record, $recordingStatusCallback, $timeLimit);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -635,6 +650,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->addDialService($serviceUrl, $serviceToken, $params, $headers);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -664,6 +680,7 @@ class CxmlBuilder
         $service->setAttribute('provider', $provider);
         $dial->appendChild($service);
         $builder->response->appendChild($dial);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -700,6 +717,7 @@ class CxmlBuilder
 
         $dial->appendChild($service);
         $builder->response->appendChild($dial);
+        $builder->endCallAfterDial(true);
 
         return $builder->build();
     }
