@@ -1070,12 +1070,20 @@ def two_callers_one_phone():
     logged('ANSWER'), logged('BUSY')
 
 
+@test('Q1')
+def web_phone():
+    """Playwright drives the WebPhone in Chromium: it calls 1005 and 1005 calls it, with a tone each way (webphone.mjs)."""
+    done = subprocess.run(['node', str(ROOT / 'scripts/fire-test/webphone.mjs')], capture_output=True, text=True, env={**os.environ, 'FIRE_ROOT': str(ROOT)})
+    check(done.returncode == 0, (done.stderr.strip().splitlines() or ['webphone.mjs failed'])[-1])
+    return done.stdout.strip().removeprefix('PASS ')
+
+
 # --- The run --------------------------------------------------------------------------------------------------------
 
 BLOCKED = {'K1': 'no real AI assistant is set up'}
 NOT_RUN = {
     **dict.fromkeys(('C1', 'D9', 'R1'), 'skipped: needs a real call to one of our phone numbers'),
-    **dict.fromkeys(('Q1', 'Q2'), 'done by a person'),
+    'Q2': 'done by a person',
 }
 
 
