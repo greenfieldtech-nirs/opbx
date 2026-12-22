@@ -99,6 +99,37 @@ class WebhookSignatureTest extends TestCase
         $response->assertJson(['error' => 'Bad Request - Missing domain parameter']);
     }
 
+    /**
+     * @return array<string, array{string, array<string, mixed>}>
+     */
+    public static function nonStringDomains(): array
+    {
+        return [
+            'query array' => ['?domain[]=x', []],
+            'body number' => ['', ['domain' => 123]],
+            'body array does not fall through' => ['', ['domain' => ['x'], 'owner' => ['domain' => ['name' => self::DOMAIN]]]],
+            'owner name array' => ['', ['owner' => ['domain' => ['name' => ['x']]]]],
+            'owner uuid array' => ['', ['owner' => ['domain' => ['uuid' => ['x']]]]],
+        ];
+    }
+
+    /** @param  array<string, mixed>  $body */
+    #[DataProvider('nonStringDomains')]
+    public function test_non_string_domain_returns_400(string $query, array $body): void
+    {
+        $this->postJson(self::TEST_WEBHOOK_URL.$query, $body, $this->authHeaders())
+            ->assertStatus(400)
+            ->assertJson(['error' => 'Bad Request - Missing domain parameter']);
+    }
+
+    public function test_unknown_domain_with_non_string_owner_uuid_returns_401(): void
+    {
+        $this->postJson(self::TEST_WEBHOOK_URL, [
+            'domain' => 'unknown.example.test',
+            'owner' => ['domain' => ['uuid' => ['x']]],
+        ], $this->authHeaders())->assertStatus(401);
+    }
+
     public function test_unknown_domain_returns_401(): void
     {
         $response = $this->postJson(self::TEST_WEBHOOK_URL, $this->validPayload([
