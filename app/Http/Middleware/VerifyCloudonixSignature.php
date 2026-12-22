@@ -16,7 +16,8 @@ use Symfony\Component\HttpFoundation\Response;
  * Unified webhook authentication for Cloudonix status/CDR webhooks.
  *
  * Security Model:
- * 1. Domain MUST be present in payload (session-update: 'domain', CDR: 'domain' or 'owner.domain.uuid/name')
+ * 1. Domain MUST be present in the request input, the same view the handlers read
+ *    (session-update: 'domain', CDR: 'domain' or 'owner.domain.uuid/name')
  * 2. Match domain to organization via CloudonixSettings
  * 3. If organization has domain_requests_api_key configured:
  *    - Bearer token MUST be present and match
@@ -36,7 +37,8 @@ class VerifyCloudonixSignature
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $payload = $request->json()->all();
+        // Authenticate the same view the handlers read; anything else lets the two disagree.
+        $payload = $request->input();
 
         // Step 1: Extract domain from payload
         $domain = $this->extractDomain($payload);

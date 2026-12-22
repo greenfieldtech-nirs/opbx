@@ -7,8 +7,11 @@ namespace Tests\Feature;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
 use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -38,6 +41,8 @@ class WebhookSignatureTest extends TestCase
     private const DOMAIN = 'signature-test.cloudonix.net';
 
     private const API_KEY = 'signature-test-requests-api-key-1234567890';
+
+    private const OTHER_DOMAIN = 'other-org.example.test';
 
     private Organization $organization;
 
@@ -219,6 +224,114 @@ class WebhookSignatureTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertJson(['status' => 'accepted']);
+    }
+
+    /**
+     * Every route behind `webhook.signature`.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function signedRoutes(): array
+    {
+        return [
+            'call-initiated' => ['/api/webhooks/cloudonix/call-initiated'],
+            'call-status' => ['/api/webhooks/cloudonix/call-status'],
+            'cdr' => ['/api/webhooks/cloudonix/cdr'],
+            'session-update' => ['/api/webhooks/cloudonix/session-update'],
+            'auto-dialer call-status' => ['/api/webhooks/auto-dialer/call-status'],
+            'auto-dialer amd-result' => ['/api/webhooks/auto-dialer/amd-result'],
+            'dialer proxy' => ['/api/webhooks/cloudonix/dialer'],
+        ];
+    }
+
+    #[DataProvider('signedRoutes')]
+    public function test_json_request_is_accepted_as_the_body_organization(string $url): void
+    {
+        $this->otherKeyedOrg();
+
+        $this->assertSame($this->organization->id, $this->acceptedAs($url, $this->identity()));
+    }
+
+    #[DataProvider('signedRoutes')]
+    public function test_json_body_domain_wins_over_query_domain(string $url): void
+    {
+        $this->otherKeyedOrg();
+
+        $this->assertSame($this->organization->id, $this->acceptedAs($url.'?domain='.self::OTHER_DOMAIN, $this->identity()));
+    }
+
+    #[DataProvider('signedRoutes')]
+    public function test_query_domain_the_handlers_would_read_is_the_one_authenticated(string $url): void
+    {
+        $this->otherKeyedOrg();
+        $body = ['owner' => ['domain' => ['name' => self::DOMAIN]]] + array_diff_key($this->identity(), ['domain' => 1]);
+
+        $this->assertNull($this->acceptedAs($url.'?domain='.self::OTHER_DOMAIN, $body, expectedStatus: 401));
+    }
+
+    #[DataProvider('signedRoutes')]
+    public function test_non_json_request_is_authenticated_on_the_query_not_the_raw_body(string $url): void
+    {
+        $this->otherKeyedOrg();
+
+        $this->assertNull($this->acceptedAs($url.'?domain='.self::OTHER_DOMAIN, $this->identity(), 'text/plain', 401));
+        $this->assertNull($this->acceptedAs($url, $this->identity(), 'text/plain', 400));
+    }
+
+    #[DataProvider('signedRoutes')]
+    public function test_form_request_is_authenticated_on_the_form_body(string $url): void
+    {
+        $this->otherKeyedOrg();
+        $form = 'application/x-www-form-urlencoded';
+
+        $this->assertSame($this->organization->id, $this->acceptedAs($url.'?domain='.self::OTHER_DOMAIN, $this->identity(), $form));
+        $this->assertNull($this->acceptedAs($url, ['domain' => self::OTHER_DOMAIN] + $this->identity(), $form, 401));
+    }
+
+    /** @return array<string, string> */
+    private function identity(): array
+    {
+        return ['domain' => self::DOMAIN, 'session_token' => 'unknown-session'];
+    }
+
+    private function otherKeyedOrg(): void
+    {
+        CloudonixSettings::factory()->create([
+            'organization_id' => Organization::factory()->create()->id,
+            'domain_name' => self::OTHER_DOMAIN,
+            'domain_requests_api_key' => 'other-requests-api-key-1234567890',
+        ]);
+    }
+
+    /**
+     * Sends the first organization's key and returns the organization the request
+     * was accepted for, or null when the middleware rejected it.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    private function acceptedAs(string $url, array $body, string $contentType = 'application/json', ?int $expectedStatus = null): ?int
+    {
+        $acceptedAs = null;
+        Event::listen(function (RequestHandled $event) use (&$acceptedAs): void {
+            $acceptedAs = $event->request->input('_organization_id');
+        });
+
+        $isForm = $contentType === 'application/x-www-form-urlencoded';
+        $response = $this->call('POST', $url, $isForm ? $body : [], [], [], [
+            'CONTENT_TYPE' => $contentType,
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_AUTHORIZATION' => 'Bearer '.self::API_KEY,
+        ], $isForm ? http_build_query($body) : json_encode($body));
+
+        // Handlers may answer 404/422 to this minimal payload; only auth is under test.
+        if ($expectedStatus === null) {
+            $this->assertNotContains($response->status(), [400, 401]);
+            $this->assertLessThan(500, $response->status());
+        } else {
+            $response->assertStatus($expectedStatus);
+        }
+
+        return $acceptedAs === null ? null : (int) $acceptedAs;
     }
 
     public function test_wrong_token_is_not_accepted_for_valid_domain(): void
