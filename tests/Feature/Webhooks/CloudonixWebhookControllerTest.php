@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Webhooks;
 
+use App\Http\Middleware\VerifyCloudonixSignature;
 use App\Models\CallDetailRecord;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
@@ -276,11 +277,11 @@ class CloudonixWebhookControllerTest extends TestCase
         $other = $this->createOtherOrganization();
         $payload = $this->crossOrgPayload();
 
-        // The middleware authenticates from the JSON body (owner.domain.name = first org);
-        // the query string carries the other org's domain, which must not pick the tenant.
-        $this->postJson('/api/webhooks/cloudonix/session-update?domain=other.cloudonix.net', $payload, $this->auth())->assertOk();
+        // The body names the first org under owner.domain only, so the query `domain` is the one
+        // handlers would read: it is authenticated too, and the first org's key does not match it.
+        $this->postJson('/api/webhooks/cloudonix/session-update?domain=other.cloudonix.net', $payload, $this->auth())->assertUnauthorized();
 
-        $this->assertStoredOnlyForFirstOrganization($other);
+        $this->assertNothingStored($other);
     }
 
     /** @return array<string, mixed> deleted-session payload with no top-level domain */
@@ -298,22 +299,35 @@ class CloudonixWebhookControllerTest extends TestCase
         $payload = $this->crossOrgPayload();
         $fields = array_diff_key($payload, ['owner' => 1]) + ['domain' => 'other.cloudonix.net'];
 
-        // text/plain: the middleware still decodes the raw body (auth as the first org), while the
-        // controller sees only the query string, which holds the session fields and the other domain.
+        // text/plain: the raw body is not part of the request's input, so only the query string
+        // (session fields and the other domain) is authenticated and the first org's key fails.
         $this->call('POST', '/api/webhooks/cloudonix/session-update?'.http_build_query($fields), [], [], [], [
             'CONTENT_TYPE' => 'text/plain',
             'HTTP_AUTHORIZATION' => 'Bearer '.self::KEY,
-        ], json_encode($payload))->assertOk();
+        ], json_encode($payload))->assertUnauthorized();
 
-        $this->assertStoredOnlyForFirstOrganization($other);
+        $this->assertNothingStored($other);
     }
 
-    private function assertStoredOnlyForFirstOrganization(Organization $other): void
+    public function test_session_update_takes_the_tenant_from_the_authenticated_organization_not_the_payload_domain(): void
     {
-        $this->assertSame(1, SessionUpdate::withoutGlobalScopes()->where('event_id', 'evt-x')->where('organization_id', $this->org->id)->count());
-        $this->assertTrue(Cache::has("session:deleted:{$this->org->id}:session-tok"));
+        $other = $this->createOtherOrganization();
+        $payload = ['domain' => 'other.cloudonix.net', '_organization_id' => $this->org->id]
+            + $this->extensionPayload('evt-tenant', 'connected', '2026-10-11T10:01:00Z');
 
+        // The middleware always makes these two agree, so it is skipped to tell the two sources apart.
+        $this->withoutMiddleware(VerifyCloudonixSignature::class)
+            ->postJson('/api/webhooks/cloudonix/session-update', $payload)
+            ->assertOk();
+
+        $this->assertSame(1, SessionUpdate::withoutGlobalScopes()->where('event_id', 'evt-tenant')->where('organization_id', $this->org->id)->count());
         $this->assertSame(0, SessionUpdate::withoutGlobalScopes()->where('organization_id', $other->id)->count());
+    }
+
+    private function assertNothingStored(Organization $other): void
+    {
+        $this->assertSame(0, SessionUpdate::withoutGlobalScopes()->count());
+        $this->assertFalse(Cache::has("session:deleted:{$this->org->id}:session-tok"));
         $this->assertFalse(Cache::has("session:deleted:{$other->id}:session-tok"));
         $this->assertFalse(app(ExtensionPresenceTracker::class)->isBusy($other->id, '+1001'));
     }

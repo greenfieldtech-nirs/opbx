@@ -883,8 +883,10 @@ components:
       type: http
       scheme: bearer
       description: |
-        Cloudonix webhooks (`VerifyCloudonixSignature`). The organization is identified by the
-        payload's `domain` (or `owner.domain.name` / `owner.domain.uuid`); a missing domain
+        Cloudonix webhooks (`VerifyCloudonixSignature`). The organization is identified by
+        `domain` (or `owner.domain.name` / `owner.domain.uuid`), read from the request input:
+        the JSON or form body plus the query string, where the body wins. A body with another
+        content type is not read. A missing or non-string domain
         answers 400 and an unknown domain 401. When the organization has a
         `domain_requests_api_key` (Cloudonix Settings), `Authorization: Bearer <key>` must
         match it, otherwise 401. When no key is configured the request is accepted (and
