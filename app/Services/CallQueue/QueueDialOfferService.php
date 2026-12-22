@@ -102,6 +102,7 @@ class QueueDialOfferService
             record: $recording->record,
             recordingStatusCallback: $recording->recordingStatusCallback,
         );
+        $builder->endCallAfterDial(true);
 
         return $builder->toResponse();
     }

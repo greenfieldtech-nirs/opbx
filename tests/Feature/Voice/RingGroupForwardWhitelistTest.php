@@ -74,6 +74,7 @@ class RingGroupForwardWhitelistTest extends TestCase
 
         $this->assertStringContainsString('<Number>'.self::NUMBER.'</Number>', $xml);
         $this->assertStringContainsString('ring-group', $xml);
+        $this->assertStringEndsWith('</Dial><Pause length="3"/><Hangup/></Response>', trim(preg_replace('/>\s+</', '><', $xml)));
     }
 
     /** @return array<string, array{0: string}> */

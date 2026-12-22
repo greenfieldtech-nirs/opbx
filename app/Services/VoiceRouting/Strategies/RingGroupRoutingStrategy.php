@@ -289,6 +289,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             record: $recording->record,
             recordingStatusCallback: $recording->recordingStatusCallback,
         );
+        $builder->endCallAfterDial(true);
 
         return $builder->toResponse();
     }
@@ -374,6 +375,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
                 record: $recording->record,
                 recordingStatusCallback: $recording->recordingStatusCallback,
             );
+            $builder->endCallAfterDial(true);
 
             return $builder->toResponse();
         }
