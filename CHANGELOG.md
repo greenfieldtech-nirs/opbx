@@ -7,6 +7,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed - 2026-12-17 (Call originations: no limit on calls in progress)
+
+`POST /api/v1/call-originations` no longer limits the number of calls in progress or the number of new calls per minute. The settings `CALL_ORIGINATION_MAX_CONCURRENT` and `CALL_ORIGINATION_MAX_PER_MINUTE` and the error codes `concurrent_call_limit` and `rate_limit` are removed; delete the two settings from your environment file. The call length caps, the `Idempotency-Key` handling and the organization's API request limit (which can still answer `429`) are unchanged.
+
+### Changed - 2026-12-16 (Call originations: one answer for an extension that cannot be used)
+
+`POST /api/v1/call-originations` now answers `422 unknown_extension` ("The origin or the destination is not a usable extension.") with `details` null whenever an extension cannot be used: the number is unknown, the extension is inactive, an origin extension is of a type that cannot place calls, or a Forward or Custom Logic destination is named by an API key without `call-originations-external`. The answer does not say which of the two numbers failed. It is decided after every other refusal (a reused idempotency key, missing voice settings, the limits), and an idempotent replay is answered before it. The error codes `extension_inactive` and `extension_type_cannot_originate` are removed. An external origin without that permission still answers `403 external_origin_not_permitted`.
+
+### Changed - 2026-12-15 (Forwards to outside numbers need an outbound whitelist rule)
+
+Call forwarding to an outside phone number now follows the Outbound Whitelist, the same as calls your users dial. This covers Forward extensions, a user extension's "forward to" number, Forward extensions in ring groups, and call-tracking campaigns that forward. When no active whitelist rule matches the number, the forward is skipped:
+
+- a user extension rings its own phones instead;
+- a ring group moves on to its next member or its fallback;
+- a Forward extension or a forwarding campaign plays the "unavailable" message.
+
+Forwards to `sip:` addresses are no longer dialed; change them to a phone number (with a whitelist rule) or an extension before upgrading.
+
+Saving a forward with no matching rule shows a warning. **Before you upgrade:** check every forward to an outside number and add a matching rule on the Outbound Whitelist page. Without a rule, those calls stop being forwarded.
+
+### Changed - 2026-12-12 (Auto-dialer dials only whitelisted numbers)
+
+- **Behavior change (toll-fraud control).** Campaigns now dial only numbers that an active outbound whitelist rule allows, using the rule's trunk (or Cloudonix default routing when the rule has no trunk). The check runs at dial time for each number, so a rule you deactivate or delete stops the remaining numbers of a running campaign. **Add outbound whitelist rules for the countries or prefixes your campaigns call before upgrading.** A refused number is shown in the campaign's destination list as **Invalid** with the reason `not_whitelisted`, is never retried, and no call is placed.
+
+### Changed - 2026-12-12 (Outbound whitelist: country rules match the number's own country)
+
+- **Behavior change (toll-fraud control).** A whitelist rule for a country (for example `US`) now matches only numbers of that country. A rule for the US no longer allows other +1 countries (Canada, the Caribbean), and a rule for `RU` no longer allows `KZ`. Add a rule for each country you call (for example `CA`), or a `+1` / `7` calling-code rule to keep matching the whole calling code. This applies to dialed calls as well as API calls. Rules for countries that share a calling code (for example `CA`, `JM`, `KZ`) now take effect on their own numbers, where before they never matched.
+
+### Added - 2026-12-09 (Web Phone attended transfer)
+
+- **Attended** during a Web Phone call: the user calls the transfer target while the first party waits on hold in the browser (as for a conference), talks to them, then **Transfer** connects the two and ends both of the user's calls. OPBX forks the consult call off the Web Phone to a signed callback where the target waits (`Pause` + `Redirect`, up to 15 s), then moves the first party the way a blind transfer would (switch, fork or conference) to a second callback; both meet in a two-party Cloudonix room (`endConferenceOnExit`), recorded from the start under the organization's call recording mode. The first outcome wins (Redis `SET NX`): joined, failed or abandoned. If the target stops waiting before the first party arrives, the first party is sent to the target as a blind transfer. If the target cannot be moved, nothing changes; if the first party cannot be moved, the target is told and hung up and the first party stays with the user. `POST /v1/webphone/transfer/attended` and `POST /v1/embed/transfer/attended` (`allow_transfer`); callbacks `/callbacks/voice/attended-transfer-consult` and `/callbacks/voice/attended-transfer-caller`. A transferred queue call is finalized as for a blind transfer.
+
+### Changed - 2026-12-09 (Web Phone call controls)
+
+- **Add call** is now **Conference**, in the top row next to **Hold**, and is only a conference (Merge). **Attended** sits to the right of the hang-up button, **Transfer** (blind) to its left. **Conference** and **Attended** are off while the call is on hold.
+
+### Fixed - 2026-12-09 (Web Phone transfer)
+
+- Blind transfer of a call the Web Phone placed: the fork sent the dialled party to `<Hangup/>` and the Web Phone's own leg to the destination, so the other party was dropped. Cloudonix runs `caller` on the leg where the voice application runs, which for a call the Web Phone placed is the Web Phone's leg (as for click-to-call); the fork now sends `caller` to `<Hangup/>` and `callee` to the destination in both cases.
+
+### Added - 2026-12-07 (Web Phone conference)
+
+- **Add call** during a Web Phone call: the user calls someone else while the first party waits, talks to them, then **Merge** joins the two calls into a three-way conference. The first party is held in the browser (two soft beeps every 6 s), with no SIP re-INVITE. The added party is an ordinary call from the extension (extension routing, outbound whitelist, caller ID, call log and recording as usual). Once merged, the browser sends each call the user's microphone and the other party's voice (Web Audio, `RTCRtpSender.replaceTrack`, no renegotiation), so the first call's recording includes the added party. Either party can be hung up from the list; the red button hangs up everyone; if the first party hangs up, the call goes on with the added one. Mute goes through the mix, so the other two keep hearing each other; the keypad sends tones to the added call. Hold and Transfer are disabled during a conference; not offered on coaching calls.
+
+### Fixed - 2026-12-03 (Web Phone transfer)
+
+- Transfer from the Web Phone works on click-to-call calls (`POST /calls/{domain}/application` to the extension, which then dials the other party). The transfer used to switch the session, moving the Web Phone's own leg: the other party was dropped and the destination never rang. Such a session is now forked: the Web Phone hangs up and the other party goes to the destination (PR #190). It is forked only when a party was dialled after the Web Phone; an application leg with no one after it (e.g. a queue agent leg whose conference link is gone) is switched as before.
+
+### Changed - 2026-11-26 (Web Phone)
+
+- New **OPTIONS ping** setting (Off / 30 s / 60 s, default 60 s): the Web Phone sends Cloudonix a SIP OPTIONS request on that interval. Any reply means the connection works; no reply at all (timeout or transport error) rebuilds the connection and registers again, except during a call or while one rings. It is not a REGISTER, so it does not count toward Cloudonix's 6 a minute. Stored as `webphone-options-ping` in the subscriber profile; `options_ping` (0, 30 or 60) is required by `PUT /v1/webphone/settings` and returned in `settings` by `GET /v1/webphone/config` and the embed config. The REGISTER keep-alive is unchanged.
+- The Web Phone re-registers after every call, answered or not, but only when its last successful REGISTER was more than 60 seconds ago; the Re-register button follows the same rule, silently. Cloudonix blocks a client that sends more than 6 REGISTERs a minute, which a run of short or unanswered calls could reach. Every successful REGISTER counts, including the keep-alive's and JsSIP's own silent refreshes.
+
+### Fixed - 2026-11-24 (Public homepage)
+
+- The homepage serves `/llms.txt` (a Markdown summary for AI agents) and `/robots.txt`; both returned the app's HTML before. Lighthouse Agentic Browsing on mobile goes from 22 to 100.
+- The announcement bar keeps a fixed one-line height, holding its space while loading and truncating long text, so the page no longer jumps when it loads or rotates (CLS 0.19 to 0.04).
+- Markdown for AI agents: `/index.html.md`, `/install.md` and `/terms.md` copy the homepage, install guide and Terms of Use, and `/llms-full.txt` combines them with `llms.txt` at build time. A test fails when a page's content is missing from its `.md` copy. An unknown `.txt` or `.md` path now returns 404 instead of the app's HTML.
+- Production: the OPBX logo (and any other image the frontend build emits under `/assets/`) returned 404. nginx served every `.png`/`.jpg` from Laravel's `public/` folder unless the path was excluded, and `/assets/` was not; those requests now go to the frontend container.
+- Accessibility: a `<main>` landmark, a name for the footer's GitHub icon link, footer headings in order, and lighter grey body text that meets 4.5:1 contrast. The dead `/vite.svg` favicon link is gone.
+
 ### Fixed - 2026-11-22 (Status page)
 
 - The public `/status` page shows the "OPBX Cloud is a demonstration service" disclaimer only on the hosted OPBX Cloud demo. New `OPBX_CLOUD` (default `false`); set `OPBX_CLOUD=true` on OPBX Cloud. `GET /v1/config/application` returns `opbx_cloud`.

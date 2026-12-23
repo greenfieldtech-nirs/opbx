@@ -6,8 +6,8 @@ paths:
       summary: Save Web Phone settings
       description: |
         Stores the signed-in user's Web Phone settings in their extension's Cloudonix subscriber profile.
-        The current profile is read and the three keys (`webphone-auto-answer`, `webphone-keep-alive`,
-        `webphone-refresh-on-hangup`) are merged in, because Cloudonix replaces the whole profile on update;
+        The current profile is read and the four keys (`webphone-auto-answer`, `webphone-keep-alive`,
+        `webphone-refresh-on-hangup`, `webphone-options-ping`) are merged in, because Cloudonix replaces the whole profile on update;
         other profile keys are kept. API keys are refused.
       operationId: updateWebPhoneSettings
       security:
@@ -18,11 +18,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [auto_answer, keep_alive, refresh_on_hangup]
+              required: [auto_answer, keep_alive, refresh_on_hangup, options_ping]
               properties:
                 auto_answer: { type: boolean, example: true }
                 keep_alive: { type: boolean, example: true }
                 refresh_on_hangup: { type: boolean, example: true }
+                options_ping: { type: integer, enum: [0, 30, 60], description: 'SIP OPTIONS ping interval in seconds; 0 = off', example: 60 }
       responses:
         '200':
           description: Stored settings
@@ -37,6 +38,7 @@ paths:
                       auto_answer: { type: boolean }
                       keep_alive: { type: boolean }
                       refresh_on_hangup: { type: boolean }
+                      options_ping: { type: integer, enum: [0, 30, 60] }
         '401':
           $ref: '../../openapi.yaml#/components/responses/Unauthorized'
         '403':

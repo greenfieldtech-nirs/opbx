@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Relations\SameOrganizationHasOne;
 use App\Scopes\OrganizationScope;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
@@ -137,6 +138,20 @@ class CallDetailRecord extends Model
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);
+    }
+
+    /**
+     * The API-originated call this CDR belongs to (ADR-0003 decision 2, SR-17): matched on
+     * the provider session token and the CDR's own organization.
+     */
+    public function callOrigination(): SameOrganizationHasOne
+    {
+        return new SameOrganizationHasOne(
+            CallOrigination::query(),
+            $this,
+            'call_originations.session_token',
+            'session_token',
+        );
     }
 
     /**

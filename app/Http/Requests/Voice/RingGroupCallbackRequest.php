@@ -15,6 +15,8 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class RingGroupCallbackRequest extends FormRequest
 {
+    use NormalizesHiddenCaller;
+
     /**
      * Determine if the user is authorized to make this request.
      *
@@ -50,7 +52,8 @@ class RingGroupCallbackRequest extends FormRequest
             'attempt_count' => ['nullable', 'integer', 'min:1'],
 
             // Caller number - required
-            'From' => ['required', 'string', 'regex:/^(\+?[1-9]\d{1,14}|\d{1,10})$/', 'max:16'],
+            // "Unknown" is what OPBX itself presents when no caller ID is configured (OutboundCallerIdResolver).
+            'From' => ['required', 'string', 'regex:/^(\+?[1-9]\d{1,14}|\d{1,10}|Unknown)$/', 'max:16'],
 
             // Called number - required
             'To' => ['required', 'string', 'regex:/^(\+?[1-9]\d{1,14}|\d{1,10})$/', 'max:16'],

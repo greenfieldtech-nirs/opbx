@@ -1,0 +1,225 @@
+---
+sidebar_position: 27
+slug: /modules/click-to-call
+sidebar_class_name: cxGuidesSidebar
+title: "Click-to-Call API"
+description: "Start a call between two parties from your own software with an API key, and follow it until it ends"
+---
+
+# Click-to-Call API
+
+The click-to-call API lets your own software (a CRM, a help desk, a script) start a call. OPBX first calls the **origin**, for example a user's desk phone. When the origin answers, OPBX dials the **destination**, as if the origin extension had dialed it itself.
+
+The request is authenticated with an [API key](/opbx/modules/api-keys). The Owner decides which keys may place calls.
+
+## Purpose
+
+Use this API to:
+
+- start a call from a button in a web application;
+- call a customer back and connect them to a queue or an extension;
+- follow the call until it ends and read the result.
+
+## Prerequisites
+
+- You are the **Owner** (to grant the permissions), or you hold an API key that already has them.
+- The origin is an **active user extension** of the organization, or an external phone number (see [External numbers](#external-numbers)).
+- The organization has its Cloudonix settings configured. See [Settings](/opbx/modules/settings).
+
+## Permissions
+
+Two permissions control click-to-call. Both are resources of an API key, granted with the **Write** level for placing calls:
+
+| Resource | What it allows |
+|----------|----------------|
+| `call-originations` | `Write`: place calls and read them. `Read`: only read a call's status |
+| `call-originations-external` | `Write`: use an **external number as the origin** (together with `call-originations`) |
+
+The buttons **Grant Read-Only All** and **Grant Write All** in the API key dialog **do not grant these two resources**. Neither does any other bulk action. The Owner must choose a level for each of them on purpose. **Disable All** removes every permission, these two included.
+
+### External numbers
+
+An external origin (a customer called back first, for example) needs the `call-originations-external` permission on the key as well. A key without it answers `403` `external_origin_not_permitted`.
+
+The same permission is needed when the destination is an extension of type Forward or Custom Logic, because such an extension can dial an outside number. Without it, the request is refused as if no usable extension had that number (`422` `unknown_extension`).
+
+Only an organization API key can place calls. A signed-in user session and an embed token are refused.
+
+### Grant the permissions
+
+**Who can do this:** Owner.
+
+1. Open **Analytics → API Keys** in the sidebar.
+2. Click **Create API Key** (top right of the **API Keys** card, or in the middle of the page when there are no keys yet). To change a key that already exists, see [API Keys](/opbx/modules/api-keys): the permissions of an existing key are replaced through the API, not in the dialog.
+3. Enter a **Name**, for example `CRM Click-to-Call`.
+4. In the permission list, set **Call Originations** to **Write**. Set **Call Originations External** to **Write** only if the key must call from an external number.
+5. Click **Create** and store the key, which is shown once.
+
+![Create API Key dialog with the per-resource selectors and the Disable All, Grant Read-Only All and Grant Write All buttons](../img/screens/api-keys-create-dialog.jpg)
+
+{/* SCREENSHOT-TODO: create-api-key dialog with Call Originations and Call Originations External visible and set to Write (img/screens/api-keys-call-originations.jpg). Not yet taken. */}
+
+### Stop a key from placing calls
+
+**Who can do this:** Owner.
+
+- To stop the key completely, click **Revoke** on its row in **Analytics → API Keys** and confirm in the **Revoke API key?** dialog. Calls placed afterwards with it answer `401`.
+- To keep the key but remove click-to-call, replace its permissions with `PUT /v1/api-keys/{id}` without the two resources above. The new list replaces the old one and must keep at least one entry.
+
+A call that was accepted but has not started yet, and whose key was revoked or lost its permission in the meantime, is not placed. It ends with the outcome `cancelled`. A call already in progress is not interrupted.
+
+## How a call runs
+
+1. Your software sends `POST /v1/call-originations`. OPBX checks the request and answers **202** with `"status": "queued"`.
+2. A **202 means the call was accepted for placement. It does not mean the destination is allowed or that the call will connect.**
+3. OPBX places the call, normally within a second. It calls the origin first (its own devices only, no voicemail, no call forwarding, 30 seconds of ringing by default, set by `CALL_ORIGINATION_RING_TIMEOUT`).
+4. When the origin answers, OPBX dials the destination.
+5. Your software polls `GET /v1/call-originations/{id}` until `status` is `ended` or `failed`, then reads `outcome`.
+
+### Request
+
+```bash
+curl -X POST https://pbx.example.com/api/v1/call-originations \
+     -H "Authorization: Bearer opbxk_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX" \
+     -H "Idempotency-Key: crm-7f3c2a10-click-1" \
+     -H "Content-Type: application/json" \
+     -d '{"origin": "101", "destination": "+12025550102"}'
+```
+
+| Field | Notes |
+|-------|-------|
+| `origin` | An extension number of the organization, or an E.164 number. Required, up to 32 characters |
+| `destination` | An extension number of the organization (any type), or an E.164 number. Required, up to 32 characters |
+
+An extension number is matched first. Anything that is neither an extension of your organization nor an E.164 number is refused. A destination that is one of the organization's own phone numbers is routed as an internal call.
+
+### Response
+
+```json
+{
+  "data": {
+    "id": "0a5e0c1e-7b1d-4a52-9d5c-0e5a8a4f6f10",
+    "status": "queued",
+    "outcome": null,
+    "origin": { "type": "extension", "number": "101" },
+    "destination": { "type": "external", "number": "+12025550102" },
+    "created_at": "2026-12-13T10:00:00Z",
+    "answered_at": null,
+    "ended_at": null
+  }
+}
+```
+
+### Follow the call
+
+Poll `GET /v1/call-originations/{id}` (a key with `call-originations` **Read** is enough) until `status` is `ended` or `failed`.
+
+| Status | Meaning |
+|--------|---------|
+| `queued` | Accepted, waiting to be placed |
+| `placing` | OPBX is checking the numbers and asking for the origin call |
+| `origin_ringing` | The origin is ringing |
+| `connected` | The origin answered and the destination is being dialed |
+| `ended` | The call is over. Read `outcome` |
+| `failed` | No call was placed. Read `outcome` for the reason |
+
+`ended` and `failed` are final. `outcome` is empty until then. A call that stays in `placing` for more than 2 minutes after `created_at` has an unknown result: keep polling at a low rate and do not place it again.
+
+An unknown id, or the id of another organization, answers `404`.
+
+## Outcomes
+
+| Outcome | With status | Meaning |
+|---------|-------------|---------|
+| `answered` | `ended` | The origin answered |
+| `no_answer` | `ended` | The origin did not answer |
+| `busy` | `ended` | The origin was busy |
+| `failed` | `ended` | The voice provider reported that the origin call failed |
+| `destination_not_allowed` | `failed` or `ended` | The destination matches no active outbound whitelist rule |
+| `destination_blocked` | `failed` or `ended` | The destination is on the inbound blacklist |
+| `outbound_route_misconfigured` | `failed` or `ended` | The matching outbound rule has no trunk |
+| `origin_not_allowed` | `failed` | An external origin matches no active outbound whitelist rule |
+| `origin_blocked` | `failed` | An external origin is on the inbound blacklist |
+| `cancelled` | `failed` | The key, its permissions, the organization, the origin extension or the voice settings no longer held when OPBX was about to place the call |
+| `provider_error` | `failed` | The voice provider refused the call |
+| `internal_error` | `failed` | An OPBX error before the provider was called |
+| `expired` | `failed` | The call was not started within `CALL_ORIGINATION_MAX_QUEUE_SECONDS` |
+
+The three destination outcomes show as `ended` when the refusal came at the moment the origin answered (the destination was then not dialed), and as `failed` when it came before the origin was called.
+
+### After a failed call
+
+To try again after `failed`, send a **new** `Idempotency-Key`. The same key returns the same failed call for 24 hours and places nothing.
+
+## Outside numbers and the outbound whitelist
+
+An external **origin** is checked when you send the request. If it matches no outbound whitelist rule, is on the inbound blacklist, or its rule has no trunk, the request answers `422` (`origin_not_allowed`, `origin_blocked` or `outbound_route_misconfigured`, with `details.field` set to `origin`). It is checked again just before the origin is called.
+
+An external **destination** is not refused when you send the request. The request is accepted with **202**, and the destination is checked just before the origin is called:
+
+- the number must match an active rule of the [Outbound Whitelist](/opbx/modules/outbound-whitelist), which also sets the trunk;
+- the number must not be on the [Inbound Blacklist](/opbx/modules/inbound-blacklist).
+
+A refused destination places no call. It is **not** an HTTP error: the call ends `failed` and `GET` shows the reason as `outcome`. The destination is checked once more when the origin answers.
+
+The whitelist and blacklist pages describe which numbers match. Check them before you rely on a destination.
+
+## Idempotency
+
+Send an `Idempotency-Key` header (up to 255 characters, unique per intended call) on every request. A retry with the same key and the same body returns **202** with the same call in its current state, with the header `Idempotent-Replayed: true`, and places no second call. The same key with a different body answers `409`. Keys are remembered for 24 hours and belong to the API key.
+
+Only accepted requests are stored. A refused request (`4xx`) or a `503` is processed afresh on retry.
+
+## Limits
+
+The number of calls in progress is not limited. The platform operator sets the call length and wait limits below through environment variables (see [Configuration](#configuration)).
+
+| Limit | Default |
+|-------|---------|
+| Length of a call with an external origin | 3600 seconds |
+| Length of any other call | 14400 seconds |
+| Time a call may wait to be placed | 30 seconds (at most 120) |
+
+## Configuration
+
+**Who can do this:** the platform operator, in the environment file. Defaults are in brackets.
+
+| Variable | Purpose |
+|----------|---------|
+| `CALL_ORIGINATION_RING_TIMEOUT` | Seconds the origin rings before the call is given up (30) |
+| `CALL_ORIGINATION_IDEMPOTENCY_TTL` | Seconds an `Idempotency-Key` is remembered (86400) |
+| `CALL_ORIGINATION_MAX_CALL_SECONDS` | Longest call, in seconds (14400) |
+| `CALL_ORIGINATION_MAX_EXTERNAL_CALL_SECONDS` | Longest call with an external origin, in seconds (3600) |
+| `CALL_ORIGINATION_PROVIDER_TIMEOUT` | Seconds to wait on the voice provider (5) |
+| `CALL_ORIGINATION_LOCK_WAIT_SECONDS` | Seconds to wait for the per-organization lock (3) |
+| `CALL_ORIGINATION_MAX_QUEUE_SECONDS` | Seconds a call may wait to be placed before it ends `expired` (30, at most 120) |
+
+## Common errors
+
+| Response | What it means | What to do |
+|----------|---------------|-----------|
+| `401` | The key is wrong or revoked | Check the key |
+| `403` `api_key_required` | A user session or embed token was used | Use an organization API key |
+| `403` `external_origin_not_permitted` | External origin without `call-originations-external` | Ask the Owner for the grant |
+| `403` (message only) | The key has no `call-originations` grant, or it is read-only | Ask the Owner for **Write** |
+| `403` | The organization is suspended | Contact the platform operator |
+| `409` `idempotency_key_reused` | The key was used with a different body | Use a new key for a new call |
+| `422` | A field is missing or malformed, or the numbers are refused before queueing (for example `unknown_extension` (no usable extension has the number: unknown, inactive, an origin that cannot place calls, or a Forward or Custom Logic destination without `call-originations-external`), `invalid_number`, `same_origin_and_destination`, `voice_not_configured`, or an external origin refused: `origin_not_allowed`, `origin_blocked`, `outbound_route_misconfigured`) | Fix the request. `details.field` names `origin` or `destination`, except for `unknown_extension`, which has no `details` and does not say which number failed |
+| `429` | The organization's API request limit is reached | Wait `Retry-After` seconds |
+| `503` `service_busy` | OPBX could not queue the call in time. Nothing was queued | Retry with the same key |
+
+## Related API endpoints
+
+| Method | Endpoint | Permission | Purpose |
+|--------|----------|------------|---------|
+| POST | `/v1/call-originations` | `call-originations:write` | Accept a call for placement |
+| GET | `/v1/call-originations/{id}` | `call-originations:read` | Read a call's status and outcome |
+
+See the [OPBX REST API reference](/opbxRestOpenAPI) for full schemas.
+
+## Related modules
+
+- [API Keys](/opbx/modules/api-keys) — create keys and grant permissions
+- [Outbound Whitelist](/opbx/modules/outbound-whitelist) — which outside numbers may be dialed
+- [Inbound Blacklist](/opbx/modules/inbound-blacklist) — numbers that are never called
+- [Call Logs](/opbx/modules/call-logs) — the call's record, linked by the call `id`

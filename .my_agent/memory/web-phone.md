@@ -23,3 +23,14 @@ Embedded Dialer (`frontend/src/embed/main.tsx`, config from `/embed/*`).
 - Frontend keeps settings in their own state (not the config query): a config change restarts the UA.
   Auto-answer: 2 s timer on `incomingSession`; keep-alive: `ua.register()` every 60 s while `state === 'ready'`;
   refresh on hangup: `ua.register()` on session `ended`. Second inbound call while live is still 486 Busy.
+
+## Re-register rate limit (2026-11-26)
+
+- Cloudonix blocks a UA sending more than 6 REGISTERs/minute. `frontend/src/components/WebPhone/registerGuard.ts`: `REREGISTER_MIN_INTERVAL_MS` (60 s), `isRegisterSuccess` (2xx with CSeq method REGISTER), `watchRegisterSuccess` (wraps the JsSIP socket's `ondata` to timestamp every successful REGISTER, including silent refreshes; JsSIP emits `registered` only on a state change).
+- `WebPhone.tsx`: `lastRegisteredAtRef` (survives UA rebuilds), `registeredRecently()`, `refreshAfterCall()` on both `ended` and `failed`; `handleReregister` returns silently when registered recently. Keep-alive (60 s interval) and JsSIP's own refresh timer are not gated.
+
+## OPTIONS ping (2026-11-26)
+
+- Setting `options_ping` (int seconds: 0 off, 30, 60; default 60), profile key `webphone-options-ping`. `WebPhoneSettingsService::OPTIONS_PING_INTERVALS`; `SETTINGS` default's type (bool/int) drives `parse()`/`write()` (only int setting). Request validates `Rule::in(OPTIONS_PING_INTERVALS)`.
+- `WebPhone.tsx`: interval effect calls `ua.sendOptions('sip:<sip_domain>')`; `failed` with `originator !== 'remote'` (Request Timeout / Connection Error) and no live/ringing call → `setState('loading')` + `setInitNonce` (rebuild). Stale pings ignored (`uaRef.current !== ua`). Settings tab: RadioGroup "OPTIONS ping" (Off/30 s/60 s).
+- Not verified against live Cloudonix: if Cloudonix never answers out-of-dialog OPTIONS to the domain, every ping times out and the phone reconnects each interval.

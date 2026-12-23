@@ -501,6 +501,16 @@ class RecordingsControllerTest extends TestCase
             ->assertHeader('Content-Type', 'audio/mpeg');
     }
 
+    public function test_secure_download_401_message_does_not_advertise_query_token(): void
+    {
+        Sanctum::actingAs($this->owner);
+
+        $response = $this->get('/api/v1/recordings/download');
+
+        $response->assertStatus(401);
+        $this->assertStringNotContainsString('token=', $response->getContent());
+    }
+
     /**
      * Test secure download rejects invalid tokens.
      */

@@ -9,10 +9,13 @@ use App\Enums\ExtensionType;
 use App\Models\CallTrackingNumber;
 use App\Models\DidNumber;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CallTracking\CallTrackingDestinationResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use App\Services\VoiceRouting\VoiceRoutingStrategyExecutor;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -28,7 +31,8 @@ class CallTrackingRoutingStrategy implements RoutingStrategy
 {
     public function __construct(
         private readonly VoiceRoutingStrategyExecutor $strategyExecutor,
-        private readonly CallTrackingDestinationResolver $destinationResolver
+        private readonly CallTrackingDestinationResolver $destinationResolver,
+        private readonly ForwardTargetPolicy $forwardPolicy
     ) {}
 
     /**
@@ -52,7 +56,7 @@ class CallTrackingRoutingStrategy implements RoutingStrategy
 
         Log::info('CallTrackingRoutingStrategy: Routing call tracking DID', [
             'did_id' => $did->id,
-            'phone_number' => $did->phone_number,
+            'phone_number' => PhoneNumberMask::mask((string) $did->phone_number),
             'organization_id' => $did->organization_id,
         ]);
 
@@ -91,16 +95,24 @@ class CallTrackingRoutingStrategy implements RoutingStrategy
                 return $this->unavailableResponse('Forward destination not configured');
             }
 
+            // The stored value is dialed as is, so only a strict E.164 number a whitelist rule matches may pass.
+            if (! $this->forwardPolicy->allowsRawDialAtDial((int) $did->organization_id, (string) $forwardTo, [
+                'source' => 'call_tracking_campaign',
+                'campaign_id' => $campaign->id,
+            ])) {
+                return response(CxmlBuilder::destinationUnavailable(), 200, ['Content-Type' => 'application/xml']);
+            }
+
             Log::info('CallTrackingRoutingStrategy: Forwarding to external number', [
                 'did_id' => $did->id,
                 'campaign_id' => $campaign->id,
-                'forward_to' => $forwardTo,
+                'forward_to' => PhoneNumberMask::mask((string) $forwardTo),
             ]);
 
-            // Call tracking DIDs are always reached by an external caller.
+            // An external caller, so inbound, unless an API-originated call set its category (T-063).
             $recording = app(CallRecordingDecisionService::class)->resolve(
                 $did->organization_id,
-                'inbound'
+                $request->input('_call_category', OriginationCategoryResolver::ORDINARY_CATEGORY)
             );
 
             return response(

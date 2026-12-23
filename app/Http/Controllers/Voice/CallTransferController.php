@@ -37,6 +37,8 @@ final class CallTransferController extends Controller
             'To' => (string) $context['to'],
         ]);
 
+        $request->attributes->set(VoiceRoutingManager::SKIP_CATEGORY_MEMORY_ATTRIBUTE, true);
+
         return OrganizationScope::bypass(fn () => $manager->handleInbound($request));
     }
 }

@@ -56,6 +56,7 @@ info:
       | **AI Assistants** | AI assistant configuration, providers and the AI Real Time Monitor |
       | **AI Load Balancers** | AI assistant load balancer configuration |
       | **Call Detail Records** | CDR records, statistics, export and recording |
+      | **Call Origination** | Place a call between two parties with an organization API key (click-to-call) and read its state |
       | **Recordings** | Recording management and download |
       | **Inbound Blacklist** | Blocked caller management |
       | **Outbound Whitelist** | Outbound dialing restrictions |
@@ -238,6 +239,12 @@ paths:
 
   /callbacks/voice/transfer:
     $ref: './paths/voice/transfer.yaml#/paths/~1callbacks~1voice~1transfer'
+
+  /callbacks/voice/attended-transfer-consult:
+    $ref: './paths/voice/transfer.yaml#/paths/~1callbacks~1voice~1attended-transfer-consult'
+
+  /callbacks/voice/attended-transfer-caller:
+    $ref: './paths/voice/transfer.yaml#/paths/~1callbacks~1voice~1attended-transfer-caller'
 
   /callbacks/voice/campaign-route:
     $ref: './paths/voice/campaign-route.yaml#/paths/~1callbacks~1voice~1campaign-route'
@@ -442,6 +449,12 @@ paths:
   /v1/api-keys/{apiKey}:
     $ref: './paths/api-keys/index.yaml#/paths/~1v1~1api-keys~1{apiKey}'
 
+  /v1/call-originations:
+    $ref: './paths/call-originations/index.yaml#/paths/~1v1~1call-originations'
+
+  /v1/call-originations/{callOrigination}:
+    $ref: './paths/call-originations/show.yaml#/paths/~1v1~1call-originations~1{callOrigination}'
+
   /v1/call-detail-records:
     $ref: './paths/call-detail-records/index.yaml#/paths/~1v1~1call-detail-records'
 
@@ -555,6 +568,9 @@ paths:
 
   /v1/embed/transfer:
     $ref: './paths/embed/index.yaml#/paths/~1v1~1embed~1transfer'
+
+  /v1/embed/transfer/attended:
+    $ref: './paths/embed/index.yaml#/paths/~1v1~1embed~1transfer~1attended'
 
   /v1/embed/directory:
     $ref: './paths/embed/index.yaml#/paths/~1v1~1embed~1directory'
@@ -772,6 +788,9 @@ paths:
   /v1/webphone/transfer:
     $ref: './paths/webphone/transfer.yaml#/paths/~1v1~1webphone~1transfer'
 
+  /v1/webphone/transfer/attended:
+    $ref: './paths/webphone/transfer.yaml#/paths/~1v1~1webphone~1transfer~1attended'
+
   /v1/webphone/directory:
     $ref: './paths/webphone/transfer.yaml#/paths/~1v1~1webphone~1directory'
 
@@ -864,8 +883,10 @@ components:
       type: http
       scheme: bearer
       description: |
-        Cloudonix webhooks (`VerifyCloudonixSignature`). The organization is identified by the
-        payload's `domain` (or `owner.domain.name` / `owner.domain.uuid`); a missing domain
+        Cloudonix webhooks (`VerifyCloudonixSignature`). The organization is identified by
+        `domain` (or `owner.domain.name` / `owner.domain.uuid`), read from the request input:
+        the JSON or form body plus the query string, where the body wins. A body with another
+        content type is not read. A missing or non-string domain
         answers 400 and an unknown domain 401. When the organization has a
         `domain_requests_api_key` (Cloudonix Settings), `Authorization: Bearer <key>` must
         match it, otherwise 401. When no key is configured the request is accepted (and
@@ -918,6 +939,8 @@ components:
       $ref: './components/schemas/ValidationError.yaml'
     PaginationMeta:
       $ref: './components/schemas/PaginationMeta.yaml'
+    SaveWarning:
+      $ref: './components/schemas/SaveWarning.yaml'
     ResourceCollectionMeta:
       $ref: './components/schemas/ResourceCollectionMeta.yaml'
     PaginationLinks:
@@ -1105,6 +1128,8 @@ tags:
     description: AI assistant load balancing configuration
   - name: Call Detail Records
     description: Detailed call records (CDR) for billing/analysis
+  - name: Call Origination
+    description: Place a call between two parties with an organization API key (click-to-call) and read its state
   - name: Recordings
     description: Call recording management
   - name: Inbound Blacklist

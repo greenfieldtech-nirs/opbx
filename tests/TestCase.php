@@ -6,6 +6,7 @@ namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Http;
+use Tests\Support\TestEnvironmentGuard;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -15,19 +16,9 @@ abstract class TestCase extends BaseTestCase
         // executes migrate:fresh inside it. A cached config (bootstrap/cache/config.php
         // is host-mounted into containers) or a leaked real env var would otherwise
         // wipe the production database. See phpunit.xml force="true" note.
-        if (file_exists(__DIR__.'/../bootstrap/cache/config.php')) {
-            throw new \RuntimeException(
-                'bootstrap/cache/config.php exists: cached config ignores test env overrides. Run "php artisan config:clear" before testing.'
-            );
-        }
-        foreach ([
-            $_SERVER['DB_DATABASE'] ?? null, $_ENV['DB_DATABASE'] ?? null, getenv('DB_DATABASE') ?: null,
-            $_SERVER['DB_CDR_ARCHIVE_DATABASE'] ?? null, $_ENV['DB_CDR_ARCHIVE_DATABASE'] ?? null, getenv('DB_CDR_ARCHIVE_DATABASE') ?: null,
-        ] as $db) {
-            if ($db !== null && $db !== '' && $db !== 'opbx_test') {
-                throw new \RuntimeException("Refusing to run tests against non-test database [{$db}].");
-            }
-        }
+        // The checks live in Tests\Support\TestEnvironmentGuard, shared with the
+        // concurrency lane's child processes.
+        TestEnvironmentGuard::assertEnvironment();
 
         parent::setUp();
 
@@ -38,13 +29,7 @@ abstract class TestCase extends BaseTestCase
         // Redis is shared with the live stack (db0 holds acd:*/dialer:* keys the
         // workers read), so tests must stay on the dedicated test DBs before any
         // test code can write or flush.
-        $redis = config('database.redis');
-        if ((string) $redis['default']['database'] !== '15'
-            || (string) $redis['cache']['database'] !== '14'
-            || (string) $redis['dialer']['database'] !== '15'
-            || ! str_starts_with((string) $redis['options']['prefix'], 'opbx-test-')) {
-            throw new \RuntimeException('Refusing to run tests against non-test Redis databases; see phpunit.xml.dist REDIS_* overrides.');
-        }
+        TestEnvironmentGuard::assertRedis();
     }
 
     /**
@@ -55,12 +40,17 @@ abstract class TestCase extends BaseTestCase
     {
         parent::refreshApplication();
 
-        foreach (['mysql', 'cdr_archive'] as $connection) {
-            $db = config("database.connections.{$connection}.database");
-            if ($db !== 'opbx_test') {
-                throw new \RuntimeException("Refusing to run tests: connection [{$connection}] points at [{$db}], not opbx_test.");
-            }
-        }
+        TestEnvironmentGuard::assertConnections();
+    }
+
+    /**
+     * @internal exposed only so the unit test can drive it without booting the app.
+     *
+     * @param  array<string, mixed>  $urls  label => value; any non-empty value is refused.
+     */
+    public static function refuseUrlOverrides(array $urls): void
+    {
+        TestEnvironmentGuard::refuseUrlOverrides($urls);
     }
 
     protected function tearDown(): void

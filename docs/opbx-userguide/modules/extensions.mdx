@@ -49,7 +49,7 @@ A PBX User may change their own extension through the API but cannot change its 
 | Type (page label) | API value | Links to |
 |-------------------|-----------|----------|
 | PBX User | `user` | A user in the organization (optional). Gets a SIP account |
-| Forward | `forward` | An outside number or SIP address, up to 50 characters |
+| Forward | `forward` | A number, up to 50 characters: an extension, or an outside number that matches an [Outbound Whitelist](/opbx/modules/outbound-whitelist) rule. SIP addresses are not dialed |
 | Ring Group | `ring_group` | A ring group |
 | Call Queue | `queue` | A call queue. The queue must be active |
 | Conference | `conference` | A conference room |
@@ -67,7 +67,7 @@ A **Call Queue** extension lets agents transfer callers into a queue by number. 
 |-------|----------|--------|---------|
 | Extension Number | Yes | 3 to 5 digits, unique within the organization. Cannot be changed later | The number people dial |
 | Extension Type | Yes | See the table above | What the extension reaches |
-| Assignment | Yes, except for PBX User | One item of the chosen type, from your organization. Forward: a typed number or address, up to 50 characters. PBX User: leave it empty for an unassigned extension | The target |
+| Assignment | Yes, except for PBX User | One item of the chosen type, from your organization. Forward: a typed number, up to 50 characters. PBX User: leave it empty for an unassigned extension | The target |
 | Default Caller ID | No | **None** or a phone number of your organization; the list shows active numbers | Caller ID for outbound calls from this extension |
 | Status | Set in the list | Active or Inactive. Default: Active | Inactive extensions are not routed to |
 
@@ -93,7 +93,9 @@ Who can do this: Owner and PBX Admin. Other roles do not see **Add Extension**.
 2. Click **Add Extension**. The **Create Extension** dialog opens with the next number after the highest existing one (1001 when there are none).
 3. Check or change the **Extension Number** (3 to 5 digits).
 4. Choose the **Extension Type**.
-5. Under **Assignment**, pick the target: the user, ring group, queue, conference room, IVR menu, AI assistant or load balancer. For **Forward**, type the outside number or SIP address. For **PBX User** you may leave it empty to create an unassigned extension.
+5. Under **Assignment**, pick the target: the user, ring group, queue, conference room, IVR menu, AI assistant or load balancer. For **Forward**, type the extension or outside number. For **PBX User** you may leave it empty to create an unassigned extension.
+
+   A forward goes to a number, either a user extension or an outside number that matches an [Outbound Whitelist](/opbx/modules/outbound-whitelist) rule. If no rule matches an outside number, the forward is saved with a warning and skipped when a call comes in. Forwards to SIP addresses are not dialed.
 6. Optionally choose a **Default Caller ID**, or leave **None**.
 7. Click **Create Extension**.
 

@@ -28,8 +28,16 @@ final class AiMonitorApiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Frozen mid-second so now() is the same instant in the test and in the request (no second-boundary flake).
+        Carbon::setTestNow(Carbon::parse('2026-01-01 12:00:00.500'));
         $this->org = Organization::factory()->create();
         Sanctum::actingAs(User::factory()->owner()->create(['organization_id' => $this->org->id]));
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 
     private function assistant(string $name): AiAssistant

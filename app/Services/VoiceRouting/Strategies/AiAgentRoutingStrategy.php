@@ -14,6 +14,7 @@ use App\Services\AiAssistant\ProviderRegistry;
 use App\Services\AiAssistant\WebSocketUrlBuilder;
 use App\Services\AiMonitor\AiCallRecorder;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -152,8 +153,8 @@ class AiAgentRoutingStrategy implements RoutingStrategy
                 'extension_number' => $extension?->extension_number,
                 'provider' => $provider,
                 'call_sid' => $cloudonixParams['session'] ?? null,
-                'from' => $cloudonixParams['from'] ?? null,
-                'to' => $cloudonixParams['to'] ?? null,
+                'from' => PhoneNumberMask::mask($cloudonixParams['from'] ?? null),
+                'to' => PhoneNumberMask::mask($cloudonixParams['to'] ?? null),
             ]);
 
             return $this->connect($request, $aiAssistant, CxmlBuilder::streamToWebSocket($websocketUrl));
@@ -252,7 +253,7 @@ class AiAgentRoutingStrategy implements RoutingStrategy
             'extension_id' => $extension?->id,
             'extension_number' => $extension?->extension_number,
             'provider' => $provider,
-            'phone_number' => $phoneNumber,
+            'phone_number' => PhoneNumberMask::mask($phoneNumber),
         ]);
 
         // Route to AI Agent Service Provider using <Service> noun with provider and phone number

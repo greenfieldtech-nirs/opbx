@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use libphonenumber\NumberParseException;
@@ -53,7 +54,7 @@ class PhoneNumberService
             return '+'.$countryCode;
         } catch (NumberParseException $e) {
             Log::warning('Failed to parse phone number for calling code extraction', [
-                'phone_number' => $phoneNumber,
+                'phone_number' => PhoneNumberMask::mask($phoneNumber),
                 'error' => $e->getMessage(),
             ]);
 
@@ -62,9 +63,29 @@ class PhoneNumberService
     }
 
     /**
+     * ISO region of the number itself (e.g. "CA" for +1 604..., "KZ" for +7 7...).
+     *
+     * Unlike callingCodeToCountryCode(), shared calling codes (+1, +7) resolve to the
+     * number's own region. Null when the number is unparseable or belongs to no region.
+     */
+    public function regionOfNumber(string $e164): ?string
+    {
+        try {
+            $region = $this->phoneUtil->getRegionCodeForNumber($this->phoneUtil->parse($e164, 'US'));
+        } catch (NumberParseException) {
+            return null;
+        }
+
+        // ZZ = unknown; 001 = non-geographic (+800, +870, +88x), which no country rule may match.
+        return in_array($region, ['ZZ', '001'], true) ? null : $region;
+    }
+
+    /**
      * Convert calling code to country code.
      * Uses libphonenumber for accurate country code mapping.
      * Results are cached for performance.
+     *
+     * First listed region only; never use for whitelist matching (see regionOfNumber()).
      *
      * @return string|null The ISO country code or null if not found
      */
@@ -131,7 +152,7 @@ class PhoneNumberService
                     ];
                 } catch (NumberParseException $e) {
                     Log::warning('Failed to validate phone number', [
-                        'phone_number' => $phoneNumber,
+                        'phone_number' => PhoneNumberMask::mask($phoneNumber),
                         'default_region' => $defaultRegion,
                         'error' => $e->getMessage(),
                     ]);

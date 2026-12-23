@@ -67,6 +67,16 @@ class ExtensionPresenceTrackerTest extends TestCase
         $this->assertFalse($this->presence->isBusy(self::ORG, '1001'));
     }
 
+    public function test_noanswer_after_ringing_clears_presence(): void
+    {
+        $this->presence->handleSessionUpdate(self::ORG, '1001', 'ringing', null, 1_000);
+        $this->assertTrue($this->presence->isBusy(self::ORG, '1001'));
+
+        $this->presence->handleSessionUpdate(self::ORG, '1001', 'noanswer', null, 2_000);
+
+        $this->assertFalse($this->presence->isBusy(self::ORG, '1001'));
+    }
+
     public function test_deleted_session_clears_presence_whatever_its_status(): void
     {
         $this->presence->handleSessionUpdate(self::ORG, '1001', 'connected', null, 1_000);

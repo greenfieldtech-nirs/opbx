@@ -19,8 +19,10 @@ use Symfony\Component\HttpFoundation\Response;
  * whose resource it has been granted, and only with a level (read/write) that
  * permits the HTTP method.
  *
- * This must sit ahead of the controllers so a forbidden request is rejected
- * before any controller code (which assumes a User with role methods) runs.
+ * It must run before route-model binding (priority list in bootstrap/app.php),
+ * after authentication, and after `rate_limit_org:api`: a key without the grant
+ * then gets one 403 for every id and still counts toward the organization's limit.
+ * It also keeps a forbidden request away from controller code that assumes a User.
  */
 class EnforceApiKeyScope
 {

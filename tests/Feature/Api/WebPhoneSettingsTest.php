@@ -61,13 +61,14 @@ final class WebPhoneSettingsTest extends TestCase
 
         $settings = $this->getJson('/api/v1/webphone/config')->assertOk()->json('data.settings');
 
-        $this->assertSame(['auto_answer' => false, 'keep_alive' => true, 'refresh_on_hangup' => true], $settings);
+        $this->assertSame(['auto_answer' => false, 'keep_alive' => true, 'refresh_on_hangup' => true, 'options_ping' => 60], $settings);
         [$update] = $this->updates();
         $this->assertSame([
             'other-key' => 'keep me',
             'webphone-auto-answer' => 'false',
             'webphone-keep-alive' => 'true',
             'webphone-refresh-on-hangup' => 'true',
+            'webphone-options-ping' => '60',
         ], $update['profile']);
         $this->assertSame('1001', $update['msisdn']);
         $this->assertArrayHasKey('sipPassword', $update);
@@ -75,11 +76,11 @@ final class WebPhoneSettingsTest extends TestCase
 
     public function test_launch_reads_stored_settings_without_writing(): void
     {
-        $this->cloudonix(['webphone-auto-answer' => 'true', 'webphone-keep-alive' => 'false', 'webphone-refresh-on-hangup' => 'true']);
+        $this->cloudonix(['webphone-auto-answer' => 'true', 'webphone-keep-alive' => 'false', 'webphone-refresh-on-hangup' => 'true', 'webphone-options-ping' => '30']);
 
         $settings = $this->getJson('/api/v1/webphone/config')->assertOk()->json('data.settings');
 
-        $this->assertSame(['auto_answer' => true, 'keep_alive' => false, 'refresh_on_hangup' => true], $settings);
+        $this->assertSame(['auto_answer' => true, 'keep_alive' => false, 'refresh_on_hangup' => true, 'options_ping' => 30], $settings);
         $this->assertSame([], $this->updates());
     }
 
@@ -89,7 +90,7 @@ final class WebPhoneSettingsTest extends TestCase
 
         $settings = $this->getJson('/api/v1/webphone/config')->assertOk()->json('data.settings');
 
-        $this->assertSame(['auto_answer' => false, 'keep_alive' => true, 'refresh_on_hangup' => true], $settings);
+        $this->assertSame(['auto_answer' => false, 'keep_alive' => true, 'refresh_on_hangup' => true, 'options_ping' => 60], $settings);
         $this->assertSame([], $this->updates());
     }
 
@@ -100,9 +101,9 @@ final class WebPhoneSettingsTest extends TestCase
 
         $settings = $this->getJson('/api/v1/webphone/config')->assertOk()->json('data.settings');
 
-        $this->assertSame(['auto_answer' => false, 'keep_alive' => true, 'refresh_on_hangup' => true], $settings);
+        $this->assertSame(['auto_answer' => false, 'keep_alive' => true, 'refresh_on_hangup' => true, 'options_ping' => 60], $settings);
         Http::assertNothingSent();
-        $this->putJson('/api/v1/webphone/settings', ['auto_answer' => true, 'keep_alive' => true, 'refresh_on_hangup' => true])
+        $this->putJson('/api/v1/webphone/settings', ['auto_answer' => true, 'keep_alive' => true, 'refresh_on_hangup' => true, 'options_ping' => 60])
             ->assertStatus(502);
     }
 
@@ -110,21 +111,42 @@ final class WebPhoneSettingsTest extends TestCase
     {
         $this->cloudonix(['other-key' => 'keep me', 'webphone-auto-answer' => 'false']);
 
-        $this->putJson('/api/v1/webphone/settings', ['auto_answer' => true, 'keep_alive' => false, 'refresh_on_hangup' => true])
+        $this->putJson('/api/v1/webphone/settings', ['auto_answer' => true, 'keep_alive' => false, 'refresh_on_hangup' => true, 'options_ping' => 0])
             ->assertOk()
-            ->assertExactJson(['data' => ['auto_answer' => true, 'keep_alive' => false, 'refresh_on_hangup' => true]]);
+            ->assertExactJson(['data' => ['auto_answer' => true, 'keep_alive' => false, 'refresh_on_hangup' => true, 'options_ping' => 0]]);
 
         [$update] = $this->updates();
         $this->assertSame('keep me', $update['profile']['other-key']);
         $this->assertSame('true', $update['profile']['webphone-auto-answer']);
         $this->assertSame('false', $update['profile']['webphone-keep-alive']);
+        $this->assertSame('0', $update['profile']['webphone-options-ping']);
+    }
+
+    public function test_launch_uses_the_default_ping_interval_for_an_invalid_stored_one(): void
+    {
+        $this->cloudonix(['webphone-auto-answer' => 'false', 'webphone-keep-alive' => 'true', 'webphone-refresh-on-hangup' => 'true', 'webphone-options-ping' => '45']);
+
+        $this->getJson('/api/v1/webphone/config')->assertOk()->assertJsonPath('data.settings.options_ping', 60);
+    }
+
+    public function test_save_accepts_only_the_preset_ping_intervals(): void
+    {
+        Http::fake();
+        $settings = ['auto_answer' => false, 'keep_alive' => true, 'refresh_on_hangup' => true];
+
+        foreach ([45, -30, true, '30s'] as $bad) {
+            $this->putJson('/api/v1/webphone/settings', [...$settings, 'options_ping' => $bad])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['options_ping']);
+        }
+        Http::assertNothingSent();
     }
 
     public function test_save_reports_a_cloudonix_failure(): void
     {
         $this->cloudonix([], 500);
 
-        $this->putJson('/api/v1/webphone/settings', ['auto_answer' => true, 'keep_alive' => true, 'refresh_on_hangup' => true])
+        $this->putJson('/api/v1/webphone/settings', ['auto_answer' => true, 'keep_alive' => true, 'refresh_on_hangup' => true, 'options_ping' => 60])
             ->assertStatus(502);
     }
 
@@ -133,17 +155,17 @@ final class WebPhoneSettingsTest extends TestCase
         Http::fake();
         $this->extension->update(['cloudonix_subscriber_id' => null]);
 
-        $this->putJson('/api/v1/webphone/settings', ['auto_answer' => true, 'keep_alive' => true, 'refresh_on_hangup' => true])
+        $this->putJson('/api/v1/webphone/settings', ['auto_answer' => true, 'keep_alive' => true, 'refresh_on_hangup' => true, 'options_ping' => 60])
             ->assertStatus(409);
         Http::assertNothingSent();
     }
 
-    public function test_save_requires_all_three_booleans(): void
+    public function test_save_requires_every_setting(): void
     {
         Http::fake();
 
         $this->putJson('/api/v1/webphone/settings', ['auto_answer' => 'yes please'])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['auto_answer', 'keep_alive', 'refresh_on_hangup']);
+            ->assertJsonValidationErrors(['auto_answer', 'keep_alive', 'refresh_on_hangup', 'options_ping']);
     }
 }

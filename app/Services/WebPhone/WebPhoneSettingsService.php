@@ -19,14 +19,18 @@ use Illuminate\Support\Facades\Log;
  */
 class WebPhoneSettingsService
 {
-    /** setting => [profile key, default] */
+    /** The SIP OPTIONS ping intervals the phone offers, in seconds; 0 turns the ping off. */
+    public const OPTIONS_PING_INTERVALS = [0, 30, 60];
+
+    /** setting => [profile key, default]; the default's type (bool or int) is the setting's type */
     public const SETTINGS = [
         'auto_answer' => ['webphone-auto-answer', false],
         'keep_alive' => ['webphone-keep-alive', true],
         'refresh_on_hangup' => ['webphone-refresh-on-hangup', true],
+        'options_ping' => ['webphone-options-ping', 60],
     ];
 
-    /** @return array<string, bool> */
+    /** @return array<string, bool|int> */
     public static function defaults(): array
     {
         return array_map(fn (array $s) => $s[1], self::SETTINGS);
@@ -37,7 +41,7 @@ class WebPhoneSettingsService
      * If Cloudonix cannot be reached, the defaults are returned and nothing is written:
      * the phone must still start.
      *
-     * @return array<string, bool>
+     * @return array<string, bool|int>
      */
     public function load(Extension $extension, CloudonixSettings $cloudonix): array
     {
@@ -50,7 +54,7 @@ class WebPhoneSettingsService
         $missing = false;
         foreach (self::SETTINGS as $name => [$key, $default]) {
             $missing = $missing || ! array_key_exists($key, $profile);
-            $settings[$name] = array_key_exists($key, $profile) ? $this->bool($profile[$key], $default) : $default;
+            $settings[$name] = array_key_exists($key, $profile) ? $this->parse($profile[$key], $default) : $default;
         }
 
         if ($missing) {
@@ -63,8 +67,8 @@ class WebPhoneSettingsService
     /**
      * Store the settings; returns them, or null when Cloudonix could not be read or updated.
      *
-     * @param  array<string, bool>  $settings
-     * @return array<string, bool>|null
+     * @param  array<string, bool|int>  $settings
+     * @return array<string, bool|int>|null
      */
     public function save(Extension $extension, CloudonixSettings $cloudonix, array $settings): ?array
     {
@@ -107,7 +111,8 @@ class WebPhoneSettingsService
     private function write(Extension $extension, CloudonixSettings $cloudonix, array $profile, array $settings): bool
     {
         foreach (self::SETTINGS as $name => [$key]) {
-            $profile[$key] = $settings[$name] ? 'true' : 'false';
+            $value = $settings[$name];
+            $profile[$key] = is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
         }
 
         // Same fields as the extension sync (CloudonixSubscriberService), plus the profile: the shape verified against Cloudonix.
@@ -127,8 +132,16 @@ class WebPhoneSettingsService
         return $updated !== null;
     }
 
-    private function bool(mixed $value, bool $default): bool
+    /** A stored profile value as the setting's type; the default when it is not a valid value. */
+    private function parse(mixed $value, bool|int $default): bool|int
     {
-        return filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $default;
+        if (is_bool($default)) {
+            return filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $default;
+        }
+
+        // shortcut: options_ping is the only int setting; give SETTINGS per-setting allowed values if another is added.
+        $seconds = filter_var($value, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE);
+
+        return in_array($seconds, self::OPTIONS_PING_INTERVALS, true) ? $seconds : $default;
     }
 }

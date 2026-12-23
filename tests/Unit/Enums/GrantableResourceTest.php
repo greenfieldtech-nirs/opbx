@@ -68,6 +68,27 @@ class GrantableResourceTest extends TestCase
         );
     }
 
+    public function test_external_origination_slug_value_is_the_string_the_ui_hard_codes(): void
+    {
+        $this->assertSame('call-originations-external', GrantableResource::CALL_ORIGINATIONS_EXTERNAL->value);
+        $this->assertContains('call-originations-external', GrantableResource::slugs());
+    }
+
+    public function test_external_origination_is_a_non_route_slug_that_no_route_maps_to(): void
+    {
+        $slug = GrantableResource::CALL_ORIGINATIONS_EXTERNAL->value;
+
+        $this->assertSame(['call-originations-external'], GrantableResource::NON_ROUTE_SLUGS);
+        $this->assertArrayNotHasKey($slug, GrantableResource::routePrefixes());
+        $this->assertNull(GrantableResource::fromRouteName($slug));
+        $this->assertNull(GrantableResource::fromRouteName($slug.'.store'));
+    }
+
+    public function test_call_originations_store_route_maps_to_its_resource(): void
+    {
+        $this->assertSame(GrantableResource::CALL_ORIGINATIONS, GrantableResource::fromRouteName('call-originations.store'));
+    }
+
     public function test_every_grantable_slug_has_a_registered_route(): void
     {
         // ponytail: catches enum/route drift — the one thing that silently breaks scoping

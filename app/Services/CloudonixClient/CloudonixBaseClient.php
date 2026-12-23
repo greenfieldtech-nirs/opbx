@@ -137,7 +137,7 @@ abstract class CloudonixBaseClient
      * Retry only idempotent GETs, and only on connection errors, 429 or 5xx.
      * Writes (POST/PUT/DELETE) are never retried: a second attempt could repeat the side effect.
      */
-    protected function shouldRetry(\Throwable $e, PendingRequest $request, ?string $method = null): bool
+    protected function shouldRetry(?\Throwable $e, PendingRequest $request, ?string $method = null): bool
     {
         if (strtoupper((string) $method) !== 'GET') {
             return false;

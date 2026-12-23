@@ -310,7 +310,7 @@ class ConferenceOfferService
             'agent_user_id' => $agentUserId,
         ]);
 
-        return $this->lifecycle->revertConferenceBridge($queueCall, $agentUserId);
+        return $this->lifecycle->revertBridge($queueCall, $agentUserId);
     }
 
     /**

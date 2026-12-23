@@ -64,6 +64,11 @@ function mount(): void {
     await embedApi.post('/embed/transfer', { call_id: callId, destination });
   };
 
+  // Attended transfer from a conference, behind the same switch.
+  const attendedTransferFn = async (callId: string, consultCallId: string): Promise<void> => {
+    await embedApi.post('/embed/transfer/attended', { call_id: callId, consult_call_id: consultCallId });
+  };
+
   const directoryQueryFn = async (): Promise<WebPhoneDirectoryResponse> => {
     const res = await embedApi.get<WebPhoneDirectoryResponse>('/embed/directory');
     return res.data;
@@ -91,6 +96,7 @@ function mount(): void {
           configQueryFn={configQueryFn}
           callsLogQueryFn={callsLogQueryFn}
           transferFn={transferFn}
+          attendedTransferFn={attendedTransferFn}
           directoryQueryFn={directoryQueryFn}
           sessionQueryFn={sessionQueryFn}
           iconPosition={embed.iconPosition}

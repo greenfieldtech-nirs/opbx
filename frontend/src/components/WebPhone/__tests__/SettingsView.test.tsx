@@ -33,9 +33,25 @@ describe('Web Phone Settings tab', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Auto-Answer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    const expected = { auto_answer: true, keep_alive: true, refresh_on_hangup: true };
+    const expected = { auto_answer: true, keep_alive: true, refresh_on_hangup: true, options_ping: 60 };
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expected));
     expect(saveFn.mock.calls[0][0]).toEqual(expected);
+  });
+
+  it('offers the OPTIONS ping as Off, 30 s or 60 s, 60 s by default, and saves the choice in seconds', async () => {
+    const { saveFn } = renderView();
+    const group = screen.getByRole('radiogroup', { name: 'OPTIONS ping' });
+    expect(group).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '60 s' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Off' })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('radio', { name: '30 s' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Off' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(saveFn).toHaveBeenCalled());
+    expect(saveFn.mock.calls[0][0].options_ping).toBe(0);
   });
 
   it('shows the server error and keeps the change when saving fails', async () => {

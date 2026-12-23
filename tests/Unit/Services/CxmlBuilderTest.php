@@ -20,6 +20,56 @@ class CxmlBuilderTest extends TestCase
         $this->assertStringContainsString('timeout="30"', $cxml);
     }
 
+    public function test_dial_extension_hangs_up_right_after_the_dial(): void
+    {
+        $cxml = CxmlBuilder::dialExtension('sip:1001@example.com', 30);
+
+        $this->assertMatchesRegularExpression('#</Dial><Hangup/></Response>#', preg_replace('/>\s+</', '><', $cxml));
+        $this->assertDoesNotMatchRegularExpression('#<Dial[^>]*\saction=#', $cxml);
+    }
+
+    private function compact(string $cxml): string
+    {
+        return trim(preg_replace('/>\s+</', '><', $cxml));
+    }
+
+    public function test_dials_without_action_end_with_hangup_only(): void
+    {
+        $withoutAction = [
+            CxmlBuilder::simpleDial('+15551234567'),
+            CxmlBuilder::dialService('https://example.com/ai'),
+            CxmlBuilder::dialServiceProvider('retell', '+12127773456'),
+            CxmlBuilder::dialRingGroup(['sip:1001@example.com'], 30),
+        ];
+
+        foreach ($withoutAction as $cxml) {
+            $this->assertStringEndsWith('</Dial><Hangup/></Response>', $this->compact($cxml));
+            $this->assertStringNotContainsString('<Pause', $cxml);
+        }
+    }
+
+    public function test_dials_with_action_pause_before_hangup(): void
+    {
+        $withAction = [
+            CxmlBuilder::dialServiceProviderWithAction('retell', '+12127773456', 'https://example.com/cb'),
+            CxmlBuilder::dialRingGroup(['sip:1001@example.com'], 30, 'https://example.com/cb'),
+        ];
+
+        foreach ($withAction as $cxml) {
+            $this->assertStringEndsWith('</Dial><Pause length="3"/><Hangup/></Response>', $this->compact($cxml));
+        }
+    }
+
+    public function test_end_call_after_dial_appends_pause_only_when_dial_has_action(): void
+    {
+        $plain = $this->compact((new CxmlBuilder)->endCallAfterDial()->build());
+        $withAction = $this->compact((new CxmlBuilder)->endCallAfterDial(true)->build());
+
+        $this->assertStringContainsString('<Hangup/>', $plain);
+        $this->assertStringNotContainsString('<Pause', $plain);
+        $this->assertStringContainsString('<Pause length="3"/><Hangup/>', $withAction);
+    }
+
     public function test_dial_ring_group_generates_valid_cxml(): void
     {
         $sipUris = [

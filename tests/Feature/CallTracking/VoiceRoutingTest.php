@@ -9,6 +9,7 @@ use App\Models\CallTrackingNumber;
 use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Organization;
+use App\Models\OutboundWhitelist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -37,6 +38,11 @@ class VoiceRoutingTest extends TestCase
 
     public function test_inbound_call_to_call_tracking_did_returns_forward_cxml(): void
     {
+        OutboundWhitelist::factory()->create([
+            'organization_id' => $this->organization->id, 'destination_country' => 'US', 'destination_prefix' => null,
+            'outbound_trunk_name' => 'trunk-us', 'status' => 'active',
+        ]);
+
         $campaign = CallTrackingCampaign::factory()->forwardTo('+14155559876')->create([
             'organization_id' => $this->organization->id,
         ]);

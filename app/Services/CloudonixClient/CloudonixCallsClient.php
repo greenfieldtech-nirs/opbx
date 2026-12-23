@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\CloudonixClient;
 
+use App\Support\PhoneNumberMask;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -48,14 +50,14 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to get call status from Cloudonix', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
                 } catch (\Exception $e) {
                     Log::error('Exception while getting call status from Cloudonix', [
                         'call_id' => $callId,
-                        'exception' => $e->getMessage(),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -94,14 +96,14 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to get CDR from Cloudonix', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
                 } catch (\Exception $e) {
                     Log::error('Exception while getting CDR from Cloudonix', [
                         'call_id' => $callId,
-                        'exception' => $e->getMessage(),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -136,14 +138,14 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     Log::warning('Failed to hangup call', [
                         'call_id' => $callId,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return false;
                 } catch (\Exception $e) {
                     Log::error('Exception while hanging up call', [
                         'call_id' => $callId,
-                        'exception' => $e->getMessage(),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -180,16 +182,16 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     }
 
                     Log::warning('Failed to list calls from Cloudonix', [
-                        'filters' => $filters,
+                        'filters' => PhoneNumberMask::maskInText(json_encode($filters)),
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
                 } catch (\Exception $e) {
                     Log::error('Exception while listing calls from Cloudonix', [
-                        'filters' => $filters,
-                        'exception' => $e->getMessage(),
+                        'filters' => PhoneNumberMask::maskInText(json_encode($filters)),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -291,8 +293,8 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     }
 
                     Log::info('Initiating outbound call via Cloudonix', [
-                        'from' => $from,
-                        'to' => substr($to, 0, 8).'...', // Mask for privacy
+                        'from' => PhoneNumberMask::mask($from),
+                        'to' => PhoneNumberMask::mask($to),
                         'trunk' => $trunk,
                         'has_amd' => isset($options['machineDetection']),
                         'has_recording' => isset($options['recording']),
@@ -305,8 +307,8 @@ class CloudonixCallsClient extends CloudonixBaseClient
                         $data = $response->json();
 
                         Log::info('Successfully initiated outbound call', [
-                            'from' => $from,
-                            'to' => substr($to, 0, 8).'...',
+                            'from' => PhoneNumberMask::mask($from),
+                            'to' => PhoneNumberMask::mask($to),
                             'call_id' => $data['callId'] ?? null,
                             'session_token' => $data['sessionToken'] ?? null,
                         ]);
@@ -315,18 +317,18 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     }
 
                     Log::warning('Failed to initiate outbound call', [
-                        'from' => $from,
-                        'to' => substr($to, 0, 8).'...',
+                        'from' => PhoneNumberMask::mask($from),
+                        'to' => PhoneNumberMask::mask($to),
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return null;
                 } catch (\Exception $e) {
                     Log::error('Exception while initiating outbound call', [
-                        'from' => $from,
-                        'to' => substr($to, 0, 8).'...',
-                        'exception' => $e->getMessage(),
+                        'from' => PhoneNumberMask::mask($from),
+                        'to' => PhoneNumberMask::mask($to),
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;
@@ -362,9 +364,8 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 }
 
                 Log::warning('CloudonixClient: Failed to originate application call', [
-                    'destination' => $payload['destination'] ?? null,
+                    'destination' => PhoneNumberMask::mask($payload['destination'] ?? null),
                     'status' => $response->status(),
-                    'body' => $response->body(),
                 ]);
 
                 return null;
@@ -372,6 +373,50 @@ class CloudonixCallsClient extends CloudonixBaseClient
             cacheKey: null, // No caching for write operations
             fallbackValue: null
         );
+    }
+
+    /**
+     * Place an application call and report what the provider did with it.
+     *
+     * accepted: 2xx (token from the response). refused: any other status, or the
+     * circuit breaker is open (no request sent). unknown: timeout or dropped
+     * connection, the provider may still have placed the call.
+     *
+     * @param  array<string, mixed>  $payload  callObject
+     * @param  int  $timeoutSeconds  Per-request timeout, replaces `cloudonix.api.timeout`
+     */
+    public function placeApplicationCall(array $payload, int $timeoutSeconds): ApplicationCallResult
+    {
+        $this->requireDomainUuid();
+
+        try {
+            return $this->withCircuitBreaker(
+                callback: function () use ($payload, $timeoutSeconds): ApplicationCallResult {
+                    $response = $this->client()
+                        ->timeout($timeoutSeconds)
+                        ->post("/calls/{$this->getDomainUuid()}/application", $payload);
+
+                    if ($response->successful()) {
+                        return ApplicationCallResult::accepted($response->json('token'));
+                    }
+
+                    // Status only: the body and the destination can carry caller data.
+                    Log::warning('CloudonixClient: Application call refused', [
+                        'status' => $response->status(),
+                    ]);
+
+                    return ApplicationCallResult::refused();
+                },
+                cacheKey: null,
+                fallbackValue: ApplicationCallResult::refused()
+            );
+        } catch (ConnectionException) {
+            Log::warning('CloudonixClient: Application call outcome unknown', [
+                'timeout_seconds' => $timeoutSeconds,
+            ]);
+
+            return ApplicationCallResult::unknown();
+        }
     }
 
     /**
@@ -415,7 +460,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     }
 
                     Log::warning('CloudonixClient: Failed to originate application call', [
-                        'destination' => $payload['destination'] ?? null,
+                        'destination' => PhoneNumberMask::mask($payload['destination'] ?? null),
                         'status' => $response instanceof Response ? $response->status() : null,
                     ]);
                     $results[$key] = null;
@@ -450,7 +495,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 Log::warning('CloudonixClient: Failed to end session', [
                     'session_token' => $sessionToken,
                     'status' => $response->status(),
-                    'body' => $response->body(),
+                    'body' => PhoneNumberMask::maskInText($response->body()),
                 ]);
 
                 return false;
@@ -490,7 +535,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                 Log::warning('CloudonixClient: Failed to fork call', [
                     'session_token' => $sessionToken,
                     'status' => $response->status(),
-                    'body' => $response->body(),
+                    'body' => PhoneNumberMask::maskInText($response->body()),
                 ]);
 
                 return false;
@@ -520,12 +565,13 @@ class CloudonixCallsClient extends CloudonixBaseClient
             callback: function () use ($sessionToken, $url) {
                 try {
                     $apiUrl = "/calls/{$this->getDomainUuid()}/sessions/{$sessionToken}/application";
-                    $fullUrl = $this->getBaseUrl().$apiUrl;
+                    // Signed callback URLs carry numbers and a live signature in the query: log scheme, host and path only.
+                    $loggedUrl = explode('?', $url, 2)[0];
 
                     Log::info('CloudonixClient: Switching voice application', [
                         'session_token' => $sessionToken,
-                        'url' => $url,
-                        'api_url' => $fullUrl,
+                        'url' => $loggedUrl,
+                        'api_url' => $this->getBaseUrl().$apiUrl,
                     ]);
 
                     $response = $this->client()
@@ -534,7 +580,7 @@ class CloudonixCallsClient extends CloudonixBaseClient
                     if ($response->successful()) {
                         Log::info('CloudonixClient: Voice application switched successfully', [
                             'session_token' => $sessionToken,
-                            'url' => $url,
+                            'url' => $loggedUrl,
                         ]);
 
                         return true;
@@ -542,17 +588,17 @@ class CloudonixCallsClient extends CloudonixBaseClient
 
                     Log::warning('CloudonixClient: Failed to switch voice application', [
                         'session_token' => $sessionToken,
-                        'url' => $url,
+                        'url' => $loggedUrl,
                         'status' => $response->status(),
-                        'body' => $response->body(),
+                        'body' => PhoneNumberMask::maskInText($response->body()),
                     ]);
 
                     return false;
                 } catch (\Exception $e) {
                     Log::error('CloudonixClient: Exception while switching voice application', [
                         'session_token' => $sessionToken,
-                        'url' => $url,
-                        'exception' => $e->getMessage(),
+                        'url' => $loggedUrl,
+                        'exception' => PhoneNumberMask::maskInText($e->getMessage()),
                     ]);
 
                     throw $e;

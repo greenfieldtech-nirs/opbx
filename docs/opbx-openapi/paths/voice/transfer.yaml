@@ -67,3 +67,77 @@ paths:
             application/xml:
               schema:
                 $ref: '../../components/schemas/cxml/CxmlResponse.yaml'
+
+  /callbacks/voice/attended-transfer-consult:
+    post:
+      tags:
+        - Voice Routing
+      summary: Web Phone attended transfer, the target's side
+      description: |
+        Fetched by the consult call's target after `POST /v1/webphone/transfer/attended` (or
+        `POST /v1/embed/transfer/attended`) forked it off the Web Phone. While the other party is on
+        the way, the response is `<Pause length="1"/>` and a `<Redirect>` to this callback with the
+        next `check` (up to 15). Once the other party has arrived, it joins the two-party room
+        (`<Dial><Conference>`, ending when either party leaves). When the transfer failed or the
+        checks ran out, it says "The transfer could not be completed. Goodbye." and hangs up.
+
+        Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires 120 seconds after it
+        is issued. The route is registered with `Route::any`, so every HTTP method is accepted.
+      operationId: attendedTransferConsult
+      security: []
+      parameters:
+        - name: sd
+          in: query
+          required: true
+          description: "Base64-encoded JSON context (`organization_id`, `transfer` = the transfer ID, `party` = `consult`, `check`, `exp`)"
+          schema:
+            type: string
+        - name: sig
+          in: query
+          required: true
+          description: "HMAC-SHA256 of `attended-transfer:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`)"
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "CXML as described; `<Hangup/>` when the signature is invalid, expired or for the other party"
+          content:
+            application/xml:
+              schema:
+                $ref: '../../components/schemas/cxml/CxmlResponse.yaml'
+
+  /callbacks/voice/attended-transfer-caller:
+    post:
+      tags:
+        - Voice Routing
+      summary: Web Phone attended transfer, the other party's side
+      description: |
+        Fetched by the party being transferred once it was moved off the Web Phone (as a blind
+        transfer moves it). It joins the target in the two-party room, recorded from the start when
+        the organization's recording rules record the call. If the target is no longer waiting, the
+        response redirects to the signed blind-transfer URL (`/callbacks/voice/transfer`), so the
+        target is rung instead.
+
+        Authentication: as for `/callbacks/voice/attended-transfer-consult`.
+      operationId: attendedTransferCaller
+      security: []
+      parameters:
+        - name: sd
+          in: query
+          required: true
+          description: "Base64-encoded JSON context (`organization_id`, `transfer`, `party` = `caller`, `from` = the transferring extension number, `to` = the target, `category` = recording category, `exp`)"
+          schema:
+            type: string
+        - name: sig
+          in: query
+          required: true
+          description: "HMAC-SHA256 of `attended-transfer:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`)"
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "CXML joining the room, or a `<Redirect>` to the blind transfer; `<Hangup/>` when the signature is invalid, expired or for the other party"
+          content:
+            application/xml:
+              schema:
+                $ref: '../../components/schemas/cxml/CxmlResponse.yaml'

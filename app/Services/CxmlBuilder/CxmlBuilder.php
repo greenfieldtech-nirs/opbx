@@ -51,9 +51,13 @@ class CxmlBuilder
      * @param  string|null  $record  Recording mode: "record-from-answer" or "record-from-ringing" (omit for no recording)
      * @param  string|null  $recordingStatusCallback  URL Cloudonix notifies once the recording is ready
      */
-    public function dial(string|array $targets, ?int $timeout = null, ?string $action = null, ?string $trunks = null, ?string $callerId = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null): self
+    public function dial(string|array $targets, ?int $timeout = null, ?string $action = null, ?string $trunks = null, ?string $callerId = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null, ?int $timeLimit = null): self
     {
         $dial = $this->document->createElement('Dial');
+
+        if ($timeLimit !== null) {
+            $dial->setAttribute('timeLimit', (string) $timeLimit);
+        }
 
         if ($timeout !== null) {
             $dial->setAttribute('timeout', (string) $timeout);
@@ -159,6 +163,20 @@ class CxmlBuilder
         $this->response->appendChild($hangup);
 
         return $this;
+    }
+
+    /**
+     * End the response after a Dial; without a verb after it Cloudonix retries its next route ("182 We are retrying").
+     *
+     * The pause before the Hangup lets the Dial action callback win the race when the Dial has one.
+     */
+    public function endCallAfterDial(bool $dialHasAction = false): self
+    {
+        if ($dialHasAction) {
+            $this->pause(3);
+        }
+
+        return $this->hangup();
     }
 
     /**
@@ -379,6 +397,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->dial($sipUri, $timeout ?? config('cloudonix.cxml.default_timeout', 30), null, null, null, null, $record, $recordingStatusCallback);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -396,6 +415,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->dial($sipUris, $timeout ?? config('cloudonix.cxml.default_timeout', 30), $action, null, null, null, $record, $recordingStatusCallback);
+        $builder->endCallAfterDial($action !== null);
 
         return $builder->build();
     }
@@ -485,10 +505,11 @@ class CxmlBuilder
      * @param  string|null  $record  Recording mode: "record-from-answer" or "record-from-ringing" (omit for no recording)
      * @param  string|null  $recordingStatusCallback  URL Cloudonix notifies once the recording is ready
      */
-    public static function simpleDial(string $destination, ?string $callerId = null, ?int $timeout = null, ?string $trunks = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null): string
+    public static function simpleDial(string $destination, ?string $callerId = null, ?int $timeout = null, ?string $trunks = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null, ?int $timeLimit = null): string
     {
         $builder = new self;
-        $builder->dial($destination, $timeout, null, $trunks, $callerId, $callerName, $record, $recordingStatusCallback);
+        $builder->dial($destination, $timeout, null, $trunks, $callerId, $callerName, $record, $recordingStatusCallback, $timeLimit);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -629,6 +650,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->addDialService($serviceUrl, $serviceToken, $params, $headers);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -658,6 +680,7 @@ class CxmlBuilder
         $service->setAttribute('provider', $provider);
         $dial->appendChild($service);
         $builder->response->appendChild($dial);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -694,6 +717,7 @@ class CxmlBuilder
 
         $dial->appendChild($service);
         $builder->response->appendChild($dial);
+        $builder->endCallAfterDial(true);
 
         return $builder->build();
     }

@@ -1,0 +1,262 @@
+paths:
+  /v1/call-originations:
+    post:
+      tags:
+      - Call Origination
+      summary: Originate a call from an origin to a destination
+      description: |
+        Places a call between two parties, for example a click-to-call button in a CRM.
+        Only an organization API key can call this operation. A user token or an Embedded Dialer token
+        answers 403 `api_key_required`.
+
+        Permissions: the key needs `call-originations` with write access. To use an external number
+        as the origin, it also needs `call-originations-external` with write access. A key without that
+        permission answers 403 `external_origin_not_permitted` for an external origin. The "set all"
+        option of the key builder never grants either permission. Call this operation from your server and
+        keep the API key there, never in a web page or an app. Use a separate key for each integration. A key
+        that places calls does not need write access to `outbound-whitelist`; leave it out, so that only you
+        decide which external numbers can be called.
+
+        Each of `origin` and `destination` is classified by its value. An extension number of the
+        organization is an extension. Otherwise an E.164 number is an external number. Anything else
+        answers 422 `invalid_number`. Only an active user extension can be an origin. A destination
+        equal to one of the organization's own active numbers (DIDs) is routed as an internal call.
+
+        A 202 means the request was accepted and queued (`status` is `queued`). It does not mean the
+        destination is allowed. OPBX places the call asynchronously, normally within a second. The request
+        is checked in this order, and the first refusal is the answer: credentials and permissions (401, 403);
+        the format of the values (422 `invalid_number` or a validation error); the permission for an external
+        origin (403); origin equal to destination (422 `same_origin_and_destination`); the `Idempotency-Key`
+        (409 `idempotency_key_reused`, or a replay); the voice configuration (422 `voice_not_configured`);
+        an external origin against the outbound rules and the inbound blacklist (422 `origin_not_allowed`,
+        `origin_blocked` or `outbound_route_misconfigured`); the extensions (422 `unknown_extension`). When OPBX is busy and could not queue the
+        call, it answers 503 `service_busy`. Nothing was queued then, and a retry is safe.
+
+        Every extension that cannot be used answers the same 422 `unknown_extension`, for the origin and
+        for the destination alike: an unknown number, an extension of another organization, an inactive
+        extension, an origin extension type that cannot originate, and a forward or custom-logic
+        destination named by a key without `call-originations-external`. The answer does not say which end
+        is the problem.
+
+        Just before the origin is called, an external destination (and an external origin, once more)
+        must match an active outbound rule with a trunk, and must not be on the inbound blacklist. A refused
+        number places no call. The call ends `failed` and the reason is its `outcome`. OPBX also checks
+        again that the API key, its permissions, the organization, the origin extension and the voice settings
+        still hold. If not, the call ends `failed` with outcome `cancelled`. A call that is not started
+        within `CALL_ORIGINATION_MAX_QUEUE_SECONDS` is never placed. It ends `failed` with outcome `expired`.
+
+        Poll `GET /v1/call-originations/{id}` until `status` is `ended` or `failed`, then read `outcome`.
+        A call still `placing` about 2 minutes after `created_at` (longer if the operator raised
+        `CALL_ORIGINATION_MAX_QUEUE_SECONDS`) has an unknown provider outcome. Keep
+        polling at a low rate and do not place it again.
+        To try again after `failed`, send a new `Idempotency-Key`. The same key returns the same failed call for 24 hours by default.
+
+        The origin is called first. OPBX rings only the origin's own devices and applies no voicemail or
+        call forwarding. A setting on the device itself, such as auto-answer, can still answer the call.
+        The destination is dialed after the origin answers. It is routed like a call that the origin
+        extension dialed. The destination is checked once more when the origin answers. If it is no
+        longer allowed, it is not dialed and the call ends with the reason as `outcome`.
+
+        Send an `Idempotency-Key` on every request, so that a retry after a network failure never places a
+        second call. A retry with the same key and the same body returns 202 with the call's current state and
+        places no new call. The response then carries the header `Idempotent-Replayed: true`.
+
+        The number of calls in progress is not limited. The organization-wide request limit of the API
+        may answer 429, in the shared shape.
+
+        Settings of the platform operator (environment variables, with their defaults):
+        - `CALL_ORIGINATION_RING_TIMEOUT` (default 30): seconds the origin leg rings.
+        - `CALL_ORIGINATION_IDEMPOTENCY_TTL` (default 86400): seconds an `Idempotency-Key` is remembered.
+        - `CALL_ORIGINATION_MAX_CALL_SECONDS` (default 14400): longest call when the origin is an extension.
+        - `CALL_ORIGINATION_MAX_EXTERNAL_CALL_SECONDS` (default 3600): longest call when the origin is an external number.
+        - `CALL_ORIGINATION_MAX_QUEUE_SECONDS` (default 30): seconds a queued call may wait to be placed. The value is kept between 1 and 120.
+        - `CALL_ORIGINATION_PROVIDER_TIMEOUT` (default 5): seconds to wait for the voice provider.
+        - `CALL_ORIGINATION_LOCK_WAIT_SECONDS` (default 3): seconds to wait for the per-organization lock.
+      operationId: createCallOrigination
+      security:
+      - apiKeyAuth: []
+      x-api-key-scope: call-originations:write
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: |
+          Client-chosen key, unique per intended call. The same key with the same body within 24 hours (by default)
+          returns the same call and places no new call. With a different body it answers 409.
+          Keys belong to the API key. Only a 202 is stored. A refused request is processed again on retry.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 255
+        example: crm-7f3c2a10-click-1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../components/schemas/CallOriginationInput.yaml
+            examples:
+              extensionToExternal:
+                summary: Click-to-call from an extension to an external number
+                value:
+                  origin: '101'
+                  destination: '+12025550102'
+              externalToQueue:
+                summary: Callback into a queue extension (needs the external-origin permission)
+                value:
+                  origin: '+12025550102'
+                  destination: '500'
+      responses:
+        '202':
+          description: |
+            Accepted for placement (`status` is `queued`, or a later state when the call was already placed).
+            A replay of an earlier request returns the same call (same `data.id`) in its current state.
+          headers:
+            Idempotent-Replayed:
+              description: Present and `true` only on a replayed response
+              schema:
+                type: string
+                enum:
+                - 'true'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: ../../components/schemas/CallOrigination.yaml
+              example:
+                data:
+                  id: 3f0c8d52-6f0e-4d8e-9a53-0b9f6c1a2e47
+                  status: queued
+                  outcome: null
+                  origin:
+                    type: extension
+                    number: '101'
+                  destination:
+                    type: external
+                    number: '+12025550102'
+                  api_key_id: 12
+                  created_at: '2026-12-16T10:00:00+00:00'
+                  answered_at: null
+                  ended_at: null
+        '401':
+          $ref: ../../components/responses/Unauthorized.yaml
+        '403':
+          description: |
+            Forbidden. `api_key_required` (the credential is not an API key) or `external_origin_not_permitted`
+            (external origin without `call-originations-external`). An API key without the `call-originations`
+            write permission, or a suspended organization, answers `{"message": "..."}` only.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - &callOriginationError
+                  type: object
+                  required:
+                  - error
+                  properties:
+                    error:
+                      type: object
+                      required:
+                      - code
+                      - message
+                      - details
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - api_key_required
+                          - external_origin_not_permitted
+                          - unknown_extension
+                          - invalid_number
+                          - same_origin_and_destination
+                          - voice_not_configured
+                          - origin_not_allowed
+                          - origin_blocked
+                          - outbound_route_misconfigured
+                          - idempotency_key_reused
+                          - service_busy
+                        message:
+                          type: string
+                        details:
+                          type:
+                          - object
+                          - 'null'
+                          description: '`{"field": "origin"}` or `{"field": "destination"}` when one field is the cause; otherwise null'
+                - $ref: ../../components/schemas/Error.yaml
+              examples:
+                apiKeyRequired:
+                  value:
+                    error:
+                      code: api_key_required
+                      message: Only an organization API key can originate calls.
+                      details: null
+                externalOriginNotPermitted:
+                  value:
+                    error:
+                      code: external_origin_not_permitted
+                      message: This API key may not use an external number as origin.
+                      details: null
+        '409':
+          description: The `Idempotency-Key` was already used with a different body.
+          content:
+            application/json:
+              schema: *callOriginationError
+              example:
+                error:
+                  code: idempotency_key_reused
+                  message: This Idempotency-Key was already used with a different request body.
+                  details: null
+        '422':
+          description: |
+            Refused; no call was queued. The body is either the validation error of the API (a missing or
+            malformed field) or an `error.code` from the list in the operation description. `details.field`
+            names `origin` or `destination`, except for `unknown_extension`, whose `details` is null.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - *callOriginationError
+                - $ref: ../../components/schemas/ValidationError.yaml
+              examples:
+                missingField:
+                  value:
+                    message: The destination field is required.
+                    errors:
+                      destination:
+                      - The destination field is required.
+                unknownExtension:
+                  value:
+                    error:
+                      code: unknown_extension
+                      message: The origin or the destination is not a usable extension.
+                      details: null
+                originNotAllowed:
+                  value:
+                    error:
+                      code: origin_not_allowed
+                      message: This origin is not allowed.
+                      details:
+                        field: origin
+        '429':
+          $ref: ../../components/responses/TooManyRequests.yaml
+        '503':
+          description: |
+            Retryable. `error.code` is `service_busy`: OPBX could not queue the call in time. Nothing was
+            queued, and a retry is safe.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema: *callOriginationError
+              example:
+                error:
+                  code: service_busy
+                  message: The service is busy. Retry shortly.
+                  details: null

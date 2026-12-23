@@ -9,6 +9,7 @@ use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\OutboundWhitelist;
 use App\Scopes\OrganizationScope;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -42,16 +43,16 @@ final class OutboundCallerIdResolver
      *
      * @return array{callerId: string, callerName: ?string}
      */
-    public function resolve(Extension $fromExtension, OutboundWhitelist $whitelistEntry, int $orgId): array
+    public function resolve(?Extension $fromExtension, OutboundWhitelist $whitelistEntry, int $orgId): array
     {
-        // Step 1 — the extension's explicitly selected caller ID DID.
-        $extensionCallerId = $this->activeDidPhoneNumber($fromExtension->default_caller_id_did_id, $orgId);
+        // Step 1 — the extension's explicitly selected caller ID DID (skipped for an external origin, which has no extension).
+        $extensionCallerId = $this->activeDidPhoneNumber($fromExtension?->default_caller_id_did_id, $orgId);
 
         if ($extensionCallerId !== null) {
             Log::info('OutboundCallerIdResolver: resolved from extension caller ID', [
                 'org_id' => $orgId,
                 'extension_id' => $fromExtension->id,
-                'caller_id' => $extensionCallerId,
+                'caller_id' => PhoneNumberMask::mask($extensionCallerId),
             ]);
 
             return ['callerId' => $extensionCallerId, 'callerName' => null];
@@ -64,7 +65,7 @@ final class OutboundCallerIdResolver
             Log::info('OutboundCallerIdResolver: resolved from whitelist caller ID', [
                 'org_id' => $orgId,
                 'whitelist_entry_id' => $whitelistEntry->id,
-                'caller_id' => $whitelistCallerId,
+                'caller_id' => PhoneNumberMask::mask($whitelistCallerId),
             ]);
 
             return ['callerId' => $whitelistCallerId, 'callerName' => null];
@@ -78,7 +79,7 @@ final class OutboundCallerIdResolver
             Log::info('OutboundCallerIdResolver: resolved from organization default caller ID', [
                 'org_id' => $orgId,
                 'did_id' => (int) $orgDefaultDidId,
-                'caller_id' => $orgCallerId,
+                'caller_id' => PhoneNumberMask::mask($orgCallerId),
             ]);
 
             return ['callerId' => $orgCallerId, 'callerName' => null];
@@ -87,7 +88,7 @@ final class OutboundCallerIdResolver
         // Step 4 — nothing configured; present "Unknown".
         Log::info('OutboundCallerIdResolver: no caller ID configured, presenting Unknown', [
             'org_id' => $orgId,
-            'extension_id' => $fromExtension->id,
+            'extension_id' => $fromExtension?->id,
             'whitelist_entry_id' => $whitelistEntry->id,
         ]);
 

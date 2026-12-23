@@ -53,6 +53,8 @@ Route::prefix('webhooks/cloudonix')->middleware('log.callflow')->group(function 
 
 use App\Http\Controllers\Voice\AlbsFollowThroughController;
 use App\Http\Controllers\Voice\AmdActionController;
+use App\Http\Controllers\Voice\AttendedTransferController;
+use App\Http\Controllers\Voice\CallOriginationCallbackController;
 use App\Http\Controllers\Voice\CallTransferController;
 use App\Http\Controllers\Voice\CampaignRouteController;
 use App\Http\Controllers\Voice\QueueConferenceController;
@@ -70,8 +72,14 @@ Route::prefix('voice')->middleware(['log.callflow', 'log.voice'])->group(functio
 
     // IVR digit input callback
     Route::post('/ivr-input', [VoiceRoutingController::class, 'handleIvrInput'])
-        ->middleware(['voice.webhook.auth'])
+        ->middleware(['voice.webhook.auth', 'origination.category'])
         ->name('voice.ivr-input');
+
+    // API-originated calls: authenticated by a purpose-bound HMAC signed URL, not the voice bearer token
+    Route::post('/call-origination/connect', [CallOriginationCallbackController::class, 'connect'])
+        ->name('voice.call-origination-connect');
+    Route::post('/call-origination/status', [CallOriginationCallbackController::class, 'status'])
+        ->name('voice.call-origination-status');
 
     // Voice routing health check
     Route::get('/health', [VoiceRoutingController::class, 'health'])
@@ -90,7 +98,7 @@ Route::prefix('voice')->middleware(['log.callflow', 'log.voice'])->group(functio
 Route::prefix('callbacks')->middleware(['log.callflow', 'log.voice'])->group(function (): void {
     // Ring group callback for sequential routing (round robin, priority, etc.)
     Route::post('/voice/ring-group-callback', [VoiceRoutingController::class, 'handleRingGroupCallback'])
-        ->middleware(['voice.webhook.auth'])
+        ->middleware(['voice.webhook.auth', 'origination.category'])
         ->name('voice.ring-group-callback');
 
     // Conference room PIN / host PIN digits
@@ -136,6 +144,12 @@ Route::prefix('callbacks')->middleware(['log.callflow', 'log.voice'])->group(fun
     // Blind transfer from the Web Phone: the moved session routes the destination (signed URL, no Bearer auth).
     Route::any('/voice/transfer', CallTransferController::class)
         ->name('voice.transfer');
+
+    // Attended transfer from the Web Phone (signed URLs, no Bearer auth).
+    Route::any('/voice/attended-transfer-consult', [AttendedTransferController::class, 'consult'])
+        ->name('voice.attended-transfer-consult');
+    Route::any('/voice/attended-transfer-caller', [AttendedTransferController::class, 'caller'])
+        ->name('voice.attended-transfer-caller');
 
     // Answered auto-dialer call routed to a ring group or call queue (signed URL, no Bearer auth).
     Route::any('/voice/campaign-route', CampaignRouteController::class)

@@ -43,11 +43,11 @@ class OutboundWhitelistMatchingTest extends TestCase
         $outboundWhitelist = OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1555',
+            'destination_prefix' => '+1202',
             'outbound_trunk_name' => 'us_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -68,7 +68,7 @@ class OutboundWhitelistMatchingTest extends TestCase
             'outbound_trunk_name' => 'us_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -82,11 +82,11 @@ class OutboundWhitelistMatchingTest extends TestCase
         $entry = OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1-555 12',
+            'destination_prefix' => '+1-202 55',
             'outbound_trunk_name' => 'us_trunk',
         ]);
 
-        $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, '+15551234567']);
+        $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, '+12025551234']);
 
         $this->assertSame($entry->id, $result?->id);
     }
@@ -99,11 +99,11 @@ class OutboundWhitelistMatchingTest extends TestCase
         OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1555',
+            'destination_prefix' => '+1202',
             'outbound_trunk_name' => 'us_trunk',
         ]);
 
-        $destinationNumber = '+441234567890'; // UK number, doesn't match +1555
+        $destinationNumber = '+441234567890'; // UK number, doesn't match +1202
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -126,18 +126,18 @@ class OutboundWhitelistMatchingTest extends TestCase
         $specificTrunk = OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1555',
+            'destination_prefix' => '+1202',
             'outbound_trunk_name' => 'us_specific_trunk',
         ]);
 
         OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+15551',
+            'destination_prefix' => '+12025',
             'outbound_trunk_name' => 'us_very_specific_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -155,11 +155,11 @@ class OutboundWhitelistMatchingTest extends TestCase
         OutboundWhitelist::factory()->create([
             'organization_id' => $this->otherOrganization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1555',
+            'destination_prefix' => '+1202',
             'outbound_trunk_name' => 'other_org_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -175,24 +175,24 @@ class OutboundWhitelistMatchingTest extends TestCase
         $firstTrunk = OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1555',
+            'destination_prefix' => '+1202',
             'outbound_trunk_name' => 'first_trunk',
         ]);
 
         OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'Canada',
-            'destination_prefix' => '+1555',
+            'destination_prefix' => '+1202',
             'outbound_trunk_name' => 'second_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
         // Should return the first matching entry (order depends on database)
         $this->assertInstanceOf(OutboundWhitelist::class, $result);
-        $this->assertEquals('+1555', $result->destination_prefix);
+        $this->assertEquals('+1202', $result->destination_prefix);
     }
 
     /**
@@ -207,7 +207,7 @@ class OutboundWhitelistMatchingTest extends TestCase
             'outbound_trunk_name' => 'empty_prefix_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -228,7 +228,7 @@ class OutboundWhitelistMatchingTest extends TestCase
             'outbound_trunk_name' => 'null_prefix_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -275,11 +275,11 @@ class OutboundWhitelistMatchingTest extends TestCase
         OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1 555',
+            'destination_prefix' => '+1 202',
             'outbound_trunk_name' => 'us_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -297,14 +297,14 @@ class OutboundWhitelistMatchingTest extends TestCase
         OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1555123',
+            'destination_prefix' => '+1202555',
             'outbound_trunk_name' => 'very_specific_trunk',
         ]);
 
         OutboundWhitelist::factory()->create([
             'organization_id' => $this->organization->id,
             'destination_country' => 'US',
-            'destination_prefix' => '+1555',
+            'destination_prefix' => '+1202',
             'outbound_trunk_name' => 'general_trunk',
         ]);
 
@@ -315,7 +315,7 @@ class OutboundWhitelistMatchingTest extends TestCase
             'outbound_trunk_name' => 'broad_trunk',
         ]);
 
-        $destinationNumber = '+15551234567';
+        $destinationNumber = '+12025551234';
 
         $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, $destinationNumber]);
 
@@ -355,7 +355,7 @@ class OutboundWhitelistMatchingTest extends TestCase
         $this->assertEquals('israel_calling_code_trunk', $result->outbound_trunk_name);
 
         // Test US number doesn't match +44
-        $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, '+15551234567']);
+        $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, '+12025551234']);
         $this->assertNull($result);
     }
 
@@ -390,12 +390,12 @@ class OutboundWhitelistMatchingTest extends TestCase
         $this->assertEquals('israel_plus_trunk', $result->outbound_trunk_name);
 
         // Test US number with + matches 1
-        $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, '+15551234567']);
+        $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, '+12025551234']);
         $this->assertInstanceOf(OutboundWhitelist::class, $result);
         $this->assertEquals('us_no_plus_trunk', $result->outbound_trunk_name);
 
         // Test US number without + matches 1
-        $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, '15551234567']);
+        $result = $this->invokePrivateMethod('findOutboundWhitelistEntry', [$this->organization->id, '12025551234']);
         $this->assertInstanceOf(OutboundWhitelist::class, $result);
         $this->assertEquals('us_no_plus_trunk', $result->outbound_trunk_name);
     }

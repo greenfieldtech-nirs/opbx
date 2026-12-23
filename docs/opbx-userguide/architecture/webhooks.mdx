@@ -84,13 +84,13 @@ Status and CDR webhooks are asynchronous notifications. OPBX acknowledges them w
 - Fallback: If `domain_requests_api_key` is empty, the request is accepted without a token and logged as `webhook.unauthenticated`. Set `CLOUDONIX_WEBHOOK_REQUIRE_AUTH=true` to reject such requests once every organization has a key (`php artisan cloudonix:provision-webhook-keys`).
 - Error format: JSON (`{"error": "Unauthorized - ..."}`)
 
-The middleware extracts the domain from:
+The middleware reads the request input (JSON or form body plus query string; the body wins, and a body with another content type is not read) and extracts the domain from:
 
 1. `payload.domain`
 2. `payload.owner.domain.name`
 3. `payload.owner.domain.uuid`
 
-It then looks up the organization via `CloudonixSettings` by `domain_name`, then by `domain_uuid` (when the value looks like a UUID), then by `owner.domain.uuid`. A payload with no domain returns 400 `Bad Request - Missing domain parameter`; an unknown domain returns 401 `Unauthorized - Unknown domain`. A key that is configured but missing or wrong in the request returns 401 `Unauthorized - Bearer token required` or `Unauthorized - Invalid Bearer token`.
+It then looks up the organization via `CloudonixSettings` by `domain_name`, then by `domain_uuid` (when the value looks like a UUID), then by `owner.domain.uuid`. A request with no domain, or a non-string one, returns 400 `Bad Request - Missing domain parameter`; an unknown domain returns 401 `Unauthorized - Unknown domain`. A key that is configured but missing or wrong in the request returns 401 `Unauthorized - Bearer token required` or `Unauthorized - Invalid Bearer token`.
 
 ### Status / CDR Endpoints
 

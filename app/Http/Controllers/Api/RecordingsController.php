@@ -267,13 +267,13 @@ class RecordingsController extends Controller
     public function secureDownload(Request $request): BinaryFileResponse|StreamedResponse|JsonResponse
     {
         // Security improvement: Accept token from Authorization header (preferred)
-        // Fall back to query parameter for backwards compatibility
+        // Query fallback stays: media consumers (Cloudonix IVR audio fetches, browser Audio()) cannot send headers (owner decision 2026-12-12)
         $token = $request->bearerToken() ?? $request->query('token');
 
         if (! $token) {
             return response()->json([
                 'error' => 'Access token required',
-                'message' => 'Provide token via Authorization header (Bearer token) or query parameter (?token=xxx)',
+                'message' => 'Provide token via Authorization header (Bearer token)',
             ], 401);
         }
 

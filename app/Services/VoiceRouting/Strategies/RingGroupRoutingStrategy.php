@@ -20,14 +20,25 @@ use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CloudonixSettingsResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\AlbsDistributionService;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use App\Services\VoiceRouting\RingGroupConferenceService;
+use App\Services\VoiceRouting\RingGroupSwitchCap;
 use App\Services\VoiceRouting\VoiceRoutingManager;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
 
 class RingGroupRoutingStrategy implements RoutingStrategy
 {
+    private const VISITED_RING_GROUPS_ATTRIBUTE = 'visited_ring_group_ids';
+
+    // Groups whose Forward member already hopped to another extension in this request; kept apart from the
+    // visited list because marking a group visited at the hop would make its own later fallback hang up.
+    private const FORWARD_HOP_RING_GROUPS_ATTRIBUTE = 'forward_hop_ring_group_ids';
+
+    public function __construct(private readonly ForwardTargetPolicy $forwardPolicy) {}
+
     /**
      * Generate a callback URL for ring group follow-through/fallback.
      *
@@ -105,6 +116,14 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             }
         }
 
+        // The attempt and rr_start in a callback belong to the group that built the URL: a group reached
+        // through another group's fallback starts at its own first member.
+        $callbackGroupId = $request->input('ring_group_id');
+        if ($callbackGroupId !== null && (int) $callbackGroupId !== $ringGroup->id) {
+            $attempt = 0;
+            $request->merge(['rr_start' => null]);
+        }
+
         // For simultaneous ring groups, if this is a callback (all targets failed),
         // immediately trigger fallback instead of re-dialing
         if ($ringGroup->strategy === StrategyEnum::SIMULTANEOUS && $callbackType === 'ring_group_fallback') {
@@ -144,6 +163,15 @@ class RingGroupRoutingStrategy implements RoutingStrategy
                     'member_extension_number' => $member->extension_number,
                 ]);
 
+                continue;
+            }
+
+            // The offer hands the stored value to the provider as is, so only a strict E.164 number may pass.
+            if ($member->type === ExtensionType::FORWARD && ! $this->forwardPolicy->allowsRawDialAtDial(
+                (int) $ringGroup->organization_id,
+                (string) $destination,
+                $this->forwardLogContext($ringGroup, $member),
+            )) {
                 continue;
             }
 
@@ -261,6 +289,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             record: $recording->record,
             recordingStatusCallback: $recording->recordingStatusCallback,
         );
+        $builder->endCallAfterDial(true);
 
         return $builder->toResponse();
     }
@@ -306,7 +335,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
         Log::info('RingGroupRoutingStrategy: Handling forward extension member', [
             'ring_group_id' => $ringGroup->id,
             'member_extension_number' => $member->extension_number,
-            'forward_to' => $forwardTo,
+            'forward_to' => PhoneNumberMask::mask($forwardTo),
             'attempt' => $attempt,
         ]);
 
@@ -320,29 +349,23 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             return $this->tryNextMemberOrFallback($ringGroup, $request, $attempt);
         }
 
+        // A SIP address, or an outside number no whitelist rule matches, is never dialed: next member.
+        if (! $this->forwardPolicy->allowsAtDial(
+            (int) $ringGroup->organization_id,
+            (string) $forwardTo,
+            $this->forwardLogContext($ringGroup, $member),
+        )) {
+            return $this->tryNextMemberOrFallback($ringGroup, $request, $attempt);
+        }
+
         // Generate callback URL for fallback/next attempt handling
         $nextAttempt = $attempt + 1;
         $callbackUrl = $this->getRingGroupCallbackUrl($ringGroup, $request, $nextAttempt);
 
         $recording = $this->resolveRecording($request);
 
-        // Check if forwardTo is a SIP URI
-        if (str_starts_with(strtolower($forwardTo), 'sip:')) {
-            // Dial the SIP URI directly with action callback
-            $builder = new CxmlBuilder;
-            $builder->dial(
-                $forwardTo,
-                $ringGroup->timeout ?? 20,
-                $callbackUrl,
-                record: $recording->record,
-                recordingStatusCallback: $recording->recordingStatusCallback,
-            );
-
-            return $builder->toResponse();
-        }
-
         // Check if forwardTo is an E.164 phone number
-        if (preg_match('/^\+[1-9]\d{1,14}$/', $forwardTo)) {
+        if ($this->forwardPolicy->isDialableE164((string) $forwardTo)) {
             // Dial the phone number directly with action callback
             $builder = new CxmlBuilder;
             $builder->dial(
@@ -352,6 +375,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
                 record: $recording->record,
                 recordingStatusCallback: $recording->recordingStatusCallback,
             );
+            $builder->endCallAfterDial(true);
 
             return $builder->toResponse();
         }
@@ -365,7 +389,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             Log::warning('RingGroupRoutingStrategy: Forward destination extension not found', [
                 'ring_group_id' => $ringGroup->id,
                 'member_extension_number' => $member->extension_number,
-                'forward_to' => $forwardTo,
+                'forward_to' => PhoneNumberMask::mask((string) $forwardTo),
             ]);
 
             return $this->tryNextMemberOrFallback($ringGroup, $request, $attempt);
@@ -375,17 +399,46 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             Log::warning('RingGroupRoutingStrategy: Forward destination extension is inactive', [
                 'ring_group_id' => $ringGroup->id,
                 'member_extension_number' => $member->extension_number,
-                'forward_to' => $forwardTo,
+                'forward_to' => PhoneNumberMask::mask((string) $forwardTo),
             ]);
 
             return $this->tryNextMemberOrFallback($ringGroup, $request, $attempt);
         }
 
-        // Route to the target extension using proper routing strategy
-        $destination = ['extension' => $targetExtension];
-        $voiceRoutingManager = app(VoiceRoutingManager::class);
+        // A group already on this hop path (self or mutual loop) skips the member instead of recursing.
+        $hopped = $request->attributes->get(self::FORWARD_HOP_RING_GROUPS_ATTRIBUTE, []);
+        if (in_array($ringGroup->id, $hopped, true)) {
+            Log::warning('RingGroupRoutingStrategy: Forward member hop skipped, ring group already on the hop path', [
+                'ring_group_id' => $ringGroup->id,
+                'member_extension_number' => $member->extension_number,
+            ]);
 
-        return $voiceRoutingManager->executeStrategy($targetExtension->type, $request, new DidNumber, $destination);
+            return $this->tryNextMemberOrFallback($ringGroup, $request, $attempt);
+        }
+        $request->attributes->set(self::FORWARD_HOP_RING_GROUPS_ATTRIBUTE, [...$hopped, $ringGroup->id]);
+
+        if ($this->switchCapReached($targetExtension, $ringGroup, $request)) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+
+        return app(VoiceRoutingManager::class)->executeForExtension($targetExtension, $request);
+    }
+
+    /** A hand-over to a ring group or call queue extension counts as one switch of the call; other extension types do not. */
+    private function switchCapReached(Extension $target, RingGroup $from, Request $request): bool
+    {
+        return in_array($target->type, [ExtensionType::RING_GROUP, ExtensionType::QUEUE], true)
+            && ! app(RingGroupSwitchCap::class)->allows($from->organization_id, $request);
+    }
+
+    /** @return array<string, mixed> */
+    private function forwardLogContext(RingGroup $ringGroup, Extension $member): array
+    {
+        return [
+            'source' => 'ring_group_member',
+            'ring_group_id' => $ringGroup->id,
+            'member_extension_number' => $member->extension_number,
+        ];
     }
 
     /**
@@ -393,27 +446,19 @@ class RingGroupRoutingStrategy implements RoutingStrategy
      */
     private function tryNextMemberOrFallback(RingGroup $ringGroup, Request $request, int $attempt): Response
     {
-        $members = $ringGroup->getMembers();
-        $memberCount = $members->count();
-        $nextAttempt = $attempt + 1;
-
-        if ($nextAttempt >= $memberCount) {
-            Log::info('RingGroupRoutingStrategy: No more members to try, falling back', [
-                'ring_group_id' => $ringGroup->id,
-                'current_attempt' => $attempt,
-                'next_attempt' => $nextAttempt,
-                'member_count' => $memberCount,
-            ]);
-
-            return $this->handleFallback($ringGroup, $request);
-        }
-
-        // Continue to next member
-        return $this->handleSequential($ringGroup, $request, $nextAttempt);
+        // handleSequential falls back itself once members * ring_turns attempts are used up.
+        return $this->handleSequential($ringGroup, $request, $attempt + 1);
     }
 
     public function handleFallback(RingGroup $ringGroup, Request $request): Response
     {
+        // A group reached again by its own fallbacks within one webhook ends in a hangup, not another round.
+        $visited = $request->attributes->get(self::VISITED_RING_GROUPS_ATTRIBUTE, []);
+        if (in_array($ringGroup->id, $visited, true)) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+        $request->attributes->set(self::VISITED_RING_GROUPS_ATTRIBUTE, [...$visited, $ringGroup->id]);
+
         $fallbackAction = $ringGroup->fallback_action;
 
         Log::info('RingGroupRoutingStrategy: Executing fallback action', [
@@ -490,14 +535,12 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             'extension_type' => $fallbackExtension->type->value,
         ]);
 
-        // Use the same routing logic as normal extension dialing
-        // This ensures all extension types (user, ai_assistant, conference, etc.) work correctly
-        $destination = ['extension' => $fallbackExtension];
+        if ($this->switchCapReached($fallbackExtension, $ringGroup, $request)) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
 
-        // Get the VoiceRoutingManager instance and delegate to it
-        $voiceRoutingManager = app(VoiceRoutingManager::class);
-
-        return $voiceRoutingManager->executeStrategy($fallbackExtension->type, $request, new DidNumber, $destination);
+        // Resolves the extension's own destination, so ring group, IVR, queue and conference extensions work too.
+        return app(VoiceRoutingManager::class)->executeForExtension($fallbackExtension, $request);
     }
 
     private function handleFallbackRingGroup(RingGroup $ringGroup, Request $request): Response
@@ -514,6 +557,10 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             ->first();
 
         if (! $fallbackRingGroup || ! $fallbackRingGroup->isActive()) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+
+        if (! app(RingGroupSwitchCap::class)->allows($ringGroup->organization_id, $request)) {
             return $this->handleFallbackHangup($ringGroup);
         }
 
@@ -610,6 +657,10 @@ class RingGroupRoutingStrategy implements RoutingStrategy
             ->first();
 
         if (! $callQueue || ! $callQueue->isActive()) {
+            return $this->handleFallbackHangup($ringGroup);
+        }
+
+        if (! app(RingGroupSwitchCap::class)->allows($ringGroup->organization_id, $request)) {
             return $this->handleFallbackHangup($ringGroup);
         }
 

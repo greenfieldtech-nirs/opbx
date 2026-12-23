@@ -48,8 +48,8 @@ class QueueCallbackRequest extends FormRequest
             'call_id' => ['nullable', 'string', 'max:255'],
             'session_data' => ['nullable', 'string', 'max:2000'],
             // Permissive: Cloudonix sends statuses outside the dial-callback set
-            // (e.g. "in-progress" on poll redirects). Only busy/no-answer/failed
-            // are acted upon, in QueueDialCallbackController.
+            // (e.g. "in-progress" on poll redirects). The dial callback does not
+            // branch on it: DialMediaDuration decides whether a dial bridged.
             'CallStatus' => ['nullable', 'string', 'max:20'],
             '_organization_id' => ['nullable', 'integer', 'min:1'],
         ];

@@ -14,7 +14,11 @@ use App\Services\AutoDialer\AutoDialerCloudonixService;
 use App\Services\PhoneNumberService;
 use App\Services\VoiceRouting\OutboundRoutingService;
 use Carbon\Carbon;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -156,23 +160,93 @@ class AutoDialerCloudonixServiceTest extends TestCase
         $this->assertNotEquals('Cloudonix not configured for this organization', $result['error']);
     }
 
-    public function test_initiate_call_without_whitelist_trunk(): void
+    public function test_initiate_call_logs_the_destination_masked(): void
+    {
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+            $logged[] = $event->message.' '.json_encode($event->context);
+        });
+        Http::fake(['*' => Http::response(['id' => 'c1', 'token' => 't1'], 200)]);
+        $destination = $this->createDestination(['phone_number' => '+12025550123']);
+        $this->mockOutboundRouting->shouldReceive('findOutboundWhitelistEntry')
+            ->andReturn(new OutboundWhitelist(['outbound_trunk_name' => 'trunk-us']));
+
+        $this->service->initiateCall($this->createCampaign(), $destination, $this->settings, 'https://example.com/webhooks/cloudonix');
+
+        $initiating = array_values(array_filter($logged, fn (string $line) => str_contains($line, 'Initiating call via Cloudonix')));
+        $this->assertCount(1, $initiating);
+        $this->assertStringContainsString('***0123', $initiating[0]);
+        $this->assertStringNotContainsString('12025550123', $initiating[0]);
+    }
+
+    /** @return array<string, array{0: bool}> */
+    public static function trunkPaths(): array
+    {
+        return ['whitelist rule without trunk' => [false], 'trunk from whitelist rule' => [true]];
+    }
+
+    #[DataProvider('trunkPaths')]
+    public function test_initiate_call_info_lines_carry_no_full_destination_or_response_body(bool $ruleMatches): void
+    {
+        $logged = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+            if ($event->level !== 'debug') {
+                $logged[] = $event->message.' '.json_encode($event->context);
+            }
+        });
+        Http::fake(['*' => Http::response(['id' => 'c1', 'token' => 't1', 'echo' => 'to +12025550123 via secret-body'], 200)]);
+        $rule = new OutboundWhitelist(['outbound_trunk_name' => $ruleMatches ? 'trunk-us' : '']);
+        $this->mockOutboundRouting->shouldReceive('findOutboundWhitelistEntry')->andReturn($rule);
+
+        $this->service->initiateCall(
+            $this->createCampaign(),
+            $this->createDestination(['phone_number' => '+12025550123']),
+            $this->settings,
+            'https://example.com/webhooks/cloudonix'
+        );
+
+        $this->assertNotEmpty($logged);
+        foreach ($logged as $line) {
+            $this->assertStringNotContainsString('12025550123', $line);
+            $this->assertStringNotContainsString('secret-body', $line);
+        }
+        $this->assertStringContainsString('***0123', implode("\n", $logged));
+    }
+
+    public function test_initiate_call_error_masks_numbers_in_the_exception_message(): void
+    {
+        Http::fake(['*' => fn () => throw new \RuntimeException('cannot reach +12025550123')]);
+        $this->mockOutboundRouting->shouldReceive('findOutboundWhitelistEntry')
+            ->andReturn(new OutboundWhitelist(['outbound_trunk_name' => 'trunk-us']));
+
+        $result = $this->service->initiateCall(
+            $this->createCampaign(),
+            $this->createDestination(['phone_number' => '+12025550123']),
+            $this->settings,
+            'https://example.com/webhooks/cloudonix'
+        );
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('cannot reach ***0123', $result['error']);
+    }
+
+    public function test_initiate_call_without_matching_whitelist_rule_is_refused_without_provider_request(): void
     {
         $campaign = $this->createCampaign();
         $destination = $this->createDestination();
-        $webhookUrl = 'https://example.com/webhooks/cloudonix';
+        Http::fake();
 
-        // Mock no whitelist entry found
         $this->mockOutboundRouting
             ->shouldReceive('findOutboundWhitelistEntry')
             ->once()
             ->with($this->organization->id, $destination->phone_number)
             ->andReturn(null);
 
-        $result = $this->service->initiateCall($campaign, $destination, $this->settings, $webhookUrl);
+        $result = $this->service->initiateCall($campaign, $destination, $this->settings, 'https://example.com/webhooks/cloudonix');
 
-        // Call should proceed without trunk (let Cloudonix determine)
-        $this->assertNotEquals('Cloudonix not configured for this organization', $result['error']);
+        $this->assertFalse($result['success']);
+        $this->assertSame('not_whitelisted', $result['error']);
+        Http::assertNothingSent();
     }
 
     public function test_initiate_call_whitelist_entry_without_trunk(): void
@@ -250,7 +324,7 @@ class AutoDialerCloudonixServiceTest extends TestCase
             ->shouldReceive('findOutboundWhitelistEntry')
             ->once()
             ->with($this->organization->id, $destination->phone_number)
-            ->andReturn(null);
+            ->andReturn(new OutboundWhitelist(['outbound_trunk_name' => 'twilio-us']));
 
         $this->travelTo(now());
 
@@ -274,7 +348,8 @@ class AutoDialerCloudonixServiceTest extends TestCase
 
     public function test_build_payload_passes_connect_when_as_execute(): void
     {
-        $this->mockOutboundRouting->shouldReceive('findOutboundWhitelistEntry')->andReturn(null);
+        $this->mockOutboundRouting->shouldReceive('findOutboundWhitelistEntry')
+            ->andReturn(new OutboundWhitelist(['outbound_trunk_name' => 'twilio-us']));
         $method = (new \ReflectionClass($this->service))->getMethod('buildPayload');
         $method->setAccessible(true);
 

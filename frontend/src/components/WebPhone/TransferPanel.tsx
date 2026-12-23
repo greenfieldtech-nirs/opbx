@@ -15,7 +15,17 @@ interface TransferPanelProps {
   onTransfer: (destination: string) => Promise<void>;
   onCancel: () => void;
   directoryQueryFn?: () => Promise<WebPhoneDirectoryResponse>;
+  /** The same form for another action on a destination (the conference's "Add to call"). */
+  labels?: { title: string; submit: string; pending: string; form: string; failed: string };
 }
+
+const TRANSFER_LABELS = {
+  title: 'Transfer to',
+  submit: 'Transfer',
+  pending: 'Transferring',
+  form: 'Transfer call',
+  failed: 'The transfer failed.',
+};
 
 /** Extensions whose number starts with, or whose name contains, what was typed. */
 export function matchDirectory(entries: WebPhoneDirectoryEntry[], query: string): WebPhoneDirectoryEntry[] {
@@ -26,14 +36,14 @@ export function matchDirectory(entries: WebPhoneDirectoryEntry[], query: string)
     .slice(0, MAX_SUGGESTIONS);
 }
 
-function errorMessage(error: any): string {
-  return error?.response?.data?.message ?? error?.message ?? 'The transfer failed.';
+function errorMessage(error: any, fallback: string): string {
+  return error?.response?.data?.message ?? error?.message ?? fallback;
 }
 
 /**
  * Blind transfer: type an extension or number, or pick an extension from the suggestions.
  */
-export function TransferPanel({ onTransfer, onCancel, directoryQueryFn }: TransferPanelProps) {
+export function TransferPanel({ onTransfer, onCancel, directoryQueryFn, labels = TRANSFER_LABELS }: TransferPanelProps) {
   const [destination, setDestination] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,15 +64,15 @@ export function TransferPanel({ onTransfer, onCancel, directoryQueryFn }: Transf
     try {
       await onTransfer(destination.trim());
     } catch (e) {
-      setError(errorMessage(e));
+      setError(errorMessage(e, labels.failed));
       setPending(false);
     }
   };
 
   return (
-    <form onSubmit={submit} className="flex w-full max-w-[232px] flex-col gap-2" aria-label="Transfer call">
+    <form onSubmit={submit} className="flex w-full max-w-[232px] flex-col gap-2" aria-label={labels.form}>
       <label htmlFor="webphone-transfer-destination" className="text-sm font-medium">
-        Transfer to
+        {labels.title}
       </label>
       <Input
         id="webphone-transfer-destination"
@@ -104,7 +114,7 @@ export function TransferPanel({ onTransfer, onCancel, directoryQueryFn }: Transf
           Cancel
         </Button>
         <Button type="submit" size="sm" className="flex-1" disabled={!valid || pending}>
-          {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Transferring" /> : 'Transfer'}
+          {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-label={labels.pending} /> : labels.submit}
         </Button>
       </div>
     </form>

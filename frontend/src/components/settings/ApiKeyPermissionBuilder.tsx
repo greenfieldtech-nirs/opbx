@@ -25,6 +25,9 @@ interface ApiKeyPermissionBuilderProps {
 
 type Selection = 'none' | ApiKeyPermissionLevel;
 
+/** Resources the bulk buttons never grant; each is granted only through its own select. */
+const EXPLICIT_GRANT_ONLY = new Set(['call-originations', 'call-originations-external']);
+
 const ACRONYMS = new Set(['ai', 'ivr']);
 
 /** "business-hours" -> "Business Hours", "ivr-menus" -> "IVR Menus" */
@@ -63,7 +66,11 @@ export function ApiKeyPermissionBuilder({
       onChange([]);
       return;
     }
-    onChange(resources.map((resource) => ({ resource, level: selection })));
+    const kept = value.filter((p) => EXPLICIT_GRANT_ONLY.has(p.resource));
+    const granted = resources
+      .filter((resource) => !EXPLICIT_GRANT_ONLY.has(resource))
+      .map((resource) => ({ resource, level: selection }));
+    onChange([...granted, ...kept]);
   };
 
   if (resources.length === 0) {

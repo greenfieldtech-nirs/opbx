@@ -209,6 +209,63 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Click-to-call placement (ADR-0005). Own queue and 2 processes, so a slow dialer or list job
+  # never delays a call being placed. No container_name: replicas need generated names.
+  # No dialer or other worker tokens here on purpose; QUEUE_CONNECTION must be redis (see .env.example).
+  queue-worker-origination:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    labels:
+      - "logging.opbx/collect=true"
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+    # A job can run 20 s; Docker's default 10 s stop would kill it mid-job and leave the row `placing`.
+    stop_grace_period: 30s
+    # --timeout=20 stays above the job's own 15 s limit; --tries=1 because a placement is never retried blindly.
+    command: ["php", "artisan", "queue:work", "redis", "--queue=call-origination", "--sleep=1", "--tries=1", "--timeout=20", "--max-time=3600"]
+    volumes:
+      - ./:/var/www/html
+    environment:
+      - OPCACHE_VALIDATE_TIMESTAMPS=${OPCACHE_VALIDATE_TIMESTAMPS:-1}
+      # Structured JSON logs to stdout for the optional log stack (alloy/loki).
+      - LOG_STACK=${OPBX_LOG_STACK:-single,json}
+      - APP_ENV=${APP_ENV:-production}
+      - APP_DEBUG=${APP_DEBUG:-false}
+      - QUEUE_CONNECTION=redis
+      - DB_CONNECTION=mysql
+      - DB_HOST=mysql
+      - DB_DATABASE=${DB_DATABASE:-opbx}
+      - DB_USERNAME=${DB_USERNAME:-opbx}
+      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - REDIS_HOST=redis
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-null}
+      - RUN_MIGRATIONS=false
+      # Empty on purpose: ./.env is bind-mounted and Laravel would load these tokens from it; a real env var wins (config:cache would undo this).
+      - DIALER_WORKER_API_TOKEN=
+      - DIALER_WORKER_API_TOKEN_SECONDARY=
+      - AMD_WORKER_API_TOKEN=
+      - ACD_WORKER_API_TOKEN=
+    depends_on:
+      app:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - opbx
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'artisan queue:work' > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
   scheduler:
     build:
       context: .

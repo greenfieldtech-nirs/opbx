@@ -28,9 +28,10 @@ jobs:
   php-tests:
     runs-on: ubuntu-latest
     # Ephemeral service containers: the suite never touches a real database or Redis.
+    # From Amazon's copy of the official images: Docker Hub refuses GitHub's shared machines at times (429).
     services:
       mysql:
-        image: mysql:8.4
+        image: public.ecr.aws/docker/library/mysql:8.4
         env:
           MYSQL_ROOT_PASSWORD: ci-root
           MYSQL_DATABASE: opbx_test
@@ -41,7 +42,7 @@ jobs:
           --health-cmd="mysqladmin ping -h localhost"
           --health-interval=5s --health-timeout=5s --health-retries=20
       redis:
-        image: redis:7-alpine
+        image: public.ecr.aws/docker/library/redis:7-alpine
         ports: ["6379:6379"]
         options: >-
           --health-cmd="redis-cli ping"
@@ -63,6 +64,12 @@ jobs:
       # Empty .env: dotenv's suppressed read of a missing file is reported as a warning on every test.
       - run: touch .env
       - run: php -d memory_limit=1024M artisan test
+      # T-030 concurrency lane: the group the default run excludes, on the same MySQL/Redis services.
+      # Runs even when the default suite fails, so one push shows both results.
+      - name: Concurrency lane
+        if: success() || failure()
+        timeout-minutes: 5
+        run: php -d memory_limit=1024M artisan test --group=concurrency
 
   frontend:
     runs-on: ubuntu-latest

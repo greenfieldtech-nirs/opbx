@@ -183,7 +183,7 @@ paths:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:
@@ -207,6 +207,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':
@@ -354,7 +359,7 @@ paths:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:
@@ -375,6 +380,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':
@@ -488,7 +498,7 @@ paths:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:
@@ -509,6 +519,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':

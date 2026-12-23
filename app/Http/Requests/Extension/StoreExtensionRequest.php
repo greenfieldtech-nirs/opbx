@@ -11,6 +11,7 @@ use App\Models\AiAssistantLoadBalancer;
 use App\Models\CallQueue;
 use App\Models\DidNumber;
 use App\Models\User;
+use App\Rules\NotSipForwardTarget;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
@@ -127,6 +128,7 @@ class StoreExtensionRequest extends FormRequest
                 'nullable',
                 'string',
                 'max:50',
+                new NotSipForwardTarget,
             ],
         ];
     }

@@ -480,6 +480,7 @@ SafeLine first when the WAF is on, then the database, Redis, SeaweedFS and the a
 migrations run), then the rest, and waits until every service is up. It uses the compose files listed in `.env`
 (`COMPOSE_FILE`); `--prod` is only for a hand-made `.env` without it. `./scripts/upgrade.sh` runs the same thing.
 The first start after an upgrade can take several minutes (`UPGRADE_TIMEOUT`, default 1800 seconds).
+On an existing install run `./scripts/update-compose.sh` first: only it adds the new `queue-worker-origination` service (click-to-call) to your `docker-compose.yml`, and `./opbx.sh upgrade` warns when it is missing. `queue:restart` lets each worker finish its current job first, so `queue-worker-long` can keep running old code for up to 2 hours, and "Upgrade complete" can print before the workers have reloaded; this matters after an upgrade whose migration changes job payloads.
 
 When you upgrade to the version with the guided installer:
 
@@ -551,6 +552,7 @@ See [docs/DATABASE-PERSISTENCE.md](docs/DATABASE-PERSISTENCE.md) for full detail
 | `app` | Laravel PHP-FPM application | - |
 | `queue-worker` | Laravel queue processor (`auto-dialer`, `default`) | - |
 | `queue-worker-long` | Long jobs (`auto-dialer-long`: list uploads, hold music) | - |
+| `queue-worker-origination` | Click-to-call placement (`call-origination`), 2 processes | - |
 | `scheduler` | Laravel cron scheduler | - |
 | `dialer-worker` | Go auto-dialer worker | 8181 (loopback, opt-in) |
 | `amd-worker` | Java/Vert.x AMD worker (reached through nginx at `/ws/amd/`) | - |
