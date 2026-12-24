@@ -400,7 +400,7 @@ export default function Register() {
           >
             <div className="relative z-10 flex h-full flex-col justify-center max-w-lg mx-auto p-12 space-y-8">
               <div className="flex items-center justify-center mb-8">
-                <OpbxLogo size={112} className="text-white" markClassName="text-white" />
+                <OpbxLogo size={72} className="text-white" markClassName="text-white" />
               </div>
 
               <div className="space-y-4 text-center">

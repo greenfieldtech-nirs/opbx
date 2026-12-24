@@ -9,7 +9,7 @@ export function FinalCTA() {
     <section className="relative overflow-hidden bg-card/30 border-y border-border py-20 md:py-32">
       <div className="absolute inset-0 bg-[linear-gradient(rgba(60,131,246,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(60,131,246,0.03)_1px,transparent_1px)] bg-[size:60px_60px]" />
       <div className="container mx-auto px-4 text-center relative">
-        <OpbxMark size={96} className="mx-auto mb-8" />
+        <OpbxMark size={76} className="mx-auto mb-8" />
         <h2 className="text-3xl md:text-[2.5rem] md:leading-tight font-bold mb-6 text-foreground">
           Ready to Transform Your Business Communications?
         </h2>

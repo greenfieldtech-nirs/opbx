@@ -4,16 +4,17 @@ import { cn } from '@/lib/utils';
 const VOICE_RING =
   'M60 36V26M69.2 37.8L76.8 19.3M77 43L86.9 33.1M82.2 50.8L108 40.1M84 60H96M82.2 69.2L102.5 77.6M77 77L99.6 99.6M69.2 82.2L75.3 97M60 84V94M50.8 82.2L41.6 104.3M43 77L30.3 89.7M37.8 69.2L10.1 80.7M36 60H24M37.8 50.8L19.3 43.2M43 43L24.6 24.6M50.8 37.8L45.5 24.9';
 
-/** The ring on its own. Keep it at 48px or larger; the favicon has the simpler ring for small sizes. */
-export function OpbxMark({ size = 48, className }: { size?: number; className?: string }) {
+/** The ring on its own, `size` pixels tall. The favicon has a simpler ring for small sizes. */
+export function OpbxMark({ size = 34, className }: { size?: number; className?: string }) {
   return (
     <svg
-      viewBox="0 0 120 120"
-      width={size}
+      // Cropped to the bars, so the ring fills its height.
+      viewBox="6 15 106 93"
       height={size}
+      width={(size * 106) / 93}
       fill="none"
       stroke="currentColor"
-      strokeWidth={size < 64 ? 8 : size < 88 ? 7 : 6}
+      strokeWidth={size < 50 ? 8 : size < 68 ? 7 : 6}
       strokeLinecap="round"
       aria-hidden="true"
       className={cn('shrink-0 text-brand', className)}
@@ -23,18 +24,18 @@ export function OpbxMark({ size = 48, className }: { size?: number; className?: 
   );
 }
 
-/** Ring and wordmark. The wordmark takes the text color around it, so set that for a light or dark background. */
-export function OpbxLogo({ size = 48, className, markClassName }: { size?: number; className?: string; markClassName?: string }) {
+/** Ring and wordmark, both `size` pixels tall. The wordmark takes the text color around it. */
+export function OpbxLogo({ size = 34, className, markClassName }: { size?: number; className?: string; markClassName?: string }) {
   return (
     <span
       role="img"
       aria-label="OPBX"
-      // The gap is as tall as the O (0.7em in Sora).
-      className={cn('inline-flex items-center gap-[0.7em] font-display font-extrabold leading-none tracking-[-0.02em]', className)}
-      style={{ fontSize: size * 0.65 }}
+      className={cn('inline-flex items-center font-display font-extrabold leading-none tracking-[-0.02em]', className)}
+      // Sora's O is 0.772em tall and sits 0.026em above the middle of its line.
+      style={{ fontSize: size / 0.772, gap: size * 0.22 }}
     >
       <OpbxMark size={size} className={markClassName} />
-      OPBX
+      <span className="relative top-[0.026em]">OPBX</span>
     </span>
   );
 }

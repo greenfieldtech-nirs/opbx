@@ -56,6 +56,25 @@ Your team does the talking, OPBX does the dialing. Your next customers are on a 
 - **Put Answers to Work**: Reach people while they are on the line. Answered calls go straight to an AI agent, a ring group or a call queue, and OPBX can wait for a free agent before it dials the next number. Result: more talking, less waiting.
 - **Improve as You Go**: See what works while there is still time to act. Watch results live, pause and resume when you like, rotate your caller IDs, and let OPBX retry busy and unanswered numbers later. Result: more answers from the same list.
 
+## Built for developers: architected by developers, built by AI
+
+OPBX itself was built this way: developers design it, AI writes the code, and tests keep it honest. Your next feature can be built the same way.
+
+- **Your AI Knows the Way**: Open the project in Claude Code, Codex or Cursor and describe your feature. Developers set the architecture and wrote it down for AI, with a guide and a map of every module, so your agent follows the design instead of guessing. Result: start building on day one.
+- **Vibe Code Without Fear**: Try the bold idea. About 500 test files cover the system, and tests and code checks run on every pull request, so you and your AI find a mistake before your callers do. Result: mistakes caught before callers notice.
+- **Share What You Build**: Fork OPBX, build what your business needs, and keep it or give it back. Send a pull request, get a review from the maintainers, and your feature can ship to everyone who runs OPBX. Result: your name in the project.
+
+### Open source, down to the last line
+
+A phone system is too important to rent on someone else's terms. OPBX is MIT licensed, with no paid edition and no locked features. What you see on [GitHub](https://github.com/greenfieldtech-nirs/OPBX) is the whole product.
+
+- **Read it**: Every line is public, so you never have to trust a black box with your calls.
+- **Run it**: On your own server, with your own data, for as many users as you like.
+- **Change it**: Add, replace or remove anything. You need no permission and no roadmap vote.
+- **Keep it**: The MIT license lets you use, sell and share your version, with no lock-in.
+
+Stack: Laravel, React, TypeScript, Go, Java, Node.js, MySQL, Redis and Docker. Cloudonix carries the calls, so you write features, not SIP code.
+
 ## Pricing
 
 Start free. Choose self-hosted control or managed cloud convenience. Cloudonix usage is billed separately.

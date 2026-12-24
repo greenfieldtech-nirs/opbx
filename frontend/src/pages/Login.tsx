@@ -105,7 +105,7 @@ export default function Login() {
                             <div className="relative z-10 max-w-lg mx-auto space-y-8">
                                 {/* Logo */}
                                 <div className="flex items-center justify-center mb-8">
-                                    <OpbxLogo size={112} className="text-white" markClassName="text-white"/>
+                                    <OpbxLogo size={72} className="text-white" markClassName="text-white"/>
                                 </div>
 
                                 {/* Welcome Message */}

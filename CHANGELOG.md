@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-24 (Home page: Built for Developers)
+
+The "Built for Developers" section is now "Architected by Developers, Built by AI": three animated cards on building features with AI, and a panel on what open source means for OPBX.
+
 ### Changed - 2026-12-24 (New logo and brand design)
 
-OPBX has a new logo: the "voice ring" mark with the OPBX wordmark, used in the app sidebar, the login and register pages, the browser icon and the public pages. The public pages also follow the new brand book: Sora headlines, Inter text, IBM Plex Mono labels, a charcoal background and a slightly deeper blue on buttons.
+OPBX has a new logo: the "voice ring" mark with the OPBX wordmark, used in the app sidebar, the login and register pages, the browser and home-screen icons and the public pages. The ring and the letters are the same height and sit close together. The public pages also follow the new brand book: Sora headlines, Inter text, IBM Plex Mono labels, a charcoal background and a slightly deeper blue on buttons.
 
 ### Added - 2026-12-24 (Home page: enlarge a gallery screenshot)
 
