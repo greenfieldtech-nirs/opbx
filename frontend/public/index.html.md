@@ -14,6 +14,14 @@ OPBX is an open-source business phone system and call center, built for AI and h
 - **AI Runs the System**: The built-in MCP server gives Claude, Codex and other AI tools 112 tools to work with. Ask for a change in plain language. Risky actions need a second, confirming step.
 - **Humans Stay in Charge**: Your team gets a complete phone system and call center, all managed from a web interface. Supervisors can listen in, whisper or join a live call.
 
+## Built different
+
+Most phone systems make you choose between proven and modern. OPBX is designed by experts and built with AI, so your business gets both.
+
+- **Human Architected**: Trust your calls to people who know phone systems. Architects with decades of telecom experience decide how OPBX scales, stays secure, and keeps working, so your customers are never the test. Result: a foundation you can rely on.
+- **Vibe Coded**: Get the features you need sooner. Our team builds with AI at its side, so a good idea becomes a working feature faster, and people and automated tests check the work along the way. Result: faster progress, with checks built in.
+- **AI Coding Ready**: Make the phone system fit your business, not the other way round. The code is open and documented for AI tools like Claude and Codex, so you can add what you need without waiting for a vendor. Result: your phone system, your rules.
+
 ## Features
 
 - **AI Voice Agents**: Give callers an answer day and night without adding headcount. Connect voice agents from more than 70 platforms, or host your own with Dograh, and let them take the routine calls while your team handles the ones that need a person.

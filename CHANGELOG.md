@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-24 (Home page: Built Different)
+
+The "Built Different" section now explains what each strength means for the customer, with the same animated cards as "How It Works".
+
 ### Changed - 2026-12-24 (Home page: How It Works)
 
 The "How It Works" section now sells the three steps from sign-up to answered calls, each with an animated scene that plays in turn.

@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HowItWorks } from '../HowItWorks';
+import { steps } from '../HowItWorks';
+import { StoryCards } from '../StoryCards';
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('HowItWorks', () => {
-  it('plays the steps one after another and starts again', () => {
+describe('StoryCards', () => {
+  it('plays the cards one after another and starts again', () => {
     vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
-    render(<HowItWorks />, { wrapper: MemoryRouter });
+    render(<StoryCards cards={steps} />);
     const cards = screen.getAllByRole('listitem');
     const playing = () => cards.findIndex((card) => card.className.includes('playing'));
     // jsdom has no AnimationEvent, so React listens for the prefixed name there.

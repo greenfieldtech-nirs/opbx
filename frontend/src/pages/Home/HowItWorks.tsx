@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Rocket } from 'lucide-react';
+import { ArrowRight, Rocket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
 import { ConnectScene, LiveScene, StartScene } from './HowItWorksScenes';
-import styles from './HowItWorks.module.css';
+import { type StoryCard, StoryCards } from './StoryCards';
 
-export const steps = [
+export const steps: StoryCard[] = [
   {
     title: 'Start Free Today',
     description:
@@ -31,20 +29,6 @@ export const steps = [
 ];
 
 export function HowItWorks() {
-  const [active, setActive] = useState(0);
-  const listRef = useRef<HTMLOListElement>(null);
-
-  // The steps play only while on screen; CSS does the rest.
-  useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const observer = new IntersectionObserver((entries) =>
-      list.classList.toggle(styles.paused, !entries[entries.length - 1].isIntersecting)
-    );
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, []);
-
   return (
     <section id="how-it-works" className="container mx-auto px-4 py-20 md:py-32">
       <div className="text-center mb-16">
@@ -60,40 +44,7 @@ export function HowItWorks() {
         </p>
       </div>
 
-      <ol ref={listRef} className={cn('grid grid-cols-1 lg:grid-cols-3 gap-8 max-w-7xl mx-auto', styles.paused)}>
-        {steps.map(({ title, description, result, Scene }, i) => (
-          <li
-            key={title}
-            onMouseEnter={() => setActive(i)}
-            className={cn(
-              'flex flex-col overflow-hidden rounded-2xl border bg-card transition-[border-color,box-shadow] duration-500',
-              i === active ? `${styles.playing} border-primary shadow-xl shadow-primary/20` : 'border-border',
-              i < active && styles.done
-            )}
-          >
-            <div className="h-1.5 bg-primary/15">
-              {/* The bar is the clock: when it is full, the next step plays. */}
-              <div className={`${styles.bar} h-full bg-primary`} onAnimationEnd={() => setActive((i + 1) % steps.length)} />
-            </div>
-            <div className="border-b border-border bg-background/40 p-4">
-              <Scene />
-            </div>
-            <div className="flex grow flex-col p-6 md:p-8">
-              <h3 className="mb-3 flex items-center gap-3 text-3xl font-bold text-foreground">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-2xl text-primary-foreground">
-                  {i + 1}
-                </span>
-                {title}
-              </h3>
-              <p className="mb-6 text-xl text-muted-foreground">{description}</p>
-              <p className="mt-auto flex items-center gap-3 border-t border-border pt-5 text-xl font-bold text-foreground">
-                <CheckCircle2 className="h-6 w-6 shrink-0 text-green-400" />
-                {result}
-              </p>
-            </div>
-          </li>
-        ))}
-      </ol>
+      <StoryCards cards={steps} />
 
       <div className="mt-12 text-center">
         <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
