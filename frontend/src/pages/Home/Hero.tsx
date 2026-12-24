@@ -18,25 +18,26 @@ export function Hero() {
       <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:60px_60px]" />
       <div className="container mx-auto px-4 py-24 md:py-32 relative">
         <div className="grid grid-cols-1 lg:grid-cols-[60%_minmax(0,1fr)] min-[112.5rem]:grid-cols-[56%_minmax(0,1fr)] gap-12 items-center">
+          {/* On wide screens the text is sized to stand 80% as tall as the animation. */}
           <div className="text-center lg:text-left">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 backdrop-blur-sm mb-6">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ring-pulse absolute inline-flex h-full w-full rounded-full bg-primary" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
               </span>
-              <span className="text-xl font-medium text-muted-foreground">AI-First Open Source PBX Platform</span>
+              <span className="text-xl min-[112.5rem]:text-2xl font-medium text-muted-foreground">AI-First Open Source PBX Platform</span>
             </div>
 
-            <h1 className="text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight mb-6 text-foreground leading-[1.1]">
+            <h1 className="text-5xl md:text-6xl lg:text-7xl min-[112.5rem]:text-[6.375rem] font-bold tracking-tight mb-6 text-foreground leading-[1.1]">
               AI Voice Agents Meet
               <br />
               <span className="text-primary">Open-Source PBX</span>
             </h1>
-            <p className="text-xl md:text-3xl text-muted-foreground mb-10 max-w-3xl mx-auto lg:mx-0 leading-relaxed">
+            <p className="text-xl md:text-3xl min-[112.5rem]:text-[2.375rem] text-muted-foreground mb-10 max-w-3xl min-[112.5rem]:max-w-none mx-auto lg:mx-0 leading-relaxed">
               Build, deploy, and manage your business phone system with AI-powered voice agents, smart
               routing, and real-time monitoring. Built on Cloudonix.
             </p>
-            <div className="flex flex-col sm:flex-row flex-wrap gap-4 justify-center lg:justify-start items-center">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-4 justify-center lg:justify-start items-center min-[112.5rem]:[&>a]:h-14 min-[112.5rem]:[&>a]:text-[1.625rem]">
               <Button size="lg" asChild className="bg-primary text-primary-foreground hover:bg-primary/90 text-2xl h-12 px-8">
                 <Link to="/ui/register">
                   Try For Free
