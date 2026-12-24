@@ -97,7 +97,7 @@ export const features: { icon: typeof Bot; title: string; description: string; s
     icon: BrainCircuit,
     title: 'MCP Server for AI Agents',
     description: '112 tools let Claude, Cursor, and other AI agents manage the PBX via the Model Context Protocol.',
-    status: 'development',
+    status: 'production',
   },
   {
     icon: KeyRound,

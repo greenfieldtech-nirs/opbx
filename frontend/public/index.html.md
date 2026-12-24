@@ -28,7 +28,7 @@ OPBX is an open-source business phone system and call center, built for AI and h
 - **Call Recording**: Automatic recording with secure storage and compliance.
 - **Trunk Management**: Create and manage inbound and outbound SIP trunks, with a built-in configuration cheatsheet.
 - **Web Phone**: Browser-based softphone with dialer, call log, and supervisor coaching.
-- **MCP Server for AI Agents** (in development): 112 tools let Claude, Cursor, and other AI agents manage the PBX via the Model Context Protocol.
+- **MCP Server for AI Agents**: 112 tools let Claude, Cursor, and other AI agents manage the PBX via the Model Context Protocol.
 - **Scoped API Keys**: Fine-grained, per-resource API keys for safe automation and integrations.
 - **Enterprise Security**: RBAC, multi-tenant isolation, inbound blacklist, outbound whitelist, and audit logging.
 
