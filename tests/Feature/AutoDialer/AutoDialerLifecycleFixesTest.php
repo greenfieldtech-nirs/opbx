@@ -105,17 +105,26 @@ final class AutoDialerLifecycleFixesTest extends TestCase
 
     public function test_update_clears_saved_amd_actions_when_sent_as_null(): void
     {
-        $campaign = $this->draftCampaign(['action_voicemail' => 'HANGUP', 'action_human' => 'CONTINUE', 'action_unknown' => 'HANGUP', 'retry_on_voicemail' => true]);
+        $campaign = $this->draftCampaign(['action_voicemail' => 'HANGUP', 'action_unknown' => 'HANGUP', 'retry_on_voicemail' => true]);
 
         $this->actingAs($this->user)->putJson("/api/v1/auto-dialer-campaigns/{$campaign->id}", [
-            'action_voicemail' => null, 'action_human' => null, 'action_unknown' => null, 'retry_on_voicemail' => false,
+            'action_voicemail' => null, 'action_unknown' => null, 'retry_on_voicemail' => false,
         ])->assertOk();
 
         $fresh = $campaign->fresh();
         $this->assertNull($fresh->action_voicemail);
-        $this->assertNull($fresh->action_human);
         $this->assertNull($fresh->action_unknown);
         $this->assertFalse($fresh->retry_on_voicemail);
+    }
+
+    public function test_a_client_still_sending_action_human_is_accepted_and_ignored(): void
+    {
+        $campaign = $this->draftCampaign([]);
+
+        $this->actingAs($this->user)->putJson("/api/v1/auto-dialer-campaigns/{$campaign->id}", ['action_human' => 'HANGUP'])
+            ->assertOk()->assertJsonMissingPath('data.action_human');
+
+        $this->assertNull($campaign->fresh()->action_human);
     }
 
     public function test_routing_destination_must_belong_to_the_organisation_on_update(): void

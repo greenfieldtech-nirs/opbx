@@ -10,6 +10,7 @@ use App\Models\CloudonixSettings;
 use App\Models\Organization;
 use App\Scopes\OrganizationScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -32,10 +33,11 @@ class AmdActionControllerTest extends TestCase
 
         $org = Organization::factory()->create();
         CloudonixSettings::factory()->create(['organization_id' => $org->id]);
+        // action_human is what an older campaign may still hold; it must have no effect.
         $campaign = AutoDialerCampaign::factory()->create([
             'organization_id' => $org->id,
             'action_voicemail' => 'HANGUP',
-            'action_human' => 'CONTINUE',
+            'action_human' => 'HANGUP',
         ]);
         $this->session = AutoDialerCallSession::factory()->create([
             'organization_id' => $org->id,
@@ -80,32 +82,126 @@ class AmdActionControllerTest extends TestCase
 
     public function test_payload_action_is_ignored_in_favour_of_campaign_config(): void
     {
-        $this->postAction(['action' => 'https://attacker.example/cxml'])
-            ->assertOk()->assertJson(['action' => 'continue']);
+        $this->postAction(['result' => 'voicemail', 'action' => 'https://attacker.example/cxml'])
+            ->assertOk()->assertJson(['action' => 'hangup']);
 
         Http::assertNotSent(fn (HttpRequest $r) => str_contains($r->body(), 'attacker.example'));
-        $this->assertSame('human', OrganizationScope::bypass(fn () => $this->session->fresh()->amd_result));
+        $this->assertSame('voicemail', OrganizationScope::bypass(fn () => $this->session->fresh()->amd_result));
     }
 
-    public function test_voicemail_result_runs_campaign_hangup(): void
+    public function test_voicemail_hangup_disconnects_on_either_callback(): void
     {
-        $this->postAction(['result' => 'voicemail', 'action' => 'CONTINUE'])
-            ->assertOk()->assertJson(['action' => 'hangup']);
+        foreach ([false, true] as $beep) {
+            $this->postAction(['result' => 'voicemail', 'beep' => $beep])
+                ->assertOk()->assertJson(['action' => 'hangup']);
+        }
+
+        $this->assertCount(2, Http::recorded(fn (HttpRequest $r) => $this->isDisconnect($r)));
+        $this->assertSame(0, $this->switches());
+    }
+
+    public function test_voicemail_continue_without_a_beep_only_records(): void
+    {
+        $this->campaignAction('action_voicemail', 'CONTINUE');
+
+        $this->postAction(['result' => 'voicemail', 'beep' => false])
+            ->assertOk()->assertJson(['action' => 'continue']);
+
+        $this->assertSame(0, $this->switches());
+        Http::assertNotSent(fn (HttpRequest $r) => $this->isDisconnect($r));
+        $this->assertSame('voicemail', OrganizationScope::bypass(fn () => $this->session->fresh()->amd_result));
+    }
+
+    public function test_voicemail_continue_with_a_beep_reroutes_the_call_once(): void
+    {
+        $this->campaignAction('action_voicemail', 'CONTINUE');
+
+        $this->postAction(['result' => 'voicemail', 'beep' => true])
+            ->assertOk()->assertJson(['action' => 'reroute']);
+        $this->postAction(['result' => 'voicemail', 'beep' => true])
+            ->assertOk()->assertJson(['action' => 'reroute']);
+
+        $this->assertSame(1, $this->switches());
+        Http::assertSent(fn (HttpRequest $r) => str_ends_with($r->url(), '/sessions/sess-live-1/application')
+            && str_contains($r['url'], '/api/callbacks/voice/campaign-reroute?')
+            && str_contains($r['url'], 'signature='));
+        Http::assertNotSent(fn (HttpRequest $r) => $this->isDisconnect($r));
+    }
+
+    public function test_the_call_is_switched_before_the_profile_update(): void
+    {
+        $this->campaignAction('action_voicemail', 'CONTINUE');
+
+        $this->postAction(['result' => 'voicemail', 'beep' => true])->assertOk();
+
+        $this->assertStringEndsWith('/application', Http::recorded()->first()[0]->url());
+    }
+
+    public function test_a_missing_beep_field_means_the_beep_was_heard(): void
+    {
+        $this->campaignAction('action_voicemail', 'CONTINUE');
+
+        $this->postAction(['result' => 'voicemail'])->assertOk()->assertJson(['action' => 'reroute']);
+
+        $this->assertSame(1, $this->switches());
+    }
+
+    public function test_a_failed_switch_is_retried_by_the_next_callback(): void
+    {
+        Http::swap(new Factory);
+        Http::fake(['*/application' => Http::sequence()->push([], 500)->push([], 200), '*' => Http::response([], 200)]);
+        $this->campaignAction('action_voicemail', 'CONTINUE');
+
+        $this->postAction(['result' => 'voicemail', 'beep' => true])->assertStatus(502);
+        $this->postAction(['result' => 'voicemail', 'beep' => true])->assertOk()->assertJson(['status' => 'ok']);
+
+        $this->assertSame(2, $this->switches());
     }
 
     public function test_an_empty_action_hangs_up(): void
     {
         // The campaign sets no Unclear action: an empty action at call time means HANGUP (what the form shows).
-        $this->postAction(['result' => 'unknown', 'action' => 'CONTINUE'])
+        $this->postAction(['result' => 'unknown', 'beep' => false])
             ->assertOk()->assertJson(['action' => 'hangup']);
+    }
 
-        OrganizationScope::bypass(fn () => AutoDialerCampaign::whereKey($this->session->campaign_id)->update(['action_human' => '']));
-        $this->postAction(['result' => 'human'])
-            ->assertOk()->assertJson(['action' => 'hangup']);
+    public function test_unknown_continue_keeps_the_call(): void
+    {
+        $this->campaignAction('action_unknown', 'CONTINUE');
+
+        $this->postAction(['result' => 'unknown', 'beep' => false])
+            ->assertOk()->assertJson(['action' => 'continue']);
+
+        $this->assertSame(0, $this->switches());
+        Http::assertNotSent(fn (HttpRequest $r) => $this->isDisconnect($r));
+    }
+
+    public function test_a_human_result_is_never_acted_on(): void
+    {
+        $this->postAction(['result' => 'human', 'beep' => false])
+            ->assertOk()->assertJson(['action' => 'continue']);
+
+        $this->assertSame(0, $this->switches());
+        Http::assertNotSent(fn (HttpRequest $r) => $this->isDisconnect($r));
     }
 
     public function test_unknown_session_is_rejected(): void
     {
         $this->postAction(['session' => 'sess-unknown'])->assertNotFound();
+    }
+
+    private function campaignAction(string $column, string $value): void
+    {
+        OrganizationScope::bypass(fn () => AutoDialerCampaign::whereKey($this->session->campaign_id)->update([$column => $value]));
+    }
+
+    private function switches(): int
+    {
+        return Http::recorded(fn (HttpRequest $r) => str_ends_with($r->url(), '/application'))->count();
+    }
+
+    private function isDisconnect(HttpRequest $request): bool
+    {
+        return $request->method() === 'DELETE';
     }
 }

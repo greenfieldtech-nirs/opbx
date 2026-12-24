@@ -9,8 +9,10 @@ use App\Models\AutoDialerCallSession;
 use App\Models\AutoDialerCampaign;
 use App\Scopes\OrganizationScope;
 use App\Services\CloudonixClient\CloudonixClient;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -20,7 +22,8 @@ use Illuminate\Support\Facades\Log;
  *   token is a known active auto-dialer call session; unknown streams are closed.
  * - handle(): receives a detection result and executes the action configured on
  *   the session's campaign (HANGUP or CONTINUE; empty means HANGUP). The action is never taken from
- *   the request: anyone who could open a stream would otherwise control the call.
+ *   the request: anyone who could open a stream would otherwise control the call. A voicemail hangs
+ *   up at once, or is sent to the campaign's destination again when the beep is heard.
  */
 class AmdActionController extends Controller
 {
@@ -67,8 +70,8 @@ class AmdActionController extends Controller
             'streamSid' => ['required', 'string'],
             'session' => ['required', 'string'],
             'result' => ['required', 'string', 'in:voicemail,human,unknown'],
-            // Still sent by the worker; ignored (see class docblock).
-            'action' => ['nullable', 'string'],
+            // Absent from an older worker, which only reported beeps.
+            'beep' => ['nullable', 'boolean'],
             'confidence' => ['nullable', 'numeric'],
             'detectionTimeMs' => ['nullable', 'integer'],
             'reason' => ['nullable', 'string'],
@@ -77,6 +80,7 @@ class AmdActionController extends Controller
         $callSid = $validated['callSid'];
         $sessionToken = $validated['session'];
         $result = $validated['result'];
+        $beep = (bool) ($validated['beep'] ?? true);
         $confidence = $validated['confidence'] ?? null;
         $detectionTimeMs = $validated['detectionTimeMs'] ?? null;
         $reason = $validated['reason'] ?? null;
@@ -106,14 +110,16 @@ class AmdActionController extends Controller
             ], 404);
         }
 
-        // An empty action is HANGUP (what the campaign form shows for it); only an explicit CONTINUE keeps the call.
-        $action = $campaign->{'action_'.$result} ?: 'HANGUP';
+        // A person is never acted on. Otherwise an empty action is HANGUP (what the campaign form
+        // shows for it); only an explicit CONTINUE keeps the call.
+        $action = $result === 'human' ? 'CONTINUE' : ($campaign->{'action_'.$result} ?: 'HANGUP');
 
         Log::info('AMD action received', [
             'call_sid' => $callSid,
             'session_token' => $sessionToken,
             'organization_id' => $campaign->organization_id,
             'result' => $result,
+            'beep' => $beep,
             'action' => $action,
             'confidence' => $confidence,
             'detection_time_ms' => $detectionTimeMs,
@@ -131,7 +137,6 @@ class AmdActionController extends Controller
 
             $client = new CloudonixClient($settings);
 
-            // Update Cloudonix session profile (best effort - may race with CDR)
             $profile = [
                 'amd' => [
                     'result' => $result,
@@ -142,13 +147,12 @@ class AmdActionController extends Controller
                 ],
             ];
 
-            $profileUpdated = $client->updateSessionProfile($sessionToken, $profile);
-            Log::info('AMD action: Session profile updated', [
-                'call_sid' => $callSid,
-                'session_token' => $sessionToken,
-                'profile' => $profile,
-                'success' => $profileUpdated,
-            ]);
+            // Switched before the profile update, so the person is not kept waiting.
+            if ($result === 'voicemail' && $action !== 'HANGUP' && $beep) {
+                return $this->reroute($client, $session, $campaign, $profile);
+            }
+
+            $profileUpdated = $this->updateProfile($client, $sessionToken, $profile);
 
             if ($action === 'HANGUP') {
                 $success = $client->disconnectSession($sessionToken);
@@ -188,6 +192,79 @@ class AmdActionController extends Controller
                 'message' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Send the call to its destination again, once per call session: the worker retries its
+     * callbacks and two may run at the same time. A failed switch releases the claim and answers
+     * 502, which makes the worker retry.
+     *
+     * @param  array<string, mixed>  $profile
+     */
+    private function reroute(CloudonixClient $client, AutoDialerCallSession $session, AutoDialerCampaign $campaign, array $profile): JsonResponse
+    {
+        $claim = "amd:reroute:{$session->id}";
+        if (! Cache::add($claim, true, now()->addDay())) {
+            Log::info('AMD action: call was already re-routed', ['session_id' => $session->id]);
+
+            return response()->json(['status' => 'ok', 'action' => 'reroute']);
+        }
+
+        try {
+            $switched = $client->switchVoiceApplication(
+                $session->session_token,
+                CampaignRerouteController::signedUrl($campaign->organization_id, $session->id)
+            );
+        } catch (\Throwable $e) {
+            // Also an open circuit breaker, which surfaces as a TypeError from the client.
+            Log::warning('AMD action: re-route request failed', [
+                'session_id' => $session->id,
+                'exception' => PhoneNumberMask::maskInText($e->getMessage()),
+            ]);
+            $switched = false;
+        }
+
+        if (! $switched) {
+            Cache::forget($claim);
+
+            return response()->json(['status' => 'error', 'action' => 'reroute'], 502);
+        }
+
+        Log::info('AMD action: call re-routed to its destination', ['session_id' => $session->id]);
+
+        return response()->json([
+            'status' => 'ok',
+            'action' => 'reroute',
+            'profile_updated' => $this->updateProfile($client, $session->session_token, $profile),
+        ]);
+    }
+
+    /**
+     * Copy the result to the Cloudonix session profile. Best effort (the local session record is
+     * the source of truth), so it never stops the call action.
+     *
+     * @param  array<string, mixed>  $profile
+     */
+    private function updateProfile(CloudonixClient $client, string $sessionToken, array $profile): bool
+    {
+        try {
+            $updated = $client->updateSessionProfile($sessionToken, $profile);
+        } catch (\Throwable $e) {
+            Log::warning('AMD action: Session profile update failed', [
+                'session_token' => $sessionToken,
+                'exception' => PhoneNumberMask::maskInText($e->getMessage()),
+            ]);
+
+            return false;
+        }
+
+        Log::info('AMD action: Session profile updated', [
+            'session_token' => $sessionToken,
+            'profile' => $profile,
+            'success' => $updated,
+        ]);
+
+        return $updated;
     }
 
     /**

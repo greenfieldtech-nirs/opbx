@@ -102,7 +102,6 @@ class AutoDialerCloudonixService
                 'routing_type' => $campaign->routing_destination_type,
                 'amd_actions' => [
                     'voicemail' => $campaign->action_voicemail,
-                    'human' => $campaign->action_human,
                     'unknown' => $campaign->action_unknown,
                 ],
             ]);
@@ -245,13 +244,25 @@ class AutoDialerCloudonixService
         return ['cxml' => $cxml];
     }
 
+    /** The CXML the call is originated with: the destination, behind the AMD stream when configured. */
+    private function generateCxmlForCampaign(AutoDialerCampaign $campaign, AutoDialerDestination $destination): string
+    {
+        return $this->wrapCxmlWithAmdStream($campaign, $this->destinationCxml($campaign, $destination));
+    }
+
+    /** The AI assistant picked by the last CXML built, for the AI Real Time Monitor. */
+    public function aiTarget(): ?array
+    {
+        return $this->aiTarget;
+    }
+
     /**
      * Generate CXML for a campaign based on its routing destination type.
      *
      * @param  AutoDialerCampaign  $campaign  The campaign to generate CXML for
      * @return string The generated CXML
      */
-    private function generateCxmlForCampaign(AutoDialerCampaign $campaign, AutoDialerDestination $destination): string
+    public function destinationCxml(AutoDialerCampaign $campaign, AutoDialerDestination $destination): string
     {
         try {
             // Handle both enum and string values
@@ -314,8 +325,7 @@ class AutoDialerCloudonixService
                     $innerCxml = $this->buildHangupCxml();
             }
 
-            // Wrap with WebSocket-based AMD stream if actions are configured
-            return $this->wrapCxmlWithAmdStream($campaign, $innerCxml);
+            return $innerCxml;
         } catch (\Exception $e) {
             Log::error('AutoDialer: Failed to generate CXML for campaign', [
                 'campaign_id' => $campaign->id,
@@ -873,7 +883,7 @@ class AutoDialerCloudonixService
      * Wrap CXML with WebSocket-based AMD stream if campaign has actions configured.
      *
      * Extracts inner content from the existing CXML and rebuilds with
-     * <Start><Stream url="..."><Parameter .../></Stream></Start> prepended.
+     * <Start><Stream url="..."></Stream></Start> prepended.
      */
     private function wrapCxmlWithAmdStream(AutoDialerCampaign $campaign, string $cxml): string
     {
@@ -894,27 +904,12 @@ class AutoDialerCloudonixService
         // Extract inner content from existing <Response>...</Response>
         $innerContent = $this->extractResponseInnerContent($cxml);
 
-        // Build AMD stream parameters
-        $params = [];
-        if ($campaign->action_voicemail) {
-            $params[] = $this->buildAmdParameter('action_voicemail', $campaign->action_voicemail);
-        }
-        if ($campaign->action_human) {
-            $params[] = $this->buildAmdParameter('action_human', $campaign->action_human);
-        }
-        if ($campaign->action_unknown) {
-            $params[] = $this->buildAmdParameter('action_unknown', $campaign->action_unknown);
-        }
-
-        $parametersXml = implode("\n        ", $params);
-
+        // No actions in the stream: the worker reports the result and Laravel decides.
         return <<<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Start>
-    <Stream url="{$streamUrl}">
-        {$parametersXml}
-    </Stream>
+    <Stream url="{$streamUrl}"></Stream>
   </Start>
   {$innerContent}
 </Response>
@@ -951,16 +946,6 @@ XML;
         $cxml = preg_replace('/\s*<\/Response>/', '', $cxml);
 
         return trim($cxml);
-    }
-
-    /**
-     * Build a single AMD action parameter XML element.
-     */
-    private function buildAmdParameter(string $name, string $value): string
-    {
-        $escapedValue = htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
-
-        return "<Parameter name=\"{$name}\" value=\"{$escapedValue}\" />";
     }
 
     /**
