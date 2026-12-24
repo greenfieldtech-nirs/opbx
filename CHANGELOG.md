@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-24 (Home page: new hero animation)
+
+The home page hero now shows one call travelling through OPBX, from the SIP trunk to an AI agent to a person, in place of the logo network. It also appears on phones and tablets, pauses when off screen, and is a still picture for visitors who prefer reduced motion.
+
 ### Removed - 2026-12-17 (Call originations: no limit on calls in progress)
 
 `POST /api/v1/call-originations` no longer limits the number of calls in progress or the number of new calls per minute. The settings `CALL_ORIGINATION_MAX_CONCURRENT` and `CALL_ORIGINATION_MAX_PER_MINUTE` and the error codes `concurrent_call_limit` and `rate_limit` are removed; delete the two settings from your environment file. The call length caps, the `Idempotency-Key` handling and the organization's API request limit (which can still answer `429`) are unchanged.
