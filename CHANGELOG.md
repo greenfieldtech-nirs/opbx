@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-24 (Home page: feature gallery)
+
+The "Everything You Need" section is now a gallery: pick a feature from the list to see its screenshot, status and description.
+
 ### Changed - 2026-12-24 (Home page: AI-first "What is OPBX?")
 
 The "What is OPBX?" section now presents OPBX as an AI-first phone system for AI agents and people, and shows an animation of voice agent platforms docking into OPBX. It replaces the separate "AI Voice Agents" section. The number of available platforms is now 70+, and the MCP server is marked production ready.

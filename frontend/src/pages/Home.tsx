@@ -8,7 +8,7 @@ import { WhatIsOPBX } from './Home/WhatIsOPBX';
 import { BuiltDifferent } from './Home/BuiltDifferent';
 import { HowItWorks } from './Home/HowItWorks';
 import { AIHandoff } from './Home/AIHandoff';
-import { FeaturesGrid } from './Home/FeaturesGrid';
+import { FeatureGallery } from './Home/FeatureGallery';
 // import { ProjectStats } from './Home/ProjectStats'; // uncomment when real stats are ready
 import { TechnologySection } from './Home/TechnologySection';
 import { Pricing } from './Home/Pricing';
@@ -42,7 +42,7 @@ export default function Home() {
         <Hero />
         <WhatIsOPBX />
         <BuiltDifferent />
-        <FeaturesGrid />
+        <FeatureGallery />
         {/* <ProjectStats /> — hidden until real statistics content is provided */}
         <HowItWorks />
         <AIHandoff />
