@@ -281,6 +281,70 @@ final class CampaignRerouteTest extends TestCase
         $this->assertNotNull($this->queueCall()->answered_at);
     }
 
+    /** The <Dial> action URL Cloudonix calls when that dial ends. */
+    private function dialActionUrl(string $xml): string
+    {
+        $this->assertSame(1, preg_match('/<Dial[^>]* action="([^"]+)"/', $xml, $match), $xml);
+
+        return substr(html_entity_decode($match[1], ENT_QUOTES | ENT_XML1), strlen(self::BASE));
+    }
+
+    private function dialEnds(string $actionUrl, string $status, int $mediaSeconds): string
+    {
+        return $this->postJson($actionUrl, [
+            'CallSid' => $this->session, 'Session' => $this->session, 'Domain' => 'reroute.example.com',
+            'From' => '+15550000001', 'To' => '+15550000002', 'CallStatus' => $status, 'DialMediaDuration' => (string) $mediaSeconds,
+        ], ['Authorization' => 'Bearer '.self::API_KEY])->assertOk()->getContent();
+    }
+
+    /** The first <Dial> is still ringing when the call is re-routed; the switch cancels it. */
+    public function test_queue_first_dial_callback_without_media_leaves_the_second_offer_alone(): void
+    {
+        $queue = $this->queue();
+        $first = $this->dialActionUrl($this->campaignPass(RoutingDestinationType::CALL_QUEUE, $queue->id));
+        $this->travel(20)->seconds();
+        $this->campaignPass(RoutingDestinationType::CALL_QUEUE, $queue->id, rerouted: true);
+
+        $this->dialEnds($first, 'canceled', 0);
+
+        $this->assertNotNull(Redis::get('acd:dial:'.$this->session), 'second offer marker removed');
+        $this->assertNull(Redis::get('acd:dialresult:'.$this->session), 'second offer marked failed');
+        $this->assertSame(0, $this->sent('/events', fn (HttpRequest $r) => $r['type'] === 'dial_failed'));
+        $this->assertSame(2, $this->sent('/queue/poll'), 'a third offer was made');
+    }
+
+    /** The first <Dial> had bridged; its callback arrives after the second offer was made. */
+    public function test_queue_first_dial_callback_with_media_does_not_hang_up_the_second_pass(): void
+    {
+        $queue = $this->queue();
+        $first = $this->dialActionUrl($this->campaignPass(RoutingDestinationType::CALL_QUEUE, $queue->id));
+        $this->dialedAgentAnswers();
+        $this->travel(20)->seconds();
+        $this->campaignPass(RoutingDestinationType::CALL_QUEUE, $queue->id, rerouted: true);
+
+        $xml = $this->dialEnds($first, 'completed', 8);
+
+        $this->assertStringNotContainsString('<Hangup', $xml);
+        $this->assertNull(Redis::get('acd:dialresult:'.$this->session), 'second offer marked answered');
+    }
+
+    /** A repeated 'connected' update for the old agent leg may mark the new wait; a failed dial undoes it. */
+    public function test_queue_stale_connected_update_does_not_strand_the_caller_when_the_second_dial_fails(): void
+    {
+        $queue = $this->queue();
+        $this->campaignPass(RoutingDestinationType::CALL_QUEUE, $queue->id);
+        $this->dialedAgentAnswers();
+        $second = $this->dialActionUrl($this->campaignPass(RoutingDestinationType::CALL_QUEUE, $queue->id, rerouted: true));
+        $this->dialedAgentAnswers();
+
+        $xml = $this->dialEnds($second, 'no-answer', 0);
+
+        // Offered again (a <Dial> ends with its own <Hangup/>, so look for the dial).
+        $this->assertStringContainsString('<Dial', $xml);
+        $this->assertNull($this->queueCall()->answered_at);
+        $this->assertNull($this->queueCall()->disposition);
+    }
+
     public function test_webhook_retry_of_the_first_pass_does_not_restart_the_wait(): void
     {
         $queue = $this->queue();
