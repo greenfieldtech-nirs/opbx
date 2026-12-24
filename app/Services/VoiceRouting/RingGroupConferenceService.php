@@ -13,6 +13,7 @@ use App\Services\CloudonixSettingsResolver;
 use App\Services\ConferenceLegLinks;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
 
 /**
  * Simultaneous ring groups: every member rings in its OWN Cloudonix session (like the call queue's
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\Redis;
  *   rg:resolved:{g}:{t}   string winner extension number | 'fallback' | 'gone'
  *   rg:leg:{legToken}     string "{g}|{t}|{extension}" (a member session ending unanswered)
  *   rg:caller:{t}         string {g} (the caller hanging up while members ring)
+ *   rg:round:{g}:{t}      string id of the current offer; the ring timeout of an earlier one does nothing
  */
 class RingGroupConferenceService
 {
@@ -61,6 +63,14 @@ class RingGroupConferenceService
             ], fn ($value) => $value !== '');
         }
 
+        // The same call can be offered again (campaign voicemail re-route): end the earlier round first.
+        $key = $this->key($ringGroup->id, $callerToken);
+        $round = Str::random(16);
+        Redis::setex('rg:round:'.$key, self::TTL_SECONDS, $round);
+        $previous = Redis::hgetall('rg:offer:'.$key) ?: [];
+        Redis::del('rg:offer:'.$key);
+        $this->endSessions($ringGroup->organization_id, $previous);
+
         $client = $this->client($ringGroup->organization_id);
         $results = $payloads === [] ? [] : ($this->safely(fn () => $client?->originateApplicationCalls($payloads)) ?? []);
 
@@ -82,7 +92,6 @@ class RingGroupConferenceService
             return false;
         }
 
-        $key = $this->key($ringGroup->id, $callerToken);
         Redis::del('rg:resolved:'.$key);
         Redis::hmset('rg:offer:'.$key, $legs);
         Redis::expire('rg:offer:'.$key, self::TTL_SECONDS);
@@ -92,7 +101,7 @@ class RingGroupConferenceService
         }
         app(ConferenceLegLinks::class)->link($legs, $callerToken);
 
-        ExpireRingGroupOfferJob::dispatch($ringGroup->id, $ringGroup->organization_id, $callerToken)
+        ExpireRingGroupOfferJob::dispatch($ringGroup->id, $ringGroup->organization_id, $callerToken, $round)
             ->delay(now()->addSeconds($timeout + self::GRACE_SECONDS));
 
         return true;
@@ -133,11 +142,16 @@ class RingGroupConferenceService
 
     /**
      * Nobody answered (every member session ended, or the ring timeout passed): end the members still
-     * ringing and switch the caller to the ring group's fallback. No-op once the call is resolved.
+     * ringing and switch the caller to the ring group's fallback. No-op once the call is resolved, or
+     * when $round (given by the ring timeout) is no longer the current offer.
      */
-    public function fallBack(int $ringGroupId, int $organizationId, string $callerToken): void
+    public function fallBack(int $ringGroupId, int $organizationId, string $callerToken, ?string $round = null): void
     {
         $key = $this->key($ringGroupId, $callerToken);
+
+        if ($round !== null && Redis::get('rg:round:'.$key) !== $round) {
+            return;
+        }
 
         if (! Redis::set('rg:resolved:'.$key, 'fallback', 'EX', self::TTL_SECONDS, 'NX')) {
             return;
@@ -171,7 +185,8 @@ class RingGroupConferenceService
             [$ringGroupId, $callerToken, $extension] = explode('|', $leg, 3);
             $key = $this->key((int) $ringGroupId, $callerToken);
 
-            if (! Redis::exists('rg:resolved:'.$key)) {
+            // A leg of an earlier round must not remove the same member's current leg.
+            if (! Redis::exists('rg:resolved:'.$key) && Redis::hget('rg:offer:'.$key, $extension) === $sessionToken) {
                 Redis::hdel('rg:offer:'.$key, $extension);
                 if (! Redis::exists('rg:offer:'.$key)) {
                     $this->fallBack((int) $ringGroupId, $organizationId, $callerToken);
