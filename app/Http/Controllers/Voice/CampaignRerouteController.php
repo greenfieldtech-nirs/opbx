@@ -50,8 +50,17 @@ class CampaignRerouteController extends Controller
 
         $sessionId = (int) $request->query('session');
 
-        return OrganizationScope::bypass(function () use ($sessionId, $dialer, $recorder): Response {
+        $callSid = (string) $request->input('CallSid');
+
+        return OrganizationScope::bypass(function () use ($sessionId, $callSid, $dialer, $recorder): Response {
             $session = AutoDialerCallSession::find($sessionId);
+            // The link belongs to one call: another call must not be able to reuse it.
+            if ($session && ! hash_equals((string) $session->session_token, $callSid)) {
+                Log::warning('CampaignRerouteController: link used by another call', ['session_id' => $sessionId]);
+
+                return $this->xml(CxmlBuilder::simpleHangup());
+            }
+
             $campaign = $session ? AutoDialerCampaign::where('organization_id', $session->organization_id)->find($session->campaign_id) : null;
             $destination = $campaign ? AutoDialerDestination::where('organization_id', $campaign->organization_id)->find($session->destination_id) : null;
 
@@ -63,7 +72,8 @@ class CampaignRerouteController extends Controller
                 return $this->xml(CxmlBuilder::simpleHangup());
             }
 
-            $cxml = $dialer->destinationCxml($campaign, $destination);
+            // Built now, not at origination: the ring group / queue link inside is short lived too.
+            $cxml = $dialer->destinationCxml($campaign, $destination, reroutedCallSid: $session->session_token);
 
             // A load balancer may pick another assistant this time; a plain assistant is already recorded.
             $aiTarget = $dialer->aiTarget();

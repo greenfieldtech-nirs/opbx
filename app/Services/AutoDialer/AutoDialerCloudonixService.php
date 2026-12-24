@@ -260,9 +260,10 @@ class AutoDialerCloudonixService
      * Generate CXML for a campaign based on its routing destination type.
      *
      * @param  AutoDialerCampaign  $campaign  The campaign to generate CXML for
+     * @param  string|null  $reroutedCallSid  session token of an answered call sent to its destination again
      * @return string The generated CXML
      */
-    public function destinationCxml(AutoDialerCampaign $campaign, AutoDialerDestination $destination): string
+    public function destinationCxml(AutoDialerCampaign $campaign, AutoDialerDestination $destination, ?string $reroutedCallSid = null): string
     {
         try {
             // Handle both enum and string values
@@ -300,7 +301,8 @@ class AutoDialerCloudonixService
                     $innerCxml = (new CxmlBuilder)->redirect(CampaignRouteController::signedUrl(
                         $campaign->organization_id,
                         RoutingDestinationType::from($routingType),
-                        (int) $campaign->routing_destination_id
+                        (int) $campaign->routing_destination_id,
+                        reroutedCallSid: $reroutedCallSid
                     ))->build();
                     break;
 

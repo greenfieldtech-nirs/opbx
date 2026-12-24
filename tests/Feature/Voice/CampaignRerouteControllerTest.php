@@ -14,6 +14,7 @@ use App\Models\AutoDialerCampaign;
 use App\Models\AutoDialerDestination;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
+use App\Services\AutoDialer\AutoDialerCloudonixService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -61,9 +62,9 @@ class CampaignRerouteControllerTest extends TestCase
         return substr($url, strlen('https://hooks.example.com'));
     }
 
-    private function fetch(string $path): string
+    private function fetch(string $path, string $callSid): string
     {
-        return $this->post($path)->assertOk()->getContent();
+        return $this->post($path, ['CallSid' => $callSid])->assertOk()->getContent();
     }
 
     public static function destinations(): array
@@ -86,17 +87,56 @@ class CampaignRerouteControllerTest extends TestCase
             default => 1,
         };
 
-        $xml = $this->fetch($this->path($this->callSession($type, $destinationId)));
+        $session = $this->callSession($type, $destinationId);
+        $xml = $this->fetch($this->path($session), $session->session_token);
 
         $this->assertStringContainsString($expected, $xml);
         $this->assertStringNotContainsString('ws/amd/detect', $xml);
+    }
+
+    #[DataProvider('redirectedDestinations')]
+    public function test_only_the_reroute_marks_the_campaign_route_link_as_rerouted(RoutingDestinationType $type): void
+    {
+        $session = $this->callSession($type, 1);
+
+        // The first pass is the CXML the call is originated with.
+        $dialer = app(AutoDialerCloudonixService::class);
+        $firstPass = (new \ReflectionMethod($dialer, 'generateCxmlForCampaign'))->invoke(
+            $dialer,
+            AutoDialerCampaign::withoutGlobalScopes()->findOrFail($session->campaign_id),
+            AutoDialerDestination::withoutGlobalScopes()->findOrFail($session->destination_id),
+        );
+
+        $this->assertStringContainsString('/voice/campaign-route?', $firstPass);
+        $this->assertStringNotContainsString('rerouted', $firstPass);
+        $reroute = $this->fetch($this->path($session), $session->session_token);
+        $this->assertStringContainsString('rerouted', $reroute);
+        $this->assertStringContainsString($session->session_token, $reroute);
+    }
+
+    public function test_another_call_cannot_use_the_link(): void
+    {
+        $session = $this->callSession(RoutingDestinationType::AI_ASSISTANT, $this->assistant()->id);
+
+        $xml = $this->fetch($this->path($session), 'another-call');
+
+        $this->assertStringContainsString('<Hangup', $xml);
+        $this->assertStringNotContainsString('<Dial', $xml);
+    }
+
+    public static function redirectedDestinations(): array
+    {
+        return [
+            'ring group' => [RoutingDestinationType::RING_GROUP],
+            'call queue' => [RoutingDestinationType::CALL_QUEUE],
+        ];
     }
 
     public function test_the_load_balancer_pick_is_recorded_for_the_call(): void
     {
         $session = $this->callSession(RoutingDestinationType::AI_LOAD_BALANCER, $this->loadBalancer()->id);
 
-        $this->fetch($this->path($session));
+        $this->fetch($this->path($session), $session->session_token);
 
         $this->assertDatabaseHas('ai_call_attempts', [
             'organization_id' => $this->org->id,
@@ -131,20 +171,21 @@ class CampaignRerouteControllerTest extends TestCase
 
     public function test_a_tampered_signature_hangs_up(): void
     {
-        $path = $this->path($this->callSession(RoutingDestinationType::CALL_QUEUE, 1));
+        $session = $this->callSession(RoutingDestinationType::AI_ASSISTANT, $this->assistant()->id);
 
-        $xml = $this->fetch($path.'0');
+        $xml = $this->fetch($this->path($session).'0', $session->session_token);
 
         $this->assertStringContainsString('<Hangup', $xml);
-        $this->assertStringNotContainsString('campaign-route?', $xml);
+        $this->assertStringNotContainsString('<Dial', $xml);
     }
 
     public function test_an_expired_url_hangs_up(): void
     {
-        $path = $this->path($this->callSession(RoutingDestinationType::CALL_QUEUE, 1));
+        $session = $this->callSession(RoutingDestinationType::AI_ASSISTANT, $this->assistant()->id);
+        $path = $this->path($session);
         $this->travel(6)->minutes();
 
-        $this->assertStringNotContainsString('campaign-route?', $this->fetch($path));
+        $this->assertStringNotContainsString('<Dial', $this->fetch($path, $session->session_token));
     }
 
     public function test_a_campaign_of_another_organization_hangs_up(): void
@@ -152,7 +193,7 @@ class CampaignRerouteControllerTest extends TestCase
         $other = Organization::factory()->create();
         $session = $this->callSession(RoutingDestinationType::CALL_QUEUE, 1, $other->id);
 
-        $xml = $this->fetch($this->path($session));
+        $xml = $this->fetch($this->path($session), $session->session_token);
 
         $this->assertStringContainsString('<Hangup', $xml);
         $this->assertStringNotContainsString('campaign-route?', $xml);
@@ -160,13 +201,14 @@ class CampaignRerouteControllerTest extends TestCase
 
     public function test_the_signature_is_not_logged(): void
     {
-        $path = $this->path($this->callSession(RoutingDestinationType::HANGUP, 1));
+        $session = $this->callSession(RoutingDestinationType::HANGUP, 1);
+        $path = $this->path($session);
         $logged = [];
         Log::listen(function ($entry) use (&$logged): void {
             $logged[] = json_encode($entry->context);
         });
 
-        $this->fetch($path);
+        $this->fetch($path, $session->session_token);
 
         parse_str((string) parse_url($path, PHP_URL_QUERY), $query);
         $this->assertNotEmpty($logged);
