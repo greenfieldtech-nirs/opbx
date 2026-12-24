@@ -54,6 +54,11 @@ class StreamHandlerAuthTest {
             ctx.runOnContext(v -> req.response().setStatusCode(status)
                 .putHeader("Content-Type", "application/json").end(json));
         }
+
+        /** Closes the connection without an answer. */
+        void drop() {
+            ctx.runOnContext(v -> req.connection().close());
+        }
     }
 
     @BeforeEach
@@ -137,6 +142,150 @@ class StreamHandlerAuthTest {
         sessionChecks.poll(5, TimeUnit.SECONDS).respond(404, "{}");
         assertEquals((short) 1008, closed.get(5, TimeUnit.SECONDS));
         assertNull(actionCallbacks.poll(300, TimeUnit.MILLISECONDS));
+        assertNoRetry();
+    }
+
+    @Test
+    void aClientErrorIsNotRetried() throws Exception {
+        WebSocket ws = connect(startAmd(30_000));
+        CompletableFuture<Short> closed = closeCode(ws);
+        await(ws.writeTextMessage(start(8000)));
+
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(401, "{}");
+        assertEquals((short) 1008, closed.get(5, TimeUnit.SECONDS));
+        assertNoRetry();
+    }
+
+    @Test
+    void aBlankTokenIsRejectedWithoutACheck() throws Exception {
+        WebSocket ws = connect(startAmd(30_000));
+        CompletableFuture<Short> closed = closeCode(ws);
+        await(ws.writeTextMessage(start(8000).replace(TOKEN, " ")));
+
+        assertEquals((short) 1008, closed.get(5, TimeUnit.SECONDS));
+        assertNoRetry();
+    }
+
+    @Test
+    void aSlowSessionCheckStillVerifiesTheStream() throws Exception {
+        WebSocket ws = connect(startAmd(30_000));
+        await(ws.writeTextMessage(start(8000)));
+        Pending check = sessionChecks.poll(5, TimeUnit.SECONDS);
+
+        Thread.sleep(3000); // a busy Laravel
+        check.respond(200, "{\"active\":true}");
+
+        waitFor(() -> handler.isVerified("MZ1"));
+        assertNoRetry();
+    }
+
+    @Test
+    void aTimedOutSessionCheckIsRetried() throws Exception {
+        WebSocket ws = connect(startAmd(30_000));
+        await(ws.writeTextMessage(start(8000)));
+        assertNotNull(sessionChecks.poll(5, TimeUnit.SECONDS)); // never answered
+
+        sessionChecks.poll(8, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+
+        waitFor(() -> handler.isVerified("MZ1"));
+    }
+
+    @Test
+    void aDroppedConnectionIsRetried() throws Exception {
+        WebSocket ws = connect(startAmd(30_000));
+        await(ws.writeTextMessage(start(8000)));
+
+        sessionChecks.poll(5, TimeUnit.SECONDS).drop();
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+
+        waitFor(() -> handler.isVerified("MZ1"));
+    }
+
+    @Test
+    void aServerErrorIsRetriedAndTheHeldResultIsSentOnce() throws Exception {
+        WebSocket ws = connect(startAmd(200));
+        CompletableFuture<Short> closed = closeCode(ws);
+        await(ws.writeTextMessage(start(8000)));
+        Pending check = sessionChecks.poll(5, TimeUnit.SECONDS);
+        assertEquals((short) 1000, closed.get(5, TimeUnit.SECONDS)); // result is now held
+
+        check.respond(503, "{}");
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+
+        assertNotNull(actionCallbacks.poll(5, TimeUnit.SECONDS), "held callback not sent");
+        assertNull(actionCallbacks.poll(500, TimeUnit.MILLISECONDS), "held callback sent twice");
+    }
+
+    @Test
+    void twoServerErrorsRejectTheStream() throws Exception {
+        WebSocket ws = connect(startAmd(30_000));
+        CompletableFuture<Short> closed = closeCode(ws);
+        await(ws.writeTextMessage(start(8000)));
+
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(500, "{}");
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(503, "{}");
+
+        assertEquals((short) 1008, closed.get(5, TimeUnit.SECONDS));
+        assertEquals(1, metrics.getMetrics().errorsTotal());
+        assertNoRetry();
+    }
+
+    @Test
+    void twoServerErrorsDropTheHeldResult() throws Exception {
+        WebSocket ws = connect(startAmd(200));
+        CompletableFuture<Short> closed = closeCode(ws);
+        await(ws.writeTextMessage(start(8000)));
+        Pending check = sessionChecks.poll(5, TimeUnit.SECONDS);
+        assertEquals((short) 1000, closed.get(5, TimeUnit.SECONDS)); // result is now held
+
+        check.respond(500, "{}");
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(500, "{}");
+
+        waitFor(() -> metrics.getMetrics().errorsTotal() == 1);
+        assertNull(actionCallbacks.poll(500, TimeUnit.MILLISECONDS), "callback sent for unverified session");
+    }
+
+    @Test
+    void aStreamVerifiedAfterItsFirstSpeechCheckIsRecognizedAtTenSeconds() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        WebSocket ws = connect(startAmd(30_000, audio -> {
+            calls.incrementAndGet();
+            return "please leave a message";
+        }));
+        await(ws.writeTextMessage(start(8000)));
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(503, "{}");
+        Pending retry = sessionChecks.poll(5, TimeUnit.SECONDS);
+
+        sendNoise(ws, 5020); // past the 5 s check, still unverified
+        awaitProcessed(ws);
+        retry.respond(200, "{\"active\":true}");
+        waitFor(() -> handler.isVerified("MZ1"));
+        sendNoise(ws, 5000);
+
+        JsonObject speech = actionCallbacks.poll(5, TimeUnit.SECONDS);
+        assertNotNull(speech);
+        assertEquals("speech: strong phrase at 10 s", speech.getString("reason"));
+        assertEquals(1, calls.get());
+    }
+
+    private void assertNoRetry() throws InterruptedException {
+        // Longer than the 1 s retry delay.
+        assertNull(sessionChecks.poll(1500, TimeUnit.MILLISECONDS), "session check retried");
+    }
+
+    private static void sendNoise(WebSocket ws, int ms) {
+        String frame = noise();
+        for (int t = 0; t < ms; t += 20) {
+            ws.writeTextMessage(frame);
+        }
+    }
+
+    /** The server answers a ping only after the frames before it. */
+    private static void awaitProcessed(WebSocket ws) throws Exception {
+        CompletableFuture<Buffer> pong = new CompletableFuture<>();
+        ws.pongHandler(pong::complete);
+        ws.writePing(Buffer.buffer("sync"));
+        pong.get(5, TimeUnit.SECONDS);
     }
 
     @Test
