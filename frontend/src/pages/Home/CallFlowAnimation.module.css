@@ -1,0 +1,95 @@
+.scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: "Google Sans Flex", sans-serif;
+  background: radial-gradient(55% 55% at 50% 55%, hsl(var(--primary) / 0.16), transparent 70%);
+}
+
+.hud,
+.caption,
+.station,
+.chip {
+  font-family: var(--font-mono);
+}
+
+.hud {
+  font-size: 17px;
+  fill: hsl(var(--muted-foreground));
+}
+
+.caption {
+  font-size: 22px;
+  font-weight: 500;
+  fill: #7fb0ff;
+}
+
+.chip {
+  font-size: 17px;
+  font-weight: 500;
+  fill: hsl(var(--foreground));
+}
+
+.station,
+.name {
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #1d232c;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.station {
+  font-size: 16px;
+  fill: #c9d6ea;
+}
+
+.name {
+  font-size: 17px;
+  font-weight: 600;
+  fill: hsl(var(--foreground));
+}
+
+/* Rings and icons that scale around their own center. */
+.pop,
+.bar {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.uplink {
+  stroke-dasharray: 3 15;
+  animation: flow 1.6s linear infinite;
+}
+
+[data-talking] .bar {
+  animation: talk 0.6s ease-in-out infinite alternate;
+}
+
+[data-talking] .bar:nth-child(odd) {
+  animation-delay: -0.3s;
+}
+
+.scene[data-paused] .uplink,
+.scene[data-paused] .bar {
+  animation-play-state: paused;
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+@keyframes talk {
+  to {
+    transform: scaleY(0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uplink,
+  [data-talking] .bar {
+    animation: none;
+  }
+}
