@@ -207,7 +207,7 @@ The PHP images are built from the repository root (`COPY . .`). `.dockerignore` 
 
 > **Upgrading an existing install:** the `queue-worker-origination` service (click-to-call) only appears in your `docker-compose.yml` after `./scripts/update-compose.sh`; then run `./opbx.sh upgrade` (or `docker compose up -d`). Without it, click-to-calls are queued but never placed. `./opbx.sh upgrade` warns when the service is missing, and asks the queue workers to restart after their current job (`php artisan queue:restart`). Each worker finishes its current job first, so `queue-worker-long` can keep running old code for up to 2 hours, and "Upgrade complete" can print before the workers have reloaded; this matters after an upgrade whose migration changes job payloads.
 
-The PHP image is pinned to an exact base (`php:8.5.12-fpm-alpine3.24` in `docker/php/Dockerfile`); Dependabot proposes the next patch release. A plain `docker compose build` reuses a cached base image, so use `docker compose build --pull` (or `./opbx.sh upgrade`) after a base image change.
+The PHP image is pinned to an exact base (`php:8.5.13-fpm-alpine3.24` in `docker/php/Dockerfile`); Dependabot proposes the next patch release. A plain `docker compose build` reuses a cached base image, so use `docker compose build --pull` (or `./opbx.sh upgrade`) after a base image change.
 
 ---
 
@@ -230,7 +230,8 @@ The reverse proxy handles all inbound traffic and routes it based on path:
 
 ### PHP-FPM Configuration
 
-- **Base image**: `php:8.5.12-fpm-alpine3.24` (exact version; see [Rebuilding After Code Changes](#rebuilding-after-code-changes))
+- **Base image**: `php:8.5.13-fpm-alpine3.24` (exact version; see [Rebuilding After Code Changes](#rebuilding-after-code-changes))
+- **Worker pool**: 20 fixed workers (`docker/php/zz-custom.conf`); an installation short on memory can lower `pm.max_children` there and rebuild the image
 - **Extensions installed**: `pdo_mysql`, `mbstring`, `zip`, `exif`, `pcntl`, `bcmath`, `opcache`, `intl`, `redis`
 - **OPcache**: Enabled with JIT tracing (`opcache.jit=tracing`, `opcache.jit_buffer_size=128M`)
 - **Memory limit**: 256M per process
