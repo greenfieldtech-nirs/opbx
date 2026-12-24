@@ -73,7 +73,7 @@ def wait(condition, seconds, message):
 
 def opbx(*arguments):
     """Runs a command of opbx.php in the app container and returns its answer."""
-    done = subprocess.run(['docker', 'exec', '-e', 'SIP_DOMAIN', '-e', 'FIRE_OUTSIDE', 'opbx_app', 'php', 'scripts/fire-test/opbx.php',
+    done = subprocess.run(['docker', 'exec', '-u', 'www-data', '-e', 'SIP_DOMAIN', '-e', 'FIRE_OUTSIDE', 'opbx_app', 'php', 'scripts/fire-test/opbx.php',
                            *arguments], capture_output=True, text=True)
     try:
         return json.loads(done.stdout.strip().splitlines()[-1])
@@ -1109,7 +1109,7 @@ def run_call(name):
 
 def run_checks(names):
     """Runs the tests without a call."""
-    done = subprocess.run(['docker', 'exec', 'opbx_app', 'php', 'scripts/fire-test/checks.php', *names], capture_output=True, text=True)
+    done = subprocess.run(['docker', 'exec', '-u', 'www-data', 'opbx_app', 'php', 'scripts/fire-test/checks.php', *names], capture_output=True, text=True)
     lines = [json.loads(line) for line in done.stdout.splitlines() if line.startswith('{"id"')]
     return {line['id']: (line['result'], line['notes']) for line in lines}
 
