@@ -9,6 +9,7 @@ import com.cloudonix.opbx.amd.speech.SpeechChecker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpMethod;
@@ -28,9 +29,9 @@ import java.util.concurrent.TimeUnit;
 public class StreamHandler {
     private static final Logger logger = LoggerFactory.getLogger(StreamHandler.class);
     static final long START_TIMEOUT_MS = 5000;
-    private static final long SESSION_CHECK_TIMEOUT_MS = 2000;
-    private static final long CALLBACK_TIMEOUT_MS = 5000;
-    private static final long CALLBACK_RETRY_DELAY_MS = 1000;
+    /** Per attempt, for the session check and the result callback. */
+    private static final long REQUEST_TIMEOUT_MS = 5000;
+    private static final long RETRY_DELAY_MS = 1000;
     private static final long SHED_LOG_INTERVAL_MS = 10_000;
 
     private final Vertx vertx;
@@ -269,23 +270,13 @@ public class StreamHandler {
         if (sessionCheckUrl == null || sessionCheckUrl.isEmpty()) {
             return Future.failedFuture("session check URL not configured");
         }
-        RequestOptions options = new RequestOptions()
-            .setMethod(HttpMethod.POST)
-            .setAbsoluteURI(sessionCheckUrl)
-            .setConnectTimeout(SESSION_CHECK_TIMEOUT_MS)
-            .setIdleTimeout(SESSION_CHECK_TIMEOUT_MS)
-            .putHeader("Content-Type", "application/json")
-            .putHeader("Accept", "application/json")
-            .putHeader("Authorization", "Bearer " + apiToken);
         String body = new JsonObject().put("session", sessionToken).encode();
-        return httpClient.request(options)
-            .compose(req -> req.send(body))
-            .compose(resp -> resp.body().map(buf -> switch (resp.statusCode()) {
-                case 200 -> buf.toJsonObject().getBoolean("active", false);
+        return postWithRetry(vertx, httpClient, sessionCheckUrl, apiToken, body)
+            .map(response -> switch (response.getKey()) {
+                case 200 -> response.getValue().toJsonObject().getBoolean("active", false);
                 case 404 -> false;
-                default -> throw new IllegalStateException("session check status " + resp.statusCode());
-            }))
-            .timeout(SESSION_CHECK_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                default -> throw new IllegalStateException("session check status " + response.getKey());
+            });
     }
 
     private static String tokenPrefix(String token) {
@@ -370,8 +361,8 @@ public class StreamHandler {
         if (window == null) {
             return;
         }
-        // An unverified stream must not use the shared recognizer. The session check settles within
-        // SESSION_CHECK_TIMEOUT_MS (2 s), before 5 s of live audio exists, so real calls lose no check.
+        // An unverified stream must not use the shared recognizer. A slow session check can cost the 5 s
+        // check, but the 10 s and 15 s windows hold all audio from the start, so it is still recognized.
         if (!Boolean.TRUE.equals(session.sessionVerified)) {
             return;
         }
@@ -560,31 +551,39 @@ public class StreamHandler {
         });
     }
 
-    /**
-     * POST the callback (SSL follows the URL scheme) with a 5 s timeout per attempt and one
-     * retry after 1 s on a connection error or 5xx. Completes with the final status code.
-     */
+    /** POST the result callback with {@link #postWithRetry}. Completes with the final status code. */
     static Future<Integer> postCallback(Vertx vertx, HttpClient client, String url, String token, String json) {
+        return postWithRetry(vertx, client, url, token, json).map(Map.Entry::getKey);
+    }
+
+    /**
+     * POST to Laravel (SSL follows the URL scheme) with a 5 s timeout per attempt and one retry
+     * after 1 s on a timeout, connection error or 5xx. Completes with the final status and body.
+     */
+    private static Future<Map.Entry<Integer, Buffer>> postWithRetry(Vertx vertx, HttpClient client, String url,
+                                                                    String token, String json) {
         return postOnce(client, url, token, json).transform(ar -> {
-            if (ar.succeeded() && ar.result() < 500) {
+            if (ar.succeeded() && ar.result().getKey() < 500) {
                 return Future.succeededFuture(ar.result());
             }
-            return vertx.timer(CALLBACK_RETRY_DELAY_MS).compose(v -> postOnce(client, url, token, json));
+            return vertx.timer(RETRY_DELAY_MS).compose(v -> postOnce(client, url, token, json));
         });
     }
 
-    private static Future<Integer> postOnce(HttpClient client, String url, String token, String json) {
+    private static Future<Map.Entry<Integer, Buffer>> postOnce(HttpClient client, String url, String token, String json) {
         RequestOptions options = new RequestOptions()
             .setMethod(HttpMethod.POST)
             .setAbsoluteURI(url)
-            .setConnectTimeout(CALLBACK_TIMEOUT_MS)
-            .setIdleTimeout(CALLBACK_TIMEOUT_MS)
+            .setConnectTimeout(REQUEST_TIMEOUT_MS)
+            .setIdleTimeout(REQUEST_TIMEOUT_MS)
             .putHeader("Content-Type", "application/json")
+            .putHeader("Accept", "application/json")
             .putHeader("Authorization", "Bearer " + token);
         return client.request(options)
             .compose(req -> req.send(json))
-            .compose(resp -> resp.body().map(body -> resp.statusCode())) // drain so the connection is reused
-            .timeout(CALLBACK_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            // Reading the body also drains it, so the connection is reused.
+            .compose(resp -> resp.body().map(body -> Map.entry(resp.statusCode(), body)))
+            .timeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS);
     }
 
     public Future<Void> close() {
