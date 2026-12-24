@@ -1,6 +1,7 @@
 package com.cloudonix.opbx.amd.detector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.ArrayList;
@@ -42,6 +43,22 @@ class ToneEnergyDetectorTest {
         double[] audio = asTheWorkerHearsIt(1500,
             t -> t >= 0.2 && t < 0.24 ? 0 : 8000 * Math.sin(2 * Math.PI * 480 * t));
         assertNull(detect(audio));
+    }
+
+    @Test
+    void aToneWhoseDipOpensTheAnalyzedAudioIsNotABeep() {
+        // The scan starts inside a dip, so nothing before the onset shows the tone was already playing.
+        double[] audio = asTheWorkerHearsIt(1500,
+            t -> t < 0.04 ? 0 : 8000 * Math.sin(2 * Math.PI * 480 * t));
+        assertNull(detect(audio));
+    }
+
+    @Test
+    void aBeepOverAHumIsDetected() {
+        // Needs the Hann window: without it the beep's own leakage plus the hum fails the purity ratio.
+        double[] audio = asTheWorkerHearsIt(1500, t -> 2000 * Math.sin(2 * Math.PI * 200 * t)
+            + (t < 0.5 || t >= 1.3 ? 0 : 8000 * Math.sin(2 * Math.PI * 975 * t)));
+        assertNotNull(detect(audio));
     }
 
     private DetectionResult detect(double[] audio) {

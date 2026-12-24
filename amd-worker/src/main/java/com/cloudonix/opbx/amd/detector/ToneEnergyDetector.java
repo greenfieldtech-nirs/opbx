@@ -16,8 +16,8 @@ import org.slf4j.LoggerFactory;
  *    - All windows are above the silence threshold and at least 18 are tone-like
  *    - The RMS amplitude has low coefficient-of-variation (CV ≤ 0.22),
  *      indicating a stable-amplitude tone (not speech)
- * 4. The tone's onset (walking back over tone-like windows) must be visible inside
- *    the analyzed audio and at ≥ minBeepStartMs (AMD_MIN_BEEP_START_MS, default 2s):
+ * 4. The tone's onset (walking back over tone-like windows and dips up to 100ms) must be more than
+ *    100ms inside the analyzed audio and at ≥ minBeepStartMs (AMD_MIN_BEEP_START_MS, default 2s):
  *    a beep follows a greeting, while a tone already running when the audio began
  *    (in-band ringback/early media at answer) is not a beep
  *
@@ -96,6 +96,7 @@ public class ToneEnergyDetector implements Detector {
             double cv = (meanRms > 0) ? Math.sqrt(variance) / meanRms : 999;
 
             // Short dips do not end a tone: one that was already playing must not look like a new beep.
+            // So the onset needs more than a dip's length of audio before it, to show no tone is there.
             int onset = start;
             for (int i = start - 1; i >= 0 && onset - i <= MAX_DIP_WINDOWS + 1; i--) {
                 if (tonal[i]) {
@@ -105,7 +106,7 @@ public class ToneEnergyDetector implements Detector {
             double beepStartMs = segment.startTimestampMs + (onset * WINDOW_MS);
             double beepEndMs = segment.startTimestampMs + (end * WINDOW_MS);
 
-            if (cv <= MAX_CV && onset > 0 && beepStartMs >= minBeepStartMs) {
+            if (cv <= MAX_CV && onset > MAX_DIP_WINDOWS && beepStartMs >= minBeepStartMs) {
                 logger.info("ToneEnergy detected beep start_ms={} end_ms={} cv={} freq={}Hz",
                     (int) beepStartMs, (int) beepEndMs, String.format("%.3f", cv), (int) meanFreq);
                 return new DetectionResult(
