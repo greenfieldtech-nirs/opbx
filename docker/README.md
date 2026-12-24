@@ -132,7 +132,7 @@ docker/
 │   ├── scheduler.sh        # Laravel scheduler loop (runs every 60s)
 │   ├── php.ini             # PHP runtime configuration
 │   ├── opcache.ini         # OPcache + JIT settings for production
-│   └── zz-custom.conf      # PHP-FPM pool listen configuration
+│   └── zz-custom.conf      # PHP-FPM pool size (static, 20 workers)
 ├── nginx/
 │   ├── nginx.conf          # Main Nginx configuration (gzip, logging, worker settings, embed header maps)
 │   ├── render.sh           # Renders the templates (resolver, trusted proxy, WAF hook, WAF console) and starts nginx
