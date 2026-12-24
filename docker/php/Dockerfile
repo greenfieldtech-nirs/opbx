@@ -65,7 +65,8 @@ RUN chown -R www-data:www-data /var/www/html \
 # Copy PHP configuration
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/custom.ini
 COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
-RUN chmod 644 /usr/local/etc/php/conf.d/custom.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY docker/php/zz-custom.conf /usr/local/etc/php-fpm.d/zz-custom.conf
+RUN chmod 644 /usr/local/etc/php/conf.d/custom.ini /usr/local/etc/php/conf.d/opcache.ini /usr/local/etc/php-fpm.d/zz-custom.conf
 
 # Copy entrypoint script
 COPY docker/php/entrypoint.sh /usr/local/bin/entrypoint.sh

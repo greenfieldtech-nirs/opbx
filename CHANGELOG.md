@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-24 (20 PHP workers instead of 5)
+
+The app now runs 20 PHP workers instead of 5, so a burst of webhooks no longer waits in a queue: on a 6-CPU test machine, 30 requests at once finished in about 1 second instead of 3. The app image must be rebuilt to get this; `./opbx.sh upgrade` rebuilds it.
+
 ### Added - 2026-12-24 (Public pages for AI tools and search engines)
 
 The home and install pages now carry their own title, description, canonical address, structured data and a link to their Markdown version in the HTML, so tools that run no JavaScript can find them. Without JavaScript, both pages also show a short summary with links. The Markdown copies now also cover the animations, section headings and links, and a test compares them with the rendered pages.
