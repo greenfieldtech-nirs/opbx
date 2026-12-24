@@ -275,7 +275,7 @@ flowchart TD
 
 1. **Audio**: every 20 ms a Base64 mu-law chunk arrives. It is decoded and resampled to 16 kHz.
 2. **Speech checks**: at 5, 10 and 15 seconds of audio the worker recognizes all audio so far, in 0.5 s pieces; long silence is skipped. The 10 and 15 second checks run only if something was heard since the last check. Checks stop after a voicemail decision, and the audio is freed after the last one. The recognized text is never logged or sent.
-3. **Load**: one recognizer serves all calls. One CPU core handles about 3 answered calls per second. When 10 checks are already waiting, a new check is skipped and logged.
+3. **Load**: one recognizer serves all calls. When 10 checks are already waiting, a new check is skipped and logged.
 4. **Beep**: from `AMD_MIN_BEEP_START_MS` (default 2 s) on, `ToneEnergyDetector` scans the last 1.5 seconds every 500 ms, and also runs on the speech segments that `EnergyVad` cuts.
 5. **Results**: a speech result is sent once and the stream stays open. A beep is sent once and the worker closes the stream.
 6. **Timeout** (default 30 s): with no voicemail result, `unknown`. After a speech result with no beep, nothing more is sent. The stream is closed in both cases.

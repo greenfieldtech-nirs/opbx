@@ -12,6 +12,7 @@ import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpMethod;
+import io.vertx.core.http.HttpServerOptions;
 import io.vertx.core.http.PoolOptions;
 import io.vertx.core.http.RequestOptions;
 import io.vertx.core.http.ServerWebSocket;
@@ -76,6 +77,14 @@ public class StreamHandler {
         this.httpClient = vertx.createHttpClient(new HttpClientOptions(), new PoolOptions().setHttp1MaxSize(20));
     }
 
+    /**
+     * Options of the public WebSocket server. A media message is about 400 bytes and start about 1 KB;
+     * larger input would let one unauthenticated socket hog the event loop.
+     */
+    public static HttpServerOptions serverOptions() {
+        return new HttpServerOptions().setMaxWebSocketFrameSize(16384).setMaxWebSocketMessageSize(16384);
+    }
+
     public void handleConnection(ServerWebSocket ws) {
         if (!"/ws/detect".equals(ws.path())) {
             ws.close((short) 1000, "Not Found");
@@ -91,6 +100,10 @@ public class StreamHandler {
             String streamSid = wsToStreamSid.get(ws);
             logger.error("WebSocket error stream_sid={} error={}", streamSid, err.getMessage(), err);
             metrics.incrementErrors();
+            // Vert.x reports an oversized fragmented message here but leaves the socket open.
+            if (err instanceof IllegalStateException && !ws.isClosed()) {
+                ws.close((short) 1009, "Message too large");
+            }
         });
 
         // Cloudonix sends start right after connecting; idle sockets would hold stream slots.
@@ -278,7 +291,9 @@ public class StreamHandler {
     }
 
     private void handleMedia(ServerWebSocket ws, StreamMessage msg) {
-        StreamSession session = activeStreams.get(msg.streamSid);
+        // The socket's own stream: a message cannot reach into another call's stream.
+        String streamSid = wsToStreamSid.get(ws);
+        StreamSession session = streamSid == null ? null : activeStreams.get(streamSid);
         if (session == null || session.resolved.get()) {
             return;
         }
@@ -423,9 +438,14 @@ public class StreamHandler {
     }
 
     private void handleStop(ServerWebSocket ws, StreamMessage msg) {
+        String streamSid = wsToStreamSid.get(ws);
+        if (streamSid == null) {
+            logger.warn("Stop event on a socket without a stream, ignored remote={}", ws.remoteAddress());
+            return;
+        }
         logger.info("EVENT: stop seq={} stream_sid={} call_sid={} session={}",
-            msg.sequenceNumber, msg.streamSid, msg.stop.callSid, msg.stop.session);
-        StreamSession session = activeStreams.get(msg.streamSid);
+            msg.sequenceNumber, streamSid, msg.stop.callSid, msg.stop.session);
+        StreamSession session = activeStreams.get(streamSid);
         if (session != null && !session.resolved.get()) {
             List<EnergyVad.VadSegment> flushed = session.vad.flush();
             if (!flushed.isEmpty()) {
@@ -435,8 +455,10 @@ public class StreamHandler {
         }
         // Give detectors a brief moment to process flushed segments before closing
         vertx.setTimer(300, id -> {
-            cleanupSession(msg.streamSid);
-            wsToStreamSid.remove(ws);
+            // Already removed when the socket closed first; the ID may be in use again by then.
+            if (wsToStreamSid.remove(ws) != null) {
+                cleanupSession(streamSid);
+            }
             if (!ws.isClosed()) {
                 ws.close((short) 1000, "Stopped");
             }

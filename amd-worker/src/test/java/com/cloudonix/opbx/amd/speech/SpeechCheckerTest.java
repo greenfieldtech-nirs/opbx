@@ -3,11 +3,13 @@ package com.cloudonix.opbx.amd.speech;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -56,6 +58,22 @@ class SpeechCheckerTest {
         }
         assertFalse(checker.busy());
         assertEquals(1, calls.get());
+    }
+
+    @Test
+    void aRecognizerThatThrowsDoesNotBlockLaterChecks() throws Exception {
+        SpeechChecker failing = new SpeechChecker(vertx.createSharedWorkerExecutor("speech-fail", 1), audio -> {
+            if (audio.length == 0) {
+                throw new IllegalStateException("boom");
+            }
+            return "please leave a message";
+        });
+        for (int i = 0; i <= SpeechChecker.MAX_WAITING; i++) {
+            Future<String> check = failing.check(new short[0], () -> true);
+            assertThrows(ExecutionException.class, () -> await(check));
+        }
+        assertFalse(failing.busy());
+        assertEquals("strong phrase", await(failing.check(new short[1], () -> true)));
     }
 
     private static <T> T await(Future<T> f) throws Exception {

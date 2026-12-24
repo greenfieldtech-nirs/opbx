@@ -90,7 +90,7 @@ public class AmdWorkerVerticle extends AbstractVerticle {
             logger.error("No AMD session check URL (set AMD_SESSION_CHECK_URL or an AMD_ACTION_CALLBACK_URL ending in /amd-action); every stream will be rejected");
         }
 
-        wsServer = vertx.createHttpServer(new HttpServerOptions().setPort(config.websocketPort));
+        wsServer = vertx.createHttpServer(StreamHandler.serverOptions().setPort(config.websocketPort));
         wsServer.webSocketHandler(streamHandler::handleConnection);
 
         httpServer = vertx.createHttpServer(new HttpServerOptions().setPort(config.httpPort));

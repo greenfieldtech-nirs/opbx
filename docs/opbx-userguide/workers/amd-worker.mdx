@@ -163,7 +163,7 @@ The worker sends at most one result of each kind for a call:
 
 The worker never decides `human`.
 
-One speech recognizer serves all calls, on one CPU core, which handles about 3 answered calls per second. Under more load some speech checks are skipped (a warning is logged) and those calls rely on the beep. The recognized words are never logged or sent.
+One speech recognizer serves all calls, on one CPU core. Under heavy load some speech checks are skipped (a warning is logged) and those calls rely on the beep. The recognized words are never logged or sent.
 
 ### Detectors
 

@@ -6,6 +6,8 @@ import com.cloudonix.opbx.amd.speech.SpeechChecker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
+import io.vertx.core.http.WebSocketFrame;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.core.Vertx;
 import io.vertx.core.VerticleBase;
 import io.vertx.core.http.HttpServerRequest;
@@ -292,6 +294,51 @@ class StreamHandlerAuthTest {
         assertEquals(1, calls.get());
     }
 
+    @Test
+    void anOversizedMessageClosesItsSocketAndOtherStreamsKeepWorking() throws Exception {
+        int port = startAmd(30_000);
+        WebSocket call = connect(port);
+        await(call.writeTextMessage(start(8000)));
+        verify("MZ1");
+
+        WebSocket oneFrame = connect(port);
+        CompletableFuture<Short> closed = closeCode(oneFrame);
+        oneFrame.writeFrame(WebSocketFrame.textFrame("x".repeat(20_000), true));
+        closed.get(5, TimeUnit.SECONDS);
+
+        WebSocket fragmented = connect(port);
+        CompletableFuture<Short> closedToo = closeCode(fragmented);
+        fragmented.writeFrame(WebSocketFrame.textFrame("x".repeat(10_000), false));
+        fragmented.writeFrame(WebSocketFrame.continuationFrame(Buffer.buffer("x".repeat(10_000)), true));
+        closedToo.get(5, TimeUnit.SECONDS);
+
+        send(call, "MZ1", false, 2500); // past minBeepStartMs
+        sendBeep(call);
+        assertNotNull(actionCallbacks.poll(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void mediaAndStopCannotReachAnotherSocketsStream() throws Exception {
+        int port = startAmd(30_000);
+        WebSocket call = connect(port);
+        CompletableFuture<Short> closed = closeCode(call);
+        await(call.writeTextMessage(start(8000)));
+        verify("MZ1");
+
+        WebSocket stranger = connect(port);
+        send(stranger, "MZ1", false, 2500);
+        sendBeep(stranger); // every frame names MZ1
+        stranger.writeTextMessage(new JsonObject().put("event", "stop").put("streamSid", "MZ1")
+            .put("stop", new JsonObject().put("callSid", "CA1")).encode());
+        assertNull(actionCallbacks.poll(1, TimeUnit.SECONDS), "audio of another socket was used");
+        assertFalse(closed.isDone());
+        assertEquals(1, metrics.getMetrics().activeStreams());
+
+        send(call, "MZ1", false, 2500); // past minBeepStartMs
+        sendBeep(call);
+        assertNotNull(actionCallbacks.poll(5, TimeUnit.SECONDS));
+    }
+
     private static Function<short[], String> blockedUntil(CountDownLatch release, AtomicInteger calls) {
         return audio -> {
             calls.incrementAndGet();
@@ -370,7 +417,7 @@ class StreamHandlerAuthTest {
                 handler = new StreamHandler(vertx, 10, detectionTimeoutMs, List.of("speech", "tone_energy"),
                     checker, metrics, new ObjectMapper(), false, "/tmp", "test-token",
                     base, Config.deriveSessionCheckUrl(base, null), 2000);
-                return vertx.createHttpServer().webSocketHandler(handler::handleConnection).listen(0, "127.0.0.1")
+                return vertx.createHttpServer(StreamHandler.serverOptions()).webSocketHandler(handler::handleConnection).listen(0, "127.0.0.1")
                     .onSuccess(s -> port[0] = s.actualPort());
             }
         }));
