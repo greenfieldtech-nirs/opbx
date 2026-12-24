@@ -1,5 +1,7 @@
 package com.cloudonix.opbx.amd.detector;
 
+import java.util.Arrays;
+
 import com.cloudonix.opbx.amd.audio.AudioMath;
 import com.cloudonix.opbx.amd.feature.EnergyAnalyzer;
 import org.slf4j.Logger;
@@ -16,6 +18,8 @@ import org.slf4j.LoggerFactory;
  *    - All windows are above the silence threshold and at least 18 are tone-like
  *    - The RMS amplitude has low coefficient-of-variation (CV ≤ 0.22),
  *      indicating a stable-amplitude tone (not speech)
+ *    - The later half of the run keeps at least 90% of the earlier half's median level:
+ *      a beep holds, a fading music note does not
  * 4. The tone's onset (walking back over tone-like windows and dips up to 100ms) must be more than
  *    100ms inside the analyzed audio and at ≥ minBeepStartMs (AMD_MIN_BEEP_START_MS, default 2s):
  *    a beep follows a greeting, while a tone already running when the audio began
@@ -36,6 +40,7 @@ public class ToneEnergyDetector implements Detector {
     private static final double SILENCE_THR = 0.0005;
     private static final double MAX_CV = 0.22;
     private static final double MIN_RATIO = 10.0;
+    private static final double MIN_LEVEL_KEPT = 0.9; // later half of the run against the earlier half
     private final int minBeepStartMs;
 
     public ToneEnergyDetector(int minBeepStartMs) {
@@ -106,7 +111,11 @@ public class ToneEnergyDetector implements Detector {
             double beepStartMs = segment.startTimestampMs + (onset * WINDOW_MS);
             double beepEndMs = segment.startTimestampMs + (end * WINDOW_MS);
 
-            if (cv <= MAX_CV && onset > MAX_DIP_WINDOWS && beepStartMs >= minBeepStartMs) {
+            // A beep holds its level, a struck or plucked note fades. Medians ignore the part-filled edge windows.
+            int middle = start + RUN_WINDOWS / 2;
+            double levelKept = median(rmsVals, middle, end) / median(rmsVals, start, middle);
+
+            if (cv <= MAX_CV && levelKept >= MIN_LEVEL_KEPT && onset > MAX_DIP_WINDOWS && beepStartMs >= minBeepStartMs) {
                 logger.info("ToneEnergy detected beep start_ms={} end_ms={} cv={} freq={}Hz",
                     (int) beepStartMs, (int) beepEndMs, String.format("%.3f", cv), (int) meanFreq);
                 return new DetectionResult(
@@ -120,6 +129,12 @@ public class ToneEnergyDetector implements Detector {
         }
 
         return null;
+    }
+
+    private static double median(double[] values, int from, int to) {
+        double[] sorted = Arrays.copyOfRange(values, from, to);
+        Arrays.sort(sorted);
+        return sorted[sorted.length / 2];
     }
 
     @Override
