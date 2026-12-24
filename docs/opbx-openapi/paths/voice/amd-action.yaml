@@ -20,6 +20,9 @@ paths:
           destination again, without answering machine detection. This happens at most once
           per call; a repeated callback answers `reroute` and does nothing.
 
+        A callback for a call that has already ended records the result and answers 200
+        `{"status":"ok"}` with no `action`; nothing is sent to Cloudonix.
+
         Authentication: `Authorization: Bearer <AMD_WORKER_API_TOKEN>`, checked in the
         controller (no route middleware). Not rate-limited.
       operationId: amdAction

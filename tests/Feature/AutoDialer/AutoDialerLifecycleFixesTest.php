@@ -12,6 +12,7 @@ use App\Models\AiAssistant;
 use App\Models\AutoDialerCampaign;
 use App\Models\AutoDialerDestination;
 use App\Models\AutoDialerList;
+use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Organization;
 use App\Models\User;
@@ -120,13 +121,15 @@ final class AutoDialerLifecycleFixesTest extends TestCase
 
     public function test_a_stored_human_action_alone_does_not_switch_detection_on(): void
     {
-        $campaign = $this->draftCampaign(['action_human' => 'CONTINUE']);
+        // The stream needs the organization's webhook URL, so without settings none is ever built.
+        CloudonixSettings::factory()->create(['organization_id' => $this->org->id]);
         $destination = AutoDialerDestination::factory()->create(['organization_id' => $this->org->id]);
         $dialer = app(AutoDialerCloudonixService::class);
+        $generate = new \ReflectionMethod($dialer, 'generateCxmlForCampaign');
+        $cxml = fn (array $actions): string => $generate->invoke($dialer, $this->draftCampaign($actions), $destination);
 
-        $cxml = (new \ReflectionMethod($dialer, 'generateCxmlForCampaign'))->invoke($dialer, $campaign, $destination);
-
-        $this->assertStringNotContainsString('<Stream', $cxml);
+        $this->assertStringContainsString('<Stream', $cxml(['action_voicemail' => 'HANGUP']));
+        $this->assertStringNotContainsString('<Stream', $cxml(['action_human' => 'CONTINUE']));
     }
 
     public function test_a_client_still_sending_action_human_is_accepted_and_ignored(): void

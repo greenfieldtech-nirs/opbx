@@ -699,11 +699,12 @@ export default function AutoDialerCampaignForm() {
                           label="If Voicemail Detected"
                           value={watch('action_voicemail') || ''}
                           onChange={(value) => setValue('action_voicemail', value as 'HANGUP' | 'CONTINUE')}
-                          help="Continue: the call is connected to the destination at once, and after the beep the destination is called again, so it gets two calls for each voicemail. Hang up: the call ends as soon as voicemail is recognised."
+                          help="The destination gets every answered call at once. Hang up: the call ends as soon as voicemail is recognised. Continue: after the beep the destination is called again, so it gets two calls for each voicemail."
                         />
 
                         <AmdActionSelector
                           label="If Detection Unclear"
+                          help="People who answer also count as Unclear. Hang up ends their call after about 30 seconds."
                           value={watch('action_unknown') || ''}
                           onChange={(value) => setValue('action_unknown', value as 'HANGUP' | 'CONTINUE')}
                         />

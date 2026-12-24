@@ -150,7 +150,7 @@ When a stream starts, the worker asks `amd-session` about the stream's session t
 `amd-action`:
 
 1. Looks up the auto-dialer session by `session_token` and its campaign, using `OrganizationScope::bypass()`.
-2. Updates the local `AutoDialerCallSession` with `amd_result` and `amd_confidence`.
+2. Updates the local `AutoDialerCallSession` with `amd_result` and `amd_confidence`. If the call has already ended, it stops here: it answers 200 `{"status":"ok"}` with no action and sends nothing to Cloudonix.
 3. Updates the Cloudonix session profile with the AMD result (best effort).
 4. Runs the action configured on the **campaign** for that result (`action_voicemail` or `action_unknown`; a `human` result is never acted on):
    - `HANGUP` (or empty) → disconnects the session
