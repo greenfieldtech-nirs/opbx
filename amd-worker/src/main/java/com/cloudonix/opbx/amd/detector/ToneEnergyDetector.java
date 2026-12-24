@@ -10,13 +10,12 @@ import org.slf4j.LoggerFactory;
  *
  * Detection strategy:
  * 1. Divide audio into 20ms windows
- * 2. Compute FFT energy in the 300-1000 Hz band for each window
+ * 2. Find the strongest frequency of each window; the window is tone-like when that peak
+ *    is between 300 and 2000 Hz and holds most of the energy
  * 3. Look for a contiguous 400ms run (20 windows) where:
- *    - All windows have band energy above the silence threshold
+ *    - All windows are above the silence threshold and at least 18 are tone-like
  *    - The RMS amplitude has low coefficient-of-variation (CV ≤ 0.22),
  *      indicating a stable-amplitude tone (not speech)
- *    - The spectral purity ratio is high (≥ 10.0), meaning most energy
- *      is concentrated in the target band
  * 4. The tone's onset (walking back over tone-like windows) must be visible inside
  *    the analyzed audio and at ≥ minBeepStartMs (AMD_MIN_BEEP_START_MS, default 2s):
  *    a beep follows a greeting, while a tone already running when the audio began
@@ -30,8 +29,10 @@ public class ToneEnergyDetector implements Detector {
 
     private static final int WINDOW_MS = 20;
     private static final int LOW_FREQ = 300;
-    private static final int HIGH_FREQ = 1000;
+    private static final int HIGH_FREQ = 2000;
     private static final int RUN_WINDOWS = 20; // 400ms
+    private static final int MIN_TONAL_WINDOWS = 18; // the edges of a short beep may be impure
+    private static final int MAX_DIP_WINDOWS = 5; // 100ms
     private static final double SILENCE_THR = 0.0005;
     private static final double MAX_CV = 0.22;
     private static final double MIN_RATIO = 10.0;
@@ -55,62 +56,63 @@ public class ToneEnergyDetector implements Detector {
             return null;
         }
 
-        double[] targetEnergies = new double[numWindows];
+        double[] energies = new double[numWindows];
         double[] rmsVals = new double[numWindows];
-        double[] ratios = new double[numWindows];
+        double[] freqs = new double[numWindows];
+        boolean[] tonal = new boolean[numWindows];
         for (int i = 0; i < numWindows; i++) {
-            int startSample = i * windowSamples;
             double[] window = new double[windowSamples];
-            System.arraycopy(segment.pcmData, startSample, window, 0, windowSamples);
-            EnergyAnalyzer.EnergyBands bands = EnergyAnalyzer.computeEnergyBands(window, sampleRate, LOW_FREQ, HIGH_FREQ);
-            targetEnergies[i] = bands.targetBandEnergy();
+            System.arraycopy(segment.pcmData, i * windowSamples, window, 0, windowSamples);
+            EnergyAnalyzer.Peak peak = EnergyAnalyzer.strongestPeak(window, sampleRate);
+            energies[i] = peak.energy();
+            freqs[i] = peak.frequency();
             rmsVals[i] = AudioMath.rms(window);
-            ratios[i] = bands.ratio();
+            tonal[i] = peak.energy() > SILENCE_THR && peak.ratio() >= MIN_RATIO
+                && peak.frequency() >= LOW_FREQ && peak.frequency() <= HIGH_FREQ;
         }
 
         for (int start = 0; start <= numWindows - RUN_WINDOWS; start++) {
             int end = start + RUN_WINDOWS;
 
             boolean allAboveSilence = true;
-            for (int i = start; i < end; i++) {
-                if (targetEnergies[i] <= SILENCE_THR) {
-                    allAboveSilence = false;
-                    break;
-                }
-            }
-            if (!allAboveSilence) {
-                continue;
-            }
-
+            int tonalWindows = 0;
             double meanRms = 0;
             double meanSq = 0;
-            double meanRatio = 0;
-            for (int j = start; j < end; j++) {
-                meanRms += rmsVals[j];
-                meanSq += rmsVals[j] * rmsVals[j];
-                meanRatio += ratios[j];
+            double meanFreq = 0;
+            for (int i = start; i < end; i++) {
+                allAboveSilence &= energies[i] > SILENCE_THR;
+                tonalWindows += tonal[i] ? 1 : 0;
+                meanRms += rmsVals[i];
+                meanSq += rmsVals[i] * rmsVals[i];
+                meanFreq += freqs[i];
+            }
+            if (!allAboveSilence || tonalWindows < MIN_TONAL_WINDOWS) {
+                continue;
             }
             meanRms /= RUN_WINDOWS;
-            meanRatio /= RUN_WINDOWS;
-            double variance = (meanSq / RUN_WINDOWS) - (meanRms * meanRms);
+            meanFreq /= RUN_WINDOWS;
+            // Never below zero: identical windows can round to a tiny negative, and sqrt would give NaN.
+            double variance = Math.max(0, (meanSq / RUN_WINDOWS) - (meanRms * meanRms));
             double cv = (meanRms > 0) ? Math.sqrt(variance) / meanRms : 999;
 
+            // Short dips do not end a tone: one that was already playing must not look like a new beep.
             int onset = start;
-            while (onset > 0 && targetEnergies[onset - 1] > SILENCE_THR && ratios[onset - 1] >= MIN_RATIO) {
-                onset--;
+            for (int i = start - 1; i >= 0 && onset - i <= MAX_DIP_WINDOWS + 1; i--) {
+                if (tonal[i]) {
+                    onset = i;
+                }
             }
             double beepStartMs = segment.startTimestampMs + (onset * WINDOW_MS);
             double beepEndMs = segment.startTimestampMs + (end * WINDOW_MS);
 
-            if (cv <= MAX_CV && meanRatio >= MIN_RATIO && onset > 0 && beepStartMs >= minBeepStartMs) {
-                logger.info("ToneEnergy detected beep start_ms={} end_ms={} cv={} ratio={} band={}-{}Hz",
-                    (int) beepStartMs, (int) beepEndMs, String.format("%.3f", cv), String.format("%.1f", meanRatio), LOW_FREQ, HIGH_FREQ);
+            if (cv <= MAX_CV && onset > 0 && beepStartMs >= minBeepStartMs) {
+                logger.info("ToneEnergy detected beep start_ms={} end_ms={} cv={} freq={}Hz",
+                    (int) beepStartMs, (int) beepEndMs, String.format("%.3f", cv), (int) meanFreq);
                 return new DetectionResult(
                     name(),
                     ResultType.VOICEMAIL,
                     0.90,
-                    String.format("Tone detected in %d-%dHz for %.0fms (cv=%.3f ratio=%.1f)",
-                        LOW_FREQ, HIGH_FREQ, beepEndMs - beepStartMs, cv, meanRatio),
+                    String.format("Tone detected at %.0fHz for %.0fms (cv=%.3f)", meanFreq, beepEndMs - beepStartMs, cv),
                     (long) beepEndMs
                 );
             }
