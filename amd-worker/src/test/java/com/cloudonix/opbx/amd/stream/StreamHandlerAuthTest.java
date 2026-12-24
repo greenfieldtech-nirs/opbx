@@ -12,6 +12,7 @@ import io.vertx.core.Vertx;
 import io.vertx.core.VerticleBase;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.WebSocket;
+import io.vertx.core.http.WebSocketClientOptions;
 import io.vertx.core.http.WebSocketClient;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterEach;
@@ -334,6 +335,21 @@ class StreamHandlerAuthTest {
         assertFalse(closed.isDone());
         assertEquals(1, metrics.getMetrics().activeStreams());
 
+        send(call, "MZ1", false, 2500); // past minBeepStartMs
+        sendBeep(call);
+        assertNotNull(actionCallbacks.poll(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void compressionIsNotNegotiatedAndAClientOfferingItStillWorks() throws Exception {
+        int port = startAmd(30_000);
+        WebSocketClient compressing = vertx.createWebSocketClient(
+            new WebSocketClientOptions().setTryUsePerMessageCompression(true).setTryUsePerFrameCompression(true));
+        WebSocket call = await(compressing.connect(port, "127.0.0.1", "/ws/detect"));
+        assertNull(call.headers().get("sec-websocket-extensions"));
+
+        await(call.writeTextMessage(start(8000)));
+        verify("MZ1");
         send(call, "MZ1", false, 2500); // past minBeepStartMs
         sendBeep(call);
         assertNotNull(actionCallbacks.poll(5, TimeUnit.SECONDS));

@@ -82,7 +82,10 @@ public class StreamHandler {
      * larger input would let one unauthenticated socket hog the event loop.
      */
     public static HttpServerOptions serverOptions() {
-        return new HttpServerOptions().setMaxWebSocketFrameSize(16384).setMaxWebSocketMessageSize(16384);
+        // No compression: the frame limit counts compressed bytes, so a small frame could inflate past it.
+        return new HttpServerOptions().setMaxWebSocketFrameSize(16384).setMaxWebSocketMessageSize(16384)
+            .setPerMessageWebSocketCompressionSupported(false)
+            .setPerFrameWebSocketCompressionSupported(false);
     }
 
     public void handleConnection(ServerWebSocket ws) {
