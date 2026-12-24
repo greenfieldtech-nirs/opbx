@@ -193,32 +193,40 @@ export function FeatureGallery() {
             ))}
           </TabsList>
 
-          {features.map((feature) => (
-            <TabsContent
-              key={feature.screenshot}
-              value={feature.screenshot}
-              className="mt-0 min-w-0 rounded-lg focus-visible:ring-primary focus-visible:ring-offset-0"
-            >
-              <div className="relative overflow-hidden rounded-lg border border-border">
-                <img
-                  src={screenshots[`../../assets/features/${feature.screenshot}.webp`]}
-                  alt={`${feature.title} in OPBX`}
-                  loading="lazy"
-                  className="aspect-[1400/847] w-full object-cover object-top"
-                />
-                <span
-                  className={cn(
-                    'absolute right-2 top-2 rounded-full px-3 py-1 text-sm font-bold shadow-lg md:right-4 md:top-4 md:px-5 md:py-2 md:text-xl',
-                    feature.status === 'development' ? 'bg-amber-400 text-black' : 'bg-green-700 text-white'
-                  )}
-                >
-                  {feature.status === 'development' ? 'Under Development' : 'Production Ready'}
-                </span>
-              </div>
-              <h3 className="mt-6 text-3xl font-bold text-foreground">{feature.title}</h3>
-              <p className="mt-2 text-xl text-muted-foreground">{feature.description}</p>
-            </TabsContent>
-          ))}
+          {/* All panels stay mounted in one grid cell, so screenshots are loaded before they are picked and the height never jumps.
+              The new screenshot fades in over the old one; the old text fades out before the new text fades in. */}
+          <div className="grid min-w-0">
+            {features.map((feature) => (
+              <TabsContent
+                key={feature.screenshot}
+                value={feature.screenshot}
+                forceMount
+                className="group col-start-1 row-start-1 mt-0 min-w-0 rounded-lg transition-[visibility] duration-250 focus-visible:ring-primary focus-visible:ring-offset-0 data-[state=active]:z-10 data-[state=inactive]:invisible"
+              >
+                <div className="relative overflow-hidden rounded-lg border border-border transition-opacity duration-250 group-data-[state=inactive]:opacity-0 group-data-[state=inactive]:delay-250 group-data-[state=inactive]:duration-0">
+                  <img
+                    src={screenshots[`../../assets/features/${feature.screenshot}.webp`]}
+                    alt={`${feature.title} in OPBX`}
+                    loading="lazy"
+                    decoding="sync"
+                    className="aspect-[1400/847] w-full object-cover object-top"
+                  />
+                  <span
+                    className={cn(
+                      'absolute right-2 top-2 rounded-full px-3 py-1 text-sm font-bold shadow-lg md:right-4 md:top-4 md:px-5 md:py-2 md:text-xl',
+                      feature.status === 'development' ? 'bg-amber-400 text-black' : 'bg-green-700 text-white'
+                    )}
+                  >
+                    {feature.status === 'development' ? 'Under Development' : 'Production Ready'}
+                  </span>
+                </div>
+                <div className="mt-6 transition-opacity delay-150 duration-150 group-data-[state=inactive]:opacity-0 group-data-[state=inactive]:delay-0">
+                  <h3 className="text-3xl font-bold text-foreground">{feature.title}</h3>
+                  <p className="mt-2 text-xl text-muted-foreground">{feature.description}</p>
+                </div>
+              </TabsContent>
+            ))}
+          </div>
         </Tabs>
       </Card>
     </section>

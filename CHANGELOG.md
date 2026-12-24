@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed - 2026-12-24 (Home page: feature gallery)
 
-The "Everything You Need" section is now a gallery: pick a feature from the list to see its screenshot, status and description. The feature descriptions now lead with the business benefit, and Ring Groups no longer claims a weighted strategy that does not exist.
+The "Everything You Need" section is now a gallery: pick a feature from the list to see its screenshot, status and description. The feature descriptions now lead with the business benefit, and Ring Groups no longer claims a weighted strategy that does not exist. Screenshots fade smoothly from one to the next.
 
 ### Changed - 2026-12-24 (Home page: AI-first "What is OPBX?")
 
