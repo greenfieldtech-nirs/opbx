@@ -34,9 +34,11 @@ OPBX is an open-source business phone system and call center, built for AI and h
 
 ## How it works
 
-1. **Deploy & Configure**: Launch OPBX with docker-compose, create your organization, and set up users and extensions.
-2. **Connect Cloudonix**: Link your Cloudonix account with API credentials and configure your DID numbers.
-3. **Route Calls**: Your PBX is live! Monitor calls in real-time, adjust routing, and scale as you grow.
+From sign-up to answered calls in three steps. No phone hardware to buy, no per-user license, and no waiting for a vendor.
+
+1. **Start Free Today**: Open an account in our cloud, or install on your own server with one guided command. The software costs $0 a month either way, so you can prove the value before you ask for a budget. Result: your phone system, up and running.
+2. **Add Your Team and AI**: Connect your Cloudonix account and phone numbers, invite your team, and add AI agents from more than 70 platforms. There are no desk phones to buy, because a browser is all your staff need. Result: one system for your team and your AI.
+3. **Turn Calls Into Business**: AI takes the routine calls, your people take the ones that matter, and you see it all live. When the business changes, change the routing yourself in minutes, or ask your AI tool to do it. Result: more calls won, fewer missed.
 
 ## Pricing
 
