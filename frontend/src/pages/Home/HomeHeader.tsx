@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import OPBXLogo from '@/assets/opbx_logo.png';
+import { OpbxLogo } from '@/components/OpbxLogo';
 import { Menu, X, Star } from 'lucide-react';
 import { GithubIcon } from '@/components/icons/GithubIcon';
 import { useEffect, useState } from 'react';
@@ -58,13 +58,13 @@ export function HomeHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-md">
+    <header className="sticky top-0 z-50 w-full border-b border-border bg-secondary/90 backdrop-blur-md">
       <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-3">
-          <img src={OPBXLogo} alt="OPBX Logo" className="h-14 w-auto" />
+        <Link to="/">
+          <OpbxLogo />
         </Link>
 
-        <nav className="hidden md:flex items-center gap-8 text-xl">
+        <nav className="hidden lg:flex items-center gap-5 xl:gap-7 text-sm">
           {navLinks.map((link) =>
             link.internal ? (
               <Link
@@ -96,11 +96,11 @@ export function HomeHeader() {
           )}
         </nav>
 
-        <div className="hidden md:flex items-center gap-3">
+        <div className="hidden lg:flex items-center gap-3">
           <Button variant="outline" asChild className="border-border hover:bg-card">
             <Link to="/ui/login">Login</Link>
           </Button>
-          <Button asChild className="bg-primary text-primary-foreground hover:bg-primary/90">
+          <Button asChild className="font-semibold">
             <Link to="/ui/register">Get Started</Link>
           </Button>
           <Button
@@ -116,7 +116,7 @@ export function HomeHeader() {
           <GithubStars />
         </div>
 
-        <div className="flex md:hidden items-center gap-3">
+        <div className="flex lg:hidden items-center gap-3">
           <Button
             variant="ghost"
             size="icon"
@@ -130,7 +130,7 @@ export function HomeHeader() {
       </div>
 
       {menuOpen && (
-        <div className="md:hidden border-t border-border bg-card">
+        <div className="lg:hidden border-t border-border bg-card">
           <div className="container mx-auto px-4 py-6">
             <nav className="flex flex-col gap-4 mb-6">
               {navLinks.map((link) =>
@@ -138,7 +138,7 @@ export function HomeHeader() {
                   <Link
                     key={link.href}
                     to={link.href}
-                    className="text-2xl font-medium text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-lg font-medium text-muted-foreground hover:text-foreground transition-colors"
                     onClick={() => setMenuOpen(false)}
                   >
                     {link.label}
@@ -149,7 +149,7 @@ export function HomeHeader() {
                     href={link.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-2xl font-medium text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-lg font-medium text-muted-foreground hover:text-foreground transition-colors"
                     onClick={() => setMenuOpen(false)}
                   >
                     {link.label}
@@ -158,7 +158,7 @@ export function HomeHeader() {
                   <a
                     key={link.href}
                     href={link.href}
-                    className="text-2xl font-medium text-muted-foreground hover:text-foreground transition-colors"
+                    className="text-lg font-medium text-muted-foreground hover:text-foreground transition-colors"
                     onClick={() => setMenuOpen(false)}
                   >
                     {link.label}
@@ -170,7 +170,7 @@ export function HomeHeader() {
               <Button variant="outline" asChild className="w-full border-border hover:bg-card">
                 <Link to="/ui/login" onClick={() => setMenuOpen(false)}>Login</Link>
               </Button>
-              <Button asChild className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
+              <Button asChild className="w-full">
                 <Link to="/ui/register" onClick={() => setMenuOpen(false)}>Get Started</Link>
               </Button>
               <div className="flex gap-3">

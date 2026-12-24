@@ -22,7 +22,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { AuroraBackgroundProvider } from '@nauverse/react-aurora-background';
 import { SocialAuthButtons } from '@/components/Auth/SocialAuthButtons';
 import { CheckCircle, XCircle, Loader2, AlertCircle } from 'lucide-react';
-import opbxLogo from '@/assets/opbx_logo.png';
+import { OpbxLogo } from '@/components/OpbxLogo';
 
 // Comprehensive list of IANA timezones with display names
 // Source: https://us.kintone.help/general/en/admin/list_systemadmin/list_localization/timezone
@@ -398,9 +398,9 @@ export default function Register() {
             bgColor="#000000"
             useRandomness={true}
           >
-            <div className="relative z-10 max-w-lg mx-auto space-y-8">
+            <div className="relative z-10 flex h-full flex-col justify-center max-w-lg mx-auto p-12 space-y-8">
               <div className="flex items-center justify-center mb-8">
-                <img src={opbxLogo} alt="OPBX Logo" className="h-32 w-auto" />
+                <OpbxLogo size={112} className="text-white" markClassName="text-white" />
               </div>
 
               <div className="space-y-4 text-center">

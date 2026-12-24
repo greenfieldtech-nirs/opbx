@@ -3,6 +3,7 @@ import { ArrowRight, Rocket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConnectScene, LiveScene, StartScene } from './HowItWorksScenes';
 import { type StoryCard, StoryCards } from './StoryCards';
+import { SectionLabel } from './SectionLabel';
 
 export const steps: StoryCard[] = [
   {
@@ -32,14 +33,11 @@ export function HowItWorks() {
   return (
     <section id="how-it-works" className="container mx-auto px-4 py-20 md:py-32">
       <div className="text-center mb-16">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 mb-6">
-          <Rocket className="h-4 w-4 text-primary" />
-          <span className="text-xl font-medium text-muted-foreground">How It Works</span>
-        </div>
-        <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">
+        <SectionLabel icon={Rocket}>How It Works</SectionLabel>
+        <h2 className="text-3xl md:text-[2.5rem] md:leading-tight font-bold mb-4 text-foreground">
           From Sign-Up to Answered Calls in Three Steps
         </h2>
-        <p className="text-2xl text-muted-foreground max-w-3xl mx-auto">
+        <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
           No phone hardware to buy, no per-user license, and no waiting for a vendor. Start small, see it work, and grow from there.
         </p>
       </div>
@@ -48,17 +46,17 @@ export function HowItWorks() {
 
       <div className="mt-12 text-center">
         <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-          <Button size="lg" asChild className="bg-primary text-primary-foreground hover:bg-primary/90">
+          <Button size="lg" asChild className="h-11 px-5 text-[0.9375rem] font-semibold">
             <Link to="/ui/register">
               Get Started Free
               <ArrowRight className="ml-2 h-5 w-5" />
             </Link>
           </Button>
-          <Button size="lg" variant="outline" asChild>
+          <Button size="lg" variant="outline" asChild className="h-11 px-5 text-[0.9375rem] font-semibold">
             <Link to="/install">Install It Yourself</Link>
           </Button>
         </div>
-        <p className="mt-4 text-xl text-muted-foreground">Cloudonix usage billed separately.</p>
+        <p className="mt-4 text-base text-muted-foreground">Cloudonix usage billed separately.</p>
       </div>
     </section>
   );

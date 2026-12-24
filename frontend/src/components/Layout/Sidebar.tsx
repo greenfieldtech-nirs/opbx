@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
-import opbxLogo from '@/assets/opbx_logo.png';
+import { OpbxLogo } from '@/components/OpbxLogo';
 
 // VSCode Codicons
 import '@vscode/codicons/dist/codicon.css';
@@ -323,12 +323,7 @@ export function Sidebar() {
         className="flex items-center justify-center bg-[#1e1e1e] border-b border-[#3c3c3c]"
         style={{ height: LOGO_HEADER_HEIGHT, width: totalWidth }}
       >
-        <img
-          src={opbxLogo}
-          alt="OPBX"
-          className="h-20 w-auto opacity-95"
-          style={{ maxWidth: totalWidth - 32 }}
-        />
+        <OpbxLogo className="text-[#f5f5f5]" />
       </div>
 
       {/* Navigation Panels */}

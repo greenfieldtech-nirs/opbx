@@ -3,9 +3,9 @@ import styles from './StoryCards.module.css';
 
 export const BLUE = '#3C83F6';
 export const GREEN = '#4ADE80';
-export const MUTED = '#94a3b8';
-export const TEXT = '#e5edf9';
-export const PANEL = '#19222f';
+export const MUTED = '#B3B3B3';
+export const TEXT = '#F5F5F5';
+export const PANEL = '#333333';
 
 /** The moment a part of a scene appears, in seconds after its card starts to play. */
 export const at = (seconds: number) => ({ '--d': `${seconds}s` }) as CSSProperties;

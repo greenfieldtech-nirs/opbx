@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Phone } from 'lucide-react';
+import { OpbxLogo } from '@/components/OpbxLogo';
 import { GithubIcon } from '@/components/icons/GithubIcon';
 
 export function Footer() {
@@ -8,17 +8,14 @@ export function Footer() {
       <div className="container mx-auto px-4">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
           <div>
-            <div className="flex items-center gap-2 mb-4">
-              <Phone className="h-5 w-5 text-primary" />
-              <span className="font-bold text-foreground">OPBX</span>
-            </div>
-            <p className="text-xl text-muted-foreground">
+            <OpbxLogo className="mb-4 text-foreground" />
+            <p className="text-base text-muted-foreground">
               Open source business PBX built on Cloudonix CPaaS platform.
             </p>
           </div>
           <div>
             <h3 className="font-semibold mb-3 text-foreground">Product</h3>
-            <ul className="space-y-2 text-xl text-muted-foreground">
+            <ul className="space-y-2 text-base text-muted-foreground">
               <li>
                 <Link to="/ui/register" className="hover:text-foreground transition-colors">
                   Get Started
@@ -43,7 +40,7 @@ export function Footer() {
           </div>
           <div>
             <h3 className="font-semibold mb-3 text-foreground">Resources</h3>
-            <ul className="space-y-2 text-xl text-muted-foreground">
+            <ul className="space-y-2 text-base text-muted-foreground">
               <li>
                 <a
                   href="https://developers.cloudonix.com/"
@@ -88,7 +85,7 @@ export function Footer() {
           </div>
           <div>
             <h3 className="font-semibold mb-3 text-foreground">Community</h3>
-            <ul className="space-y-2 text-xl text-muted-foreground">
+            <ul className="space-y-2 text-base text-muted-foreground">
               <li>
                 <a
                   href="https://discord.gg/etCGgNh9VV"
@@ -128,7 +125,7 @@ export function Footer() {
           </div>
         </div>
         <div className="border-t border-border pt-8 flex flex-col md:flex-row items-center justify-between gap-4">
-          <p className="text-xl text-muted-foreground">
+          <p className="text-base text-muted-foreground">
             © {new Date().getFullYear()} OPBX. Open source under MIT License.{' '}
             <Link to="/terms" className="underline hover:text-foreground transition-colors">Terms of Use</Link>
           </p>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
@@ -24,9 +25,11 @@ import {
   Users,
   Workflow,
   Zap,
+  ZoomIn,
 } from 'lucide-react';
 import { usePauseOffScreen } from './usePauseOffScreen';
 import styles from './FeatureGallery.module.css';
+import { SectionLabel } from './SectionLabel';
 
 type FeatureStatus = 'production' | 'development';
 
@@ -166,8 +169,10 @@ const screenshots = import.meta.glob<string>('../../assets/features/*.webp', { e
 
 export function FeatureGallery() {
   const [index, setIndex] = useState(0);
+  const [zoomed, setZoomed] = useState(false);
   const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const galleryRef = usePauseOffScreen<HTMLDivElement>();
+  const zoomButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const step = (by: number) => setIndex((i) => (i + by + features.length) % features.length);
@@ -187,12 +192,9 @@ export function FeatureGallery() {
   return (
     <section id="features" className="container mx-auto px-4 py-20 md:py-32">
       <div className="text-center mb-16">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 mb-6">
-          <Zap className="h-4 w-4 text-primary" />
-          <span className="text-xl font-medium text-muted-foreground">Features</span>
-        </div>
-        <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">Everything You Need</h2>
-        <p className="text-2xl text-muted-foreground max-w-3xl mx-auto">
+        <SectionLabel icon={Zap}>Features</SectionLabel>
+        <h2 className="text-3xl md:text-[2.5rem] md:leading-tight font-bold mb-4 text-foreground">Everything You Need</h2>
+        <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
           A complete business PBX solution with powerful features that scale with your organization
         </p>
       </div>
@@ -218,9 +220,9 @@ export function FeatureGallery() {
                 value={feature.screenshot}
                 // Also pauses on a click on the feature that is already showing.
                 onClick={() => setPlaying(false)}
-                className="shrink-0 justify-start gap-3 rounded-md px-3 py-2 text-lg hover:bg-primary/10 hover:text-foreground focus-visible:ring-primary focus-visible:ring-offset-0 data-[state=active]:bg-primary/20 data-[state=active]:text-foreground"
+                className="shrink-0 justify-start gap-3 rounded-md px-3 py-2 text-[0.9375rem] hover:bg-brand/10 hover:text-foreground focus-visible:ring-brand focus-visible:ring-offset-0 data-[state=active]:bg-brand/20 data-[state=active]:text-foreground"
               >
-                <feature.icon className="h-5 w-5 shrink-0 text-primary" />
+                <feature.icon className="h-5 w-5 shrink-0 text-brand-light" />
                 {feature.title}
               </TabsTrigger>
             ))}
@@ -235,7 +237,7 @@ export function FeatureGallery() {
                   key={feature.screenshot}
                   value={feature.screenshot}
                   forceMount
-                  className="group col-start-1 row-start-1 mt-0 min-w-0 rounded-lg transition-[visibility] duration-250 focus-visible:ring-primary focus-visible:ring-offset-0 data-[state=active]:z-10 data-[state=inactive]:invisible"
+                  className="group col-start-1 row-start-1 mt-0 min-w-0 rounded-lg transition-[visibility] duration-250 focus-visible:ring-brand focus-visible:ring-offset-0 data-[state=active]:z-10 data-[state=inactive]:invisible"
                 >
                   <div className="relative overflow-hidden rounded-lg border border-border transition-opacity duration-250 group-data-[state=inactive]:opacity-0 group-data-[state=inactive]:delay-250 group-data-[state=inactive]:duration-0">
                     <img
@@ -247,16 +249,27 @@ export function FeatureGallery() {
                     />
                     <span
                       className={cn(
-                        'absolute right-2 top-2 rounded-full px-3 py-1 text-sm font-bold shadow-lg md:right-4 md:top-4 md:px-5 md:py-2 md:text-xl',
+                        'absolute right-2 top-2 rounded-full px-3 py-1 text-sm font-bold shadow-lg md:right-4 md:top-4 md:px-4 md:py-2 md:text-base',
                         feature.status === 'development' ? 'bg-amber-400 text-black' : 'bg-green-700 text-white'
                       )}
                     >
                       {feature.status === 'development' ? 'Under Development' : 'Production Ready'}
                     </span>
+                    <Button
+                      size="icon"
+                      aria-label={`Enlarge the ${feature.title} screenshot`}
+                      onClick={(event) => {
+                        zoomButtonRef.current = event.currentTarget;
+                        pick(() => setZoomed(true));
+                      }}
+                      className="absolute bottom-2 right-2 h-11 w-11 rounded-full shadow-lg md:bottom-4 md:right-4"
+                    >
+                      <ZoomIn className="h-5 w-5" />
+                    </Button>
                   </div>
                   <div className="mt-6 transition-opacity delay-150 duration-150 group-data-[state=inactive]:opacity-0 group-data-[state=inactive]:delay-0">
-                    <h3 className="text-3xl font-bold text-foreground">{feature.title}</h3>
-                    <p className="mt-2 text-xl text-muted-foreground">{feature.description}</p>
+                    <h3 className="text-[1.375rem] font-semibold leading-snug text-foreground">{feature.title}</h3>
+                    <p className="mt-2 text-base text-muted-foreground">{feature.description}</p>
                   </div>
                 </TabsContent>
               ))}
@@ -267,7 +280,7 @@ export function FeatureGallery() {
               </Button>
               <Button
                 size="icon"
-                className="shrink-0 bg-primary text-primary-foreground hover:bg-primary/90"
+                className="shrink-0"
                 aria-label={playing ? 'Pause slideshow' : 'Play slideshow'}
                 onClick={() => setPlaying(!playing)}
               >
@@ -276,22 +289,41 @@ export function FeatureGallery() {
               <Button variant="outline" size="icon" className="shrink-0" aria-label="Next feature" onClick={() => pick(() => step(1))}>
                 <ChevronRight className="h-5 w-5" />
               </Button>
-              <div className="h-1.5 grow overflow-hidden rounded-full bg-primary/20">
+              <div className="h-1.5 grow overflow-hidden rounded-full bg-brand/20">
                 <div
                   key={index}
                   data-testid="slideshow-clock"
                   data-paused={playing ? undefined : ''}
                   onAnimationEnd={() => step(1)}
-                  className={`${styles.clock} h-full bg-primary`}
+                  className={`${styles.clock} h-full bg-brand`}
                 />
               </div>
-              <span className="shrink-0 text-lg tabular-nums text-muted-foreground">
+              <span className="shrink-0 font-mono text-sm tabular-nums text-muted-foreground">
                 {index + 1} / {features.length}
               </span>
             </div>
           </div>
         </Tabs>
       </Card>
+
+      <Dialog open={zoomed} onOpenChange={setZoomed}>
+        {/* As large as the window allows, but never narrower than 80% of it: a low window scrolls instead. */}
+        <DialogContent
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            zoomButtonRef.current?.focus();
+          }}
+          className="home-dark max-h-[96vh] w-[max(80vw,min(94vw,calc((92vh-3rem)*1400/847)))] max-w-none gap-0 overflow-y-auto border-border p-0 text-foreground"
+        >
+          <DialogTitle className="flex h-12 items-center px-4 pr-12">{features[index].title}</DialogTitle>
+          <img
+            src={screenshots[`../../assets/features/${features[index].screenshot}.webp`]}
+            alt={`${features[index].title} in OPBX`}
+            className="w-full"
+          />
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

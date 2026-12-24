@@ -171,7 +171,7 @@ function Section({ id, icon: Icon, title, children }: { id: string; icon: typeof
   return (
     <section id={id} className="scroll-mt-24 space-y-4">
       <h2 className="flex items-center gap-3 text-2xl font-bold">
-        <Icon className="h-6 w-6 text-primary" aria-hidden="true" />
+        <Icon className="h-6 w-6 text-brand-light" aria-hidden="true" />
         {title}
       </h2>
       {children}
@@ -181,7 +181,7 @@ function Section({ id, icon: Icon, title, children }: { id: string; icon: typeof
 
 export default function InstallGuide() {
   return (
-    <div className="min-h-screen bg-background text-foreground home-dark oranienbaum-regular flex flex-col">
+    <div className="min-h-screen bg-background text-foreground home-dark flex flex-col">
       <HomeHeader />
       <main className="container mx-auto px-4 py-12 flex-1 space-y-14">
         <div>

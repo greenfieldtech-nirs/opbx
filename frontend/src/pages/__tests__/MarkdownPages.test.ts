@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { dialerBenefits } from '../Home/AutoDialer';
 import { pillars } from '../Home/BuiltDifferent';
 import { features } from '../Home/FeatureGallery';
 import { faqs } from '../Home/FAQSection';
@@ -23,11 +24,12 @@ function expectAllIn(file: string, texts: string[]) {
 }
 
 describe('Markdown copies of the public pages', () => {
-  it('index.html.md has the homepage pillars, features, steps, pricing and FAQ', () => {
+  it('index.html.md has the homepage pillars, features, steps, dialer benefits, pricing and FAQ', () => {
     expectAllIn('index.html.md', [
       ...pillars.flatMap((p) => [p.title, p.description]),
       ...features.flatMap((f) => [f.title, f.description]),
       ...steps.flatMap((s) => [s.title, s.description]),
+      ...dialerBenefits.flatMap((b) => [b.title, b.description]),
       ...selfHostedFeatures,
       ...cloudFeatures,
       ...fdeFeatures,

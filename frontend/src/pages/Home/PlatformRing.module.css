@@ -2,7 +2,7 @@
   display: block;
   width: 100%;
   height: auto;
-  font-family: "Google Sans Flex", sans-serif;
+  font-family: "Inter", sans-serif;
 }
 
 .layer,
@@ -10,7 +10,7 @@
 .countLabel {
   font-family: var(--font-mono);
   font-size: 16px;
-  fill: #c9d6ea;
+  fill: #B3B3B3;
 }
 
 .layer {
@@ -18,14 +18,14 @@
 }
 
 .main {
-  fill: #7fb0ff;
+  fill: #60A5FA;
 }
 
 .layer,
 .call,
 .name {
   paint-order: stroke;
-  stroke: #141a23;
+  stroke: #262626;
   stroke-width: 4px;
   stroke-linejoin: round;
 }
@@ -40,7 +40,7 @@
 .count {
   font-size: 52px;
   font-weight: 700;
-  fill: #7fb0ff;
+  fill: #60A5FA;
 }
 
 /* On a phone the scene shrinks to about 40%: keep the few labels that matter and make them readable. */

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-24 (New logo and brand design)
+
+OPBX has a new logo: the "voice ring" mark with the OPBX wordmark, used in the app sidebar, the login and register pages, the browser icon and the public pages. The public pages also follow the new brand book: Sora headlines, Inter text, IBM Plex Mono labels, a charcoal background and a slightly deeper blue on buttons.
+
+### Added - 2026-12-24 (Home page: enlarge a gallery screenshot)
+
+Each screenshot in the feature gallery has a magnifier button that opens it in a large lightbox and pauses the slideshow.
+
+### Changed - 2026-12-24 (Home page: Auto Dialer section)
+
+A new animated "Auto Dialer" section replaces "AI agents that know when to hand off".
+
 ### Changed - 2026-12-24 (Home page: Built Different)
 
 The "Built Different" section now explains what each strength means for the customer, with the same animated cards as "How It Works".

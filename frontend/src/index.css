@@ -23,6 +23,11 @@
   --color-popover-foreground: hsl(var(--popover-foreground));
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
+  /* Brand book: the mark and large accents / small text and icons on dark / button fills and blue on light. */
+  --color-brand: #3c83f6;
+  --color-brand-light: #60a5fa;
+  --color-brand-deep: #2563eb;
+  --font-display: "Sora", sans-serif;
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
@@ -139,12 +144,6 @@
     animation: wave-3 6s ease-in-out infinite;
   }
 
-  .oranienbaum-regular {
-    font-family: "Oranienbaum", serif;
-    font-weight: 400;
-    font-style: normal;
-  }
-
   .google-sans-flex {
     font-family: "Google Sans Flex", sans-serif;
     font-optical-sizing: auto;
@@ -158,18 +157,20 @@
   }
 
   .home-dark {
+    --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    font-family: "Inter", sans-serif;
     --background: 0 0% 20%;
     --foreground: 0 0% 96%;
     --card: 0 0% 15%;
     --card-foreground: 0 0% 96%;
     --popover: 0 0% 15%;
     --popover-foreground: 0 0% 96%;
-    --primary: 217 91% 60%;
+    --primary: 221.2 83.2% 53.3%;
     --primary-foreground: 0 0% 100%;
     --secondary: 0 0% 18%;
     --secondary-foreground: 0 0% 96%;
     --muted: 0 0% 18%;
-    --muted-foreground: 0 0% 64%;
+    --muted-foreground: 0 0% 70%;
     --accent: 0 0% 18%;
     --accent-foreground: 0 0% 96%;
     --destructive: 0 84.2% 60.2%;
@@ -178,12 +179,11 @@
     --input: 0 0% 27%;
     --ring: 217 91% 60%;
     --radius: 0.5rem;
-    font-size: 1.125rem;
   }
 
-  .home-dark .text-sm {
-    font-size: 1.25rem;
-    line-height: 1.75rem;
+  .home-dark :is(h1, h2) {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
 
   @keyframes fade-in-up {

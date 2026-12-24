@@ -31,9 +31,9 @@ function Slab({ y, label, main }: { y: number; label: string; main?: boolean }) 
   const top = `450,${y - 125} 700,${y} 450,${y + 125} 200,${y}`;
   return (
     <g>
-      <polygon points={`200,${y} 450,${y + 125} 450,${y + 139} 200,${y + 14}`} fill={main ? BLUE : '#1d3a68'} />
-      <polygon points={`450,${y + 125} 700,${y} 700,${y + 14} 450,${y + 139}`} fill={main ? '#2a62c0' : '#162d52'} />
-      <polygon points={top} fill={main ? '#1b2a44' : '#19222f'} fillOpacity={0.94} />
+      <polygon points={`200,${y} 450,${y + 125} 450,${y + 139} 200,${y + 14}`} fill={main ? BLUE : '#454545'} />
+      <polygon points={`450,${y + 125} 700,${y} 700,${y + 14} 450,${y + 139}`} fill={main ? '#2563EB' : '#3A3A3A'} />
+      <polygon points={top} fill={main ? '#2A3950' : '#262626'} fillOpacity={0.94} />
       <g stroke={BLUE} strokeOpacity={0.18}>
         {[62.5, 125, 187.5].map((d) => (
           <g key={d}>
@@ -106,25 +106,25 @@ function Scene({ svgRef, still }: SceneProps) {
         <Slab key={layer.label} {...layer} />
       ))}
       {[200, 700].map((x) => (
-        <line key={x} className={styles.flow} x1={x} y1={545} x2={x} y2={314} stroke="#7fb0ff" strokeWidth={2.5} />
+        <line key={x} className={styles.flow} x1={x} y1={545} x2={x} y2={314} stroke="#60A5FA" strokeWidth={2.5} />
       ))}
       <Slab y={AGENT_PLANE_Y} label="agent plane" main />
       <g clipPath={`url(#${id}plane)`}>
-        <line data-part="scan" x1={450} y1={175} x2={700} y2={300} stroke="#7fb0ff" strokeWidth={16} opacity={0} />
+        <line data-part="scan" x1={450} y1={175} x2={700} y2={300} stroke="#60A5FA" strokeWidth={16} opacity={0} />
       </g>
 
       {AGENT_SEATS.map(({ x, y }) => (
         <g key={`${x},${y}`} transform={`translate(${x},${y})`}>
           <polygon points={SEAT} fill="none" stroke={BLUE} strokeOpacity={0.8} strokeDasharray="4 4" />
           <polygon data-part="taken" points={SEAT} fill={BLUE} fillOpacity={0.25} stroke={BLUE} opacity={shown} />
-          <ellipse data-part="seat-ring" rx={34} ry={17} fill="none" stroke="#7fb0ff" strokeWidth={2} opacity={0} />
+          <ellipse data-part="seat-ring" rx={34} ry={17} fill="none" stroke="#60A5FA" strokeWidth={2} opacity={0} />
         </g>
       ))}
       {SYSTEMS.map(({ label, x, y }) => (
         <g key={label} transform={`translate(${x},${y})`}>
-          <polygon points={SEAT} fill="#94a3b8" fillOpacity={0.1} stroke="#94a3b8" strokeOpacity={0.5} />
-          <path d="M-14,-36V-8A14,5 0 0 0 14,-8V-36Z" fill="#64748b" />
-          <ellipse cy={-36} rx={14} ry={5} fill="#cbd5e1" />
+          <polygon points={SEAT} fill="#B3B3B3" fillOpacity={0.1} stroke="#B3B3B3" strokeOpacity={0.5} />
+          <path d="M-14,-36V-8A14,5 0 0 0 14,-8V-36Z" fill="#737373" />
+          <ellipse cy={-36} rx={14} ry={5} fill="#B3B3B3" />
           <text className={styles.name} y={28}>
             {label}
           </text>
@@ -166,20 +166,20 @@ function Scene({ svgRef, still }: SceneProps) {
         const { x, y, scale, opacity } = ringSpot(i, 0);
         return (
           <g key={name} data-part="platform" transform={`translate(${x},${y}) scale(${scale})`} opacity={opacity}>
-            <circle r={14.4} fill="#fff" stroke={i % 3 ? BLUE : '#7fb0ff'} strokeWidth={1.6} />
+            <circle r={14.4} fill="#fff" stroke={i % 3 ? BLUE : '#60A5FA'} strokeWidth={1.6} />
             <Logo platform={i} r={12.4} />
           </g>
         );
       })}
 
       <g data-part="source">
-        <circle data-part="source-ring" r={16} fill="none" stroke="#7fb0ff" strokeWidth={2} opacity={0} />
+        <circle data-part="source-ring" r={16} fill="none" stroke="#60A5FA" strokeWidth={2} opacity={0} />
       </g>
       {AGENT_SEATS.map(({ x, y }, seat) => (
         <g key={`${x},${y}`}>
           <line
             data-part="beam"
-            stroke="#7fb0ff"
+            stroke="#60A5FA"
             strokeWidth={2.5}
             pathLength={1}
             strokeDasharray={1}

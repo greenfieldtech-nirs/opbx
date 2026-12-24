@@ -32,7 +32,7 @@ describe('AnnouncementBanner', () => {
     render(<AnnouncementBanner />);
 
     const label = await screen.findByText('Emergency Security Release');
-    expect(label.className).toContain('bg-red-600');
+    expect(label.className).toContain('bg-red-700');
     expect(screen.getByText('Patch now')).toBeTruthy();
   });
 
@@ -44,7 +44,7 @@ describe('AnnouncementBanner', () => {
 
     render(<AnnouncementBanner />);
 
-    expect((await screen.findByText('New Release')).className).toContain('bg-emerald-500');
+    expect((await screen.findByText('New Release')).className).toContain('bg-green-700');
   });
 
   it('holds its fixed-height space while loading, then collapses when there is nothing to show', async () => {

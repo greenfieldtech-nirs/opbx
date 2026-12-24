@@ -32,6 +32,15 @@ describe('FeatureGallery', () => {
     expect(button('Pause slideshow')).toBeInTheDocument();
   });
 
+  it('enlarges the current screenshot, and pauses the slideshow', () => {
+    render(<FeatureGallery />);
+    fireEvent.click(button(`Enlarge the ${features[0].title} screenshot`));
+    const lightbox = screen.getByRole('dialog', { name: features[0].title });
+    expect(within(lightbox).getByRole('img', { name: `${features[0].title} in OPBX` })).toBeInTheDocument();
+    fireEvent.click(within(lightbox).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button('Play slideshow')).toBeInTheDocument();
+  });
 
   it('shows a screenshot, badge and description for every feature', () => {
     render(<FeatureGallery />);

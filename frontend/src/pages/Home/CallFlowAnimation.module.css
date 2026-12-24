@@ -2,8 +2,8 @@
   display: block;
   width: 100%;
   height: auto;
-  font-family: "Google Sans Flex", sans-serif;
-  background: radial-gradient(55% 55% at 50% 55%, hsl(var(--primary) / 0.16), transparent 70%);
+  font-family: "Inter", sans-serif;
+  background: radial-gradient(55% 55% at 50% 55%, rgb(60 131 246 / 0.16), transparent 70%);
 }
 
 .hud,
@@ -21,7 +21,7 @@
 .caption {
   font-size: 22px;
   font-weight: 500;
-  fill: #7fb0ff;
+  fill: #60A5FA;
 }
 
 .chip {
@@ -34,14 +34,14 @@
 .name {
   text-anchor: middle;
   paint-order: stroke;
-  stroke: #1d232c;
+  stroke: #262626;
   stroke-width: 4px;
   stroke-linejoin: round;
 }
 
 .station {
   font-size: 16px;
-  fill: #c9d6ea;
+  fill: #B3B3B3;
 }
 
 .name {

@@ -20,7 +20,7 @@ import {Card, CardContent, CardDescription, CardHeader, CardTitle} from '@/compo
 import {Checkbox} from '@/components/ui/checkbox';
 import {AuroraBackgroundProvider} from '@nauverse/react-aurora-background';
 import {SocialAuthButtons} from '@/components/Auth/SocialAuthButtons';
-import opbxLogo from '@/assets/opbx_logo.png';
+import { OpbxLogo } from '@/components/OpbxLogo';
 
 // Form validation schema
 const loginSchema = z.object({
@@ -105,7 +105,7 @@ export default function Login() {
                             <div className="relative z-10 max-w-lg mx-auto space-y-8">
                                 {/* Logo */}
                                 <div className="flex items-center justify-center mb-8">
-                                    <img src={opbxLogo} alt="OPBX Logo" className="h-32 w-auto"/>
+                                    <OpbxLogo size={112} className="text-white" markClassName="text-white"/>
                                 </div>
 
                                 {/* Welcome Message */}

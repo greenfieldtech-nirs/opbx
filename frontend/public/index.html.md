@@ -48,6 +48,14 @@ From sign-up to answered calls in three steps. No phone hardware to buy, no per-
 2. **Add Your Team and AI**: Connect your Cloudonix account and phone numbers, invite your team, and add AI agents from more than 70 platforms. There are no desk phones to buy, because a browser is all your staff need. Result: one system for your team and your AI.
 3. **Turn Calls Into Business**: AI takes the routine calls, your people take the ones that matter, and you see it all live. When the business changes, change the routing yourself in minutes, or ask your AI tool to do it. Result: more calls won, fewer missed.
 
+## Auto Dialer
+
+Your team does the talking, OPBX does the dialing. Your next customers are on a list that nobody has time to call. OPBX calls them for you, and hands each answer to an AI agent or your team.
+
+- **Call the Whole List**: Win back the hours your team spends dialing. Upload your numbers, choose the days, the hours and the pace, and OPBX works through the list for you, up to 50 calls at a time in each campaign. Result: every lead gets a call.
+- **Put Answers to Work**: Reach people while they are on the line. Answered calls go straight to an AI agent, a ring group or a call queue, and OPBX can wait for a free agent before it dials the next number. Result: more talking, less waiting.
+- **Improve as You Go**: See what works while there is still time to act. Watch results live, pause and resume when you like, rotate your caller IDs, and let OPBX retry busy and unanswered numbers later. Result: more answers from the same list.
+
 ## Pricing
 
 Start free. Choose self-hosted control or managed cloud convenience. Cloudonix usage is billed separately.

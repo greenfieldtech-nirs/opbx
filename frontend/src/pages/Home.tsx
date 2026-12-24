@@ -7,7 +7,7 @@ import { Hero } from './Home/Hero';
 import { WhatIsOPBX } from './Home/WhatIsOPBX';
 import { BuiltDifferent } from './Home/BuiltDifferent';
 import { HowItWorks } from './Home/HowItWorks';
-import { AIHandoff } from './Home/AIHandoff';
+import { AutoDialer } from './Home/AutoDialer';
 import { FeatureGallery } from './Home/FeatureGallery';
 // import { ProjectStats } from './Home/ProjectStats'; // uncomment when real stats are ready
 import { TechnologySection } from './Home/TechnologySection';
@@ -35,7 +35,7 @@ export default function Home() {
   if (config?.front_page === 'login') return <Navigate to="/ui" replace />;
 
   return (
-    <div className="min-h-screen bg-background text-foreground home-dark oranienbaum-regular">
+    <div className="min-h-screen bg-background text-foreground home-dark">
       <AnnouncementBanner />
       <HomeHeader />
       <main>
@@ -45,7 +45,7 @@ export default function Home() {
         <FeatureGallery />
         {/* <ProjectStats /> — hidden until real statistics content is provided */}
         <HowItWorks />
-        <AIHandoff />
+        <AutoDialer />
         <TechnologySection />
         <Pricing />
         <FAQSection />

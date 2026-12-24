@@ -166,15 +166,15 @@ function Scene({ svgRef, still }: SceneProps) {
           </filter>
         ))}
         <linearGradient id={`${id}opbx`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#2d3646" />
-          <stop offset="1" stopColor="#1d232c" />
+          <stop offset="0" stopColor="#3A3A3A" />
+          <stop offset="1" stopColor="#262626" />
         </linearGradient>
         <linearGradient id={`${id}cloudonix`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#24302f" />
           <stop offset="1" stopColor="#1b2222" />
         </linearGradient>
         <linearGradient id={`${id}agent`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7fb0ff" />
+          <stop offset="0" stopColor="#60A5FA" />
           <stop offset="1" stopColor="#3C83F6" />
         </linearGradient>
         <linearGradient id={`${id}beam`} x1="0" y1="1" x2="0" y2="0">
@@ -205,8 +205,8 @@ function Scene({ svgRef, still }: SceneProps) {
       <Platform
         y={OPBX_Y}
         depth={18}
-        left="#1f2a3a"
-        right="#18212e"
+        left="#2A3950"
+        right="#262F3D"
         top={ref('opbx')}
         edge="#3C83F6"
         glow={ref('glow')}
@@ -219,7 +219,7 @@ function Scene({ svgRef, still }: SceneProps) {
       </text>
 
       {/* The call's route */}
-      <path d={`M${TRUNK} L${entry}`} stroke="#7fb0ff" strokeOpacity={0.35} strokeWidth={1.5} strokeDasharray="4 5" />
+      <path d={`M${TRUNK} L${entry}`} stroke="#60A5FA" strokeOpacity={0.35} strokeWidth={1.5} strokeDasharray="4 5" />
       <text className={styles.hud} x={TRUNK[0] - 2} y={TRUNK[1] - 16}>
         sip trunk · pstn
       </text>
@@ -242,7 +242,7 @@ function Scene({ svgRef, still }: SceneProps) {
             key={agent.id}
             data-part="probe"
             d={`M${lb} L${STATION[agent.id][0]},${STATION[agent.id][1] - 6}`}
-            stroke="#7fb0ff"
+            stroke="#60A5FA"
             strokeWidth={1.4}
             strokeDasharray="3 4"
             opacity={0}
@@ -253,7 +253,7 @@ function Scene({ svgRef, still }: SceneProps) {
       {/* Stations */}
       <At point={clock}>
         <Tile color="#3C83F6" />
-        <circle cy={-16} r={17} fill="#1d232c" stroke="#7fb0ff" strokeWidth={1.6} />
+        <circle cy={-16} r={17} fill="#262626" stroke="#60A5FA" strokeWidth={1.6} />
         <g stroke={INK} strokeWidth={2} strokeLinecap="round">
           <path data-part="hand" d="M0,-16 V-28" />
           <path d="M0,-16 H7" />
@@ -275,7 +275,7 @@ function Scene({ svgRef, still }: SceneProps) {
             width={8}
             height={8}
             rx={2}
-            fill={key === 1 ? '#3C83F6' : '#3a4250'}
+            fill={key === 1 ? '#3C83F6' : '#454545'}
           />
         ))}
         <text className={styles.station} y={28}>
@@ -284,23 +284,23 @@ function Scene({ svgRef, still }: SceneProps) {
       </At>
       <At point={router}>
         <ellipse rx={40} ry={20} fill="#3C83F6" opacity={0.12} />
-        <ellipse data-part="router" className={styles.pop} rx={30} ry={15} fill="none" stroke="#7fb0ff" strokeWidth={2} />
+        <ellipse data-part="router" className={styles.pop} rx={30} ry={15} fill="none" stroke="#60A5FA" strokeWidth={2} />
         <ellipse rx={18} ry={9} fill="#3C83F6" filter={ref('glowStrong')} />
-        <ellipse cy={-3} rx={18} ry={9} fill="#7fb0ff" />
+        <ellipse cy={-3} rx={18} ry={9} fill="#60A5FA" />
         <text className={styles.station} x={12} y={-28}>
           smart routing
         </text>
       </At>
       <At point={lb}>
-        <polygon points="0,-10 20,0 0,10 -20,0" fill="#1d232c" stroke="#7fb0ff" />
-        <path d="M-8,0 L8,0 M3,-4 L8,0 L3,4" stroke="#7fb0ff" strokeWidth={1.6} fill="none" />
+        <polygon points="0,-10 20,0 0,10 -20,0" fill="#262626" stroke="#60A5FA" />
+        <path d="M-8,0 L8,0 M3,-4 L8,0 L3,4" stroke="#60A5FA" strokeWidth={1.6} fill="none" />
         <text className={styles.station} x={24} y={44}>
           ai load balancer
         </text>
       </At>
       <At point={STATION.rec}>
         <Tile color="#f87171" />
-        <rect x={-13} y={-30} width={26} height={22} rx={4} fill="#3a4250" />
+        <rect x={-13} y={-30} width={26} height={22} rx={4} fill="#454545" />
         <circle data-part="rec" className={styles.pop} cy={-19} r={5} fill="#f87171" opacity={still ? 1 : 0.35} />
         <text className={styles.station} y={26}>
           call recording
@@ -309,7 +309,7 @@ function Scene({ svgRef, still }: SceneProps) {
       {AGENTS.map((agent) => (
         <At key={agent.id} point={STATION[agent.id]} part={agent.id}>
           <Tile color="#3C83F6" />
-          <Ring part={`ring-${agent.id}`} color="#7fb0ff" />
+          <Ring part={`ring-${agent.id}`} color="#60A5FA" />
           <ellipse rx={15} ry={5} fill="#000" opacity={0.3} />
           <path d="M-24,0 L-9,-52 L9,-52 L24,0Z" fill={ref('beam')} />
           <polygon
@@ -334,8 +334,8 @@ function Scene({ svgRef, still }: SceneProps) {
           <Tile color="#4ADE80" />
           <Ring part={`ring-${human.id}`} color="#4ADE80" visible={still && human.id === 'h1'} />
           <ellipse rx={15} ry={5} fill="#000" opacity={0.3} />
-          <path d="M-13,-6Q-13,-25 0,-25Q13,-25 13,-6Z" fill="#e5e5e5" />
-          <circle cy={-34} r={8} fill="#e5e5e5" />
+          <path d="M-13,-6Q-13,-25 0,-25Q13,-25 13,-6Z" fill="#F5F5F5" />
+          <circle cy={-34} r={8} fill="#F5F5F5" />
           <text className={styles.name} y={human.labelY}>
             {human.name}
           </text>
@@ -356,7 +356,7 @@ function Scene({ svgRef, still }: SceneProps) {
       {BUBBLES.map(({ text, ai }, i) => (
         <g key={text} transform={`translate(${770 - chipWidth(text)},${122 + i * 36})`}>
           <g data-part="bubble" opacity={shown}>
-            <rect width={chipWidth(text)} height={30} rx={15} fill={ai ? '#1f2a3a' : CARD} stroke={ai ? '#3C83F6' : BORDER} />
+            <rect width={chipWidth(text)} height={30} rx={15} fill={ai ? '#2A3950' : CARD} stroke={ai ? '#3C83F6' : BORDER} />
             <text className={ai ? styles.chip : styles.hud} x={12} y={21}>
               {text}
             </text>

@@ -17,7 +17,7 @@ export function StartScene() {
       {INSTALL.map((line, i) => (
         <g key={line}>
           <Tick x={41} y={95 + i * 27} delay={1.6 + i * 0.7} />
-          <text className={styles.show} style={at(1.5 + i * 0.7)} x={60} y={100 + i * 27} fontSize={16} fill="#c9d6ea">
+          <text className={styles.show} style={at(1.5 + i * 0.7)} x={60} y={100 + i * 27} fontSize={16} fill="#B3B3B3">
             {line}
           </text>
         </g>
@@ -57,12 +57,12 @@ export function ConnectScene() {
             className={styles.packet}
             style={{ ...at(1.5 + i * 0.8), offsetPath: `path("M${x},${y}L180,115")` }}
             r={5}
-            fill="#7fb0ff"
+            fill="#60A5FA"
           />
         </g>
       ))}
       <circle className={styles.ring} style={at(3.9)} cx={180} cy={115} r={42} fill="none" stroke={GREEN} strokeWidth={3} />
-      <circle cx={180} cy={115} r={42} fill="#1b2a44" stroke={BLUE} strokeWidth={3} />
+      <circle cx={180} cy={115} r={42} fill="#2A3950" stroke={BLUE} strokeWidth={3} />
       <text x={180} y={122} fontSize={20} fontWeight={700} textAnchor="middle" fill={TEXT}>
         OPBX
       </text>

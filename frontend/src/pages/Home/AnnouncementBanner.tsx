@@ -31,10 +31,10 @@ interface BadgeStyle {
 }
 
 export const BADGES: Record<AnnouncementBadge, BadgeStyle> = {
-  new_release: { label: 'New Release', icon: Rocket, className: 'bg-emerald-500 text-white' },
-  feature: { label: 'Feature Announcement', icon: Sparkles, className: 'bg-violet-500 text-white' },
-  critical: { label: 'Critical Announcement', icon: ShieldAlert, className: 'bg-red-600 text-white' },
-  important: { label: 'Important Notice', icon: TriangleAlert, className: 'bg-amber-400 text-amber-950' },
+  new_release: { label: 'New Release', icon: Rocket, className: 'bg-green-700 text-white' },
+  feature: { label: 'Feature Announcement', icon: Sparkles, className: 'bg-white text-brand-deep' },
+  critical: { label: 'Critical Announcement', icon: ShieldAlert, className: 'bg-red-700 text-white' },
+  important: { label: 'Important Notice', icon: TriangleAlert, className: 'bg-amber-400 text-black' },
 };
 
 const DEFAULT_BADGE: BadgeStyle = {
@@ -49,7 +49,7 @@ export function badgeFor(badge: string | undefined): BadgeStyle {
 
 const ROTATE_SECONDS = 8;
 
-// Fixed one-line height (py-2 + the home theme's 1.75rem line) so loading and rotating never shift the page.
+// Fixed one-line height so loading and rotating never shift the page.
 const BAR_CLASS = 'relative z-[60] flex h-11 items-center justify-center gap-3 overflow-hidden bg-primary px-4 text-center sm:px-16';
 
 export function AnnouncementBanner() {

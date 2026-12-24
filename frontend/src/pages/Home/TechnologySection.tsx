@@ -1,6 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Code, Lock, Phone, Server, Shield, Zap } from 'lucide-react';
 import { GithubIcon } from '@/components/icons/GithubIcon';
+import { SectionLabel } from './SectionLabel';
 
 const highlights = [
   {
@@ -49,14 +50,11 @@ export function TechnologySection() {
       <div className="container mx-auto px-4">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 mb-6">
-              <Code className="h-4 w-4 text-primary" />
-              <span className="text-xl font-medium text-muted-foreground">Technology</span>
-            </div>
-            <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">
+            <SectionLabel icon={Code}>Technology</SectionLabel>
+            <h2 className="text-3xl md:text-[2.5rem] md:leading-tight font-bold mb-4 text-foreground">
               Built for Developers
             </h2>
-            <p className="text-2xl text-muted-foreground max-w-2xl mx-auto">
+            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
               Modern architecture, production-ready deployment, complete control
             </p>
           </div>
@@ -65,11 +63,11 @@ export function TechnologySection() {
             {highlights.map((highlight, idx) => (
               <Card
                 key={idx}
-                className="bg-card border-border hover:border-primary/50 transition-all"
+                className="bg-card border-border hover:border-brand/50 transition-all"
               >
                 <CardHeader>
-                  <highlight.icon className="h-10 w-10 text-primary mb-4" />
-                  <CardTitle className="text-2xl text-foreground">{highlight.title}</CardTitle>
+                  <highlight.icon className="h-10 w-10 text-brand-light mb-4" />
+                  <CardTitle className="text-[1.375rem] font-semibold leading-snug text-foreground">{highlight.title}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <CardDescription className="text-base text-muted-foreground">
@@ -82,8 +80,8 @@ export function TechnologySection() {
 
           <div className="p-8 rounded-2xl bg-card border border-border">
             <div className="text-center mb-8">
-              <h3 className="text-3xl font-bold mb-3 text-foreground">Powered by Cloudonix</h3>
-              <p className="text-muted-foreground text-2xl max-w-2xl mx-auto">
+              <h3 className="text-[1.375rem] font-semibold leading-snug mb-3 text-foreground">Powered by Cloudonix</h3>
+              <p className="text-muted-foreground text-lg max-w-2xl mx-auto">
                 OPBX integrates seamlessly with the Cloudonix CPaaS platform for enterprise-grade
                 telephony infrastructure.
               </p>
@@ -92,8 +90,8 @@ export function TechnologySection() {
               {cloudonixBenefits.map((item, idx) => (
                 <Card key={idx} className="border border-border bg-background">
                   <CardHeader>
-                    <item.icon className="h-10 w-10 text-primary mx-auto mb-4" />
-                    <CardTitle className="text-2xl text-center text-foreground">{item.title}</CardTitle>
+                    <item.icon className="h-10 w-10 text-brand-light mx-auto mb-4" />
+                    <CardTitle className="text-[1.375rem] font-semibold leading-snug text-center text-foreground">{item.title}</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <CardDescription className="text-base text-center text-muted-foreground">

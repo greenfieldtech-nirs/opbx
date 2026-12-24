@@ -6,7 +6,7 @@ const FLOORS = ['Built to scale', 'Secure by design', 'Reliable calls'];
 export function BlueprintScene() {
   return (
     <svg className={styles.scene} viewBox="0 0 360 230" role="img" aria-label="An architect's blueprint of OPBX is drawn floor by floor and approved">
-      <rect x={14} y={12} width={332} height={206} rx={12} fill="#14233d" stroke={BLUE} strokeOpacity={0.5} />
+      <rect x={14} y={12} width={332} height={206} rx={12} fill="#262F3D" stroke={BLUE} strokeOpacity={0.5} />
       <g stroke={BLUE} strokeOpacity={0.14}>
         {Array.from({ length: 12 }, (_, i) => (
           <path key={`v${i}`} d={`M${40 + i * 26},12V218`} />
@@ -30,7 +30,7 @@ export function BlueprintScene() {
               height={40}
               rx={4}
               fill="none"
-              stroke="#7fb0ff"
+              stroke="#60A5FA"
               strokeWidth={2}
               pathLength={1}
               strokeDasharray={1}
@@ -41,7 +41,7 @@ export function BlueprintScene() {
           </g>
         );
       })}
-      <path className={styles.draw} style={at(3)} d="M42,50L145,24L248,50" pathLength={1} strokeDasharray={1} fill="none" stroke="#7fb0ff" strokeWidth={2.5} />
+      <path className={styles.draw} style={at(3)} d="M42,50L145,24L248,50" pathLength={1} strokeDasharray={1} fill="none" stroke="#60A5FA" strokeWidth={2.5} />
       <path d="M262,56V188M256,56H268M256,188H268" stroke={MUTED} strokeWidth={1.5} />
       <g className={styles.pop} style={at(3.8)}>
         <circle cx={302} cy={122} r={31} fill={GREEN} fillOpacity={0.16} stroke={GREEN} strokeWidth={2.5} />
@@ -53,13 +53,13 @@ export function BlueprintScene() {
 
 /** Indent, width and color of each line of code. */
 const CODE: [number, number, string][] = [
-  [0, 92, '#7fb0ff'],
+  [0, 92, '#60A5FA'],
   [14, 104, MUTED],
   [14, 76, GREEN],
   [28, 88, MUTED],
-  [28, 58, '#7fb0ff'],
+  [28, 58, '#60A5FA'],
   [14, 96, MUTED],
-  [0, 44, '#7fb0ff'],
+  [0, 44, '#60A5FA'],
 ];
 const STAGES = ['AI writes', 'People review', 'Tests pass', 'You get it'];
 
@@ -90,7 +90,7 @@ export function AskAiScene() {
     <svg className={styles.scene} viewBox="0 0 360 230" role="img" aria-label="You ask an AI tool for a VIP line, it changes the code, and the VIP line is ready">
       <g className={styles.slide} style={at(0.3)}>
         <rect x={76} y={12} width={270} height={46} rx={16} fill={BLUE} />
-        <text className={styles.type} style={at(0.6)} x={211} y={41} fontSize={17} fontWeight={600} textAnchor="middle" fill="#0b1626">
+        <text className={styles.type} style={at(0.6)} x={211} y={41} fontSize={17} fontWeight={600} textAnchor="middle" fill="#1A1A1A">
           Add a VIP line for top clients
         </text>
       </g>

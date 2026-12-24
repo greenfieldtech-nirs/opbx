@@ -1,6 +1,7 @@
 import { Bot, Brain, Sparkles } from 'lucide-react';
 import { AskAiScene, BlueprintScene, PipelineScene } from './BuiltDifferentScenes';
 import { type StoryCard, StoryCards } from './StoryCards';
+import { SectionLabel } from './SectionLabel';
 
 export const pillars: StoryCard[] = [
   {
@@ -34,14 +35,11 @@ export function BuiltDifferent() {
     <section id="built-different" className="bg-card/30 border-y border-border py-20 md:py-32">
       <div className="container mx-auto px-4">
         <div className="text-center mb-16">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 mb-6">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <span className="text-xl font-medium text-muted-foreground">Built Different</span>
-          </div>
-          <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">
+          <SectionLabel icon={Sparkles}>Built Different</SectionLabel>
+          <h2 className="text-3xl md:text-[2.5rem] md:leading-tight font-bold mb-4 text-foreground">
             Decades of Telecom Experience, at the Speed of AI
           </h2>
-          <p className="text-2xl text-muted-foreground max-w-3xl mx-auto">
+          <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
             Most phone systems make you choose between proven and modern. OPBX is designed by experts and built with AI, so your business gets both.
           </p>
         </div>

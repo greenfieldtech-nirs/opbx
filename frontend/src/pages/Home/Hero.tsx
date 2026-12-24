@@ -20,31 +20,31 @@ export function Hero() {
         <div className="grid grid-cols-1 lg:grid-cols-[60%_minmax(0,1fr)] min-[112.5rem]:grid-cols-[56%_minmax(0,1fr)] gap-12 items-center">
           {/* On wide screens the text is sized to stand 80% as tall as the animation. */}
           <div className="text-center lg:text-left">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 backdrop-blur-sm mb-6">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-brand/10 backdrop-blur-sm mb-6 min-[112.5rem]:mb-10">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ring-pulse absolute inline-flex h-full w-full rounded-full bg-primary" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
               </span>
-              <span className="text-xl min-[112.5rem]:text-2xl font-medium text-muted-foreground">AI-First Open Source PBX Platform</span>
+              <span className="font-mono text-xs min-[112.5rem]:text-base font-medium tracking-[1px] text-brand-light">AI-First Open Source PBX Platform</span>
             </div>
 
-            <h1 className="text-5xl md:text-6xl lg:text-7xl min-[112.5rem]:text-[6.375rem] font-bold tracking-tight mb-6 text-foreground leading-[1.1]">
+            <h1 className="text-4xl sm:text-5xl xl:text-[3.5rem] min-[112.5rem]:text-[4.75rem] font-extrabold mb-6 min-[112.5rem]:mb-10 text-foreground leading-[1.1] min-[112.5rem]:leading-[1.2]">
               A Phone System Built
               <br />
-              <span className="text-primary">For AI and Humans</span>
+              <span className="text-brand">For AI and Humans</span>
             </h1>
-            <p className="text-xl md:text-3xl min-[112.5rem]:text-[2.375rem] text-muted-foreground mb-10 max-w-3xl min-[112.5rem]:max-w-none mx-auto lg:mx-0 leading-relaxed">
+            <p className="text-lg min-[112.5rem]:text-[2.125rem] text-muted-foreground mb-10 min-[112.5rem]:mb-16 max-w-3xl min-[112.5rem]:max-w-none mx-auto lg:mx-0 leading-relaxed">
               Use Claude, Codex, or any other AI to build, deploy and manage your business phone system
               and call center. Built on Cloudonix.
             </p>
-            <div className="flex flex-col sm:flex-row flex-wrap gap-4 justify-center lg:justify-start items-center min-[112.5rem]:[&>a]:h-14 min-[112.5rem]:[&>a]:text-[1.625rem]">
-              <Button size="lg" asChild className="bg-primary text-primary-foreground hover:bg-primary/90 text-2xl h-12 px-8">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-4 justify-center lg:justify-start items-center min-[112.5rem]:[&>a]:h-16 min-[112.5rem]:[&>a]:text-lg">
+              <Button size="lg" asChild className="h-12 px-6 text-[0.9375rem] font-semibold">
                 <Link to="/ui/register">
                   Try For Free
                   <ArrowRight className="ml-2 h-5 w-5" />
                 </Link>
               </Button>
-              <Button size="lg" variant="outline" asChild className="text-2xl h-12 px-8 border-border hover:bg-card">
+              <Button size="lg" variant="outline" asChild className="h-12 px-6 text-[0.9375rem] font-semibold border-border hover:bg-card">
                 <a
                   href="https://github.com/greenfieldtech-nirs/OPBX"
                   target="_blank"
@@ -54,7 +54,7 @@ export function Hero() {
                   View on GitHub
                 </a>
               </Button>
-              <Button size="lg" variant="outline" asChild className="text-2xl h-12 px-8 border-border hover:bg-card">
+              <Button size="lg" variant="outline" asChild className="h-12 px-6 text-[0.9375rem] font-semibold border-border hover:bg-card">
                 <a
                   href="https://discord.gg/etCGgNh9VV"
                   target="_blank"

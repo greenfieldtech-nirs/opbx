@@ -27,26 +27,26 @@ export function StoryCards({ cards }: { cards: StoryCard[] }) {
           onMouseEnter={() => setActive(i)}
           className={cn(
             'flex flex-col overflow-hidden rounded-2xl border bg-card transition-[border-color,box-shadow] duration-500',
-            i === active ? `${styles.playing} border-primary shadow-xl shadow-primary/20` : 'border-border',
+            i === active ? `${styles.playing} border-brand shadow-xl shadow-brand/20` : 'border-border',
             i < active && styles.done
           )}
         >
-          <div className="h-1.5 bg-primary/15">
+          <div className="h-1.5 bg-brand/15">
             {/* The bar is the clock: when it is full, the next card plays. */}
-            <div className={`${styles.bar} h-full bg-primary`} onAnimationEnd={() => setActive((i + 1) % cards.length)} />
+            <div className={`${styles.bar} h-full bg-brand`} onAnimationEnd={() => setActive((i + 1) % cards.length)} />
           </div>
           <div className="border-b border-border bg-background/40 p-4">
             <Scene />
           </div>
           <div className="flex grow flex-col p-6 md:p-8">
-            <h3 className="mb-3 flex items-center gap-3 text-3xl font-bold text-foreground">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-2xl text-primary-foreground">
+            <h3 className="mb-3 flex items-center gap-3 text-[1.375rem] font-semibold leading-snug text-foreground">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-lg text-primary-foreground">
                 {Icon ? <Icon className="h-6 w-6" /> : i + 1}
               </span>
               {title}
             </h3>
-            <p className="mb-6 text-xl text-muted-foreground">{description}</p>
-            <p className="mt-auto flex items-center gap-3 border-t border-border pt-5 text-xl font-bold text-foreground">
+            <p className="mb-6 text-base text-muted-foreground">{description}</p>
+            <p className="mt-auto flex items-center gap-3 border-t border-border pt-5 text-base font-semibold text-foreground">
               <CheckCircle2 className="h-6 w-6 shrink-0 text-green-400" />
               {result}
             </p>
