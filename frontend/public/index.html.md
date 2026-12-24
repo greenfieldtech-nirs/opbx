@@ -8,11 +8,20 @@ Use Claude, Codex, or any other AI to build, deploy and manage your business pho
 
 ## What is OPBX?
 
-OPBX is an open-source business phone system and call center, built for AI and humans to work side by side. AI voice agents answer calls next to your team, and you can run the system by talking to Claude, Codex or any other AI tool that supports MCP. Host it yourself or use our cloud, built on Cloudonix.
+OPBX is the open-source phone system and call center where AI agents and your people work as one team. Answer more customers, spend less on running the system, and own the platform your business talks on.
 
-- **AI Answers the Calls**: Connect voice agents from 70+ AI platforms and route calls to them like any extension. Share the load between several agents, with your team as the fallback.
-- **AI Runs the System**: The built-in MCP server gives Claude, Codex and other AI tools 112 tools to work with. Ask for a change in plain language. Risky actions need a second, confirming step.
-- **Humans Stay in Charge**: Your team gets a complete phone system and call center, all managed from a web interface. Supervisors can listen in, whisper or join a live call.
+- **Scale Calls, Not Payroll**: Be there for customers day and night, without hiring for every peak. AI agents from 70+ platforms take the routine calls and share the load, with your team as the fallback. Result: more capacity from the same team.
+- **Just Ask for Changes**: Stop paying for a specialist every time the business changes. Tell Claude, Codex or any AI tool that supports MCP what you need, and 112 built-in tools do the work. Risky actions wait for a second, confirming step. Result: lower running costs, faster changes.
+- **People Stay in Charge**: Save your best people for the calls that win and keep customers. Supervisors see calls live, coach an agent privately or step in, so service quality never depends on AI alone. Result: AI speed with human judgment.
+
+### The business case, ready to share
+
+You see why it works. Here is what to tell the people who sign off on it.
+
+- **Lower total cost**: The software costs $0 a month, with no per-user license and no desk phones to buy. You pay for the calls and the AI you use.
+- **Lower risk**: It is open source under the MIT license. You can read it, host it and keep it, so no vendor can lock you in.
+- **Faster time to value**: Start free in our cloud, prove it on one phone number, then roll it out team by team.
+- **Future-ready AI**: When a better AI agent comes along, connect it and keep your numbers, your routing and your team as they are.
 
 ## Built different
 

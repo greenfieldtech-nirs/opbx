@@ -8,6 +8,7 @@ import { faqs } from '../Home/FAQSection';
 import { steps } from '../Home/HowItWorks';
 import { cloudFeatures, fdeFeatures, selfHostedFeatures } from '../Home/Pricing';
 import { developerBenefits, freedoms } from '../Home/TechnologySection';
+import { businessCase, outcomes } from '../Home/WhatIsOPBX';
 import { ASKS, DEV_PORTS, EVERYDAY, REQUIREMENTS, TRANSCRIPT, TROUBLE, UPGRADE_STEPS } from '../InstallGuide';
 import { SECTIONS, TERMS_UPDATED } from '../TermsOfUse';
 
@@ -25,8 +26,9 @@ function expectAllIn(file: string, texts: string[]) {
 }
 
 describe('Markdown copies of the public pages', () => {
-  it('index.html.md has the homepage pillars, features, steps, dialer and developer benefits, pricing and FAQ', () => {
+  it('index.html.md has the homepage outcomes, business case, pillars, features, steps, dialer and developer benefits, pricing and FAQ', () => {
     expectAllIn('index.html.md', [
+      ...[...outcomes, ...businessCase].flatMap((o) => [o.title, o.description]),
       ...pillars.flatMap((p) => [p.title, p.description]),
       ...features.flatMap((f) => [f.title, f.description]),
       ...steps.flatMap((s) => [s.title, s.description]),

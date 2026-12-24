@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-24 (Home page: "What is OPBX?" for decision makers)
+
+The "What is OPBX?" section now leads with business results: three animated cards on capacity, running costs and control, and a short business case to share with the people who approve the purchase.
+
 ### Changed - 2026-12-24 (Home page: Built for Developers)
 
 The "Built for Developers" section is now "Architected by Developers, Built by AI": three animated cards on building features with AI, and a panel on what open source means for OPBX.

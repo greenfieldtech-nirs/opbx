@@ -1,87 +1,101 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ArrowRight, Bot, BrainCircuit, Check, Users } from 'lucide-react';
+import { ArrowRight, Bot, BrainCircuit, Users } from 'lucide-react';
 import { PlatformRing } from './PlatformRing';
 import { SectionLabel } from './SectionLabel';
+import { type StoryCard, StoryCards } from './StoryCards';
+import { ApprovalScene, CoverageScene, SupervisorScene } from './WhatIsOPBXScenes';
 
-const highlights = [
+export const outcomes: StoryCard[] = [
   {
     icon: Bot,
-    title: 'AI Answers the Calls',
+    title: 'Scale Calls, Not Payroll',
     description:
-      'Connect voice agents from 70+ AI platforms and route calls to them like any extension. Share the load between several agents, with your team as the fallback.',
-    points: ['AI voice agents', 'AI load balancers', 'AI outbound campaigns'],
+      'Be there for customers day and night, without hiring for every peak. AI agents from 70+ platforms take the routine calls and share the load, with your team as the fallback.',
+    result: 'More capacity from the same team',
+    Scene: CoverageScene,
   },
   {
     icon: BrainCircuit,
-    title: 'AI Runs the System',
+    title: 'Just Ask for Changes',
     description:
-      'The built-in MCP server gives Claude, Codex and other AI tools 112 tools to work with. Ask for a change in plain language. Risky actions need a second, confirming step.',
-    points: ['Numbers, routing and IVR', 'Campaigns and live calls', 'Scoped API keys'],
+      'Stop paying for a specialist every time the business changes. Tell Claude, Codex or any AI tool that supports MCP what you need, and 112 built-in tools do the work. Risky actions wait for a second, confirming step.',
+    result: 'Lower running costs, faster changes',
+    Scene: ApprovalScene,
   },
   {
     icon: Users,
-    title: 'Humans Stay in Charge',
+    title: 'People Stay in Charge',
     description:
-      'Your team gets a complete phone system and call center, all managed from a web interface. Supervisors can listen in, whisper or join a live call.',
-    points: ['Browser web phone', 'Ring groups and call queues', 'Live call monitoring'],
+      'Save your best people for the calls that win and keep customers. Supervisors see calls live, coach an agent privately or step in, so service quality never depends on AI alone.',
+    result: 'AI speed with human judgment',
+    Scene: SupervisorScene,
+  },
+];
+
+export const businessCase = [
+  {
+    title: 'Lower total cost',
+    description: 'The software costs $0 a month, with no per-user license and no desk phones to buy. You pay for the calls and the AI you use.',
+  },
+  {
+    title: 'Lower risk',
+    description: 'It is open source under the MIT license. You can read it, host it and keep it, so no vendor can lock you in.',
+  },
+  {
+    title: 'Faster time to value',
+    description: 'Start free in our cloud, prove it on one phone number, then roll it out team by team.',
+  },
+  {
+    title: 'Future-ready AI',
+    description: 'When a better AI agent comes along, connect it and keep your numbers, your routing and your team as they are.',
   },
 ];
 
 export function WhatIsOPBX() {
   return (
-    <section id="what-is-opbx" className="container mx-auto px-4 py-20 md:py-32">
-      <div className="max-w-6xl mx-auto">
+    <section id="what-is-opbx" className="py-20 md:py-32">
+      <div className="container mx-auto px-4">
         <div className="text-center mb-16">
           <SectionLabel>AI-First Open Source PBX</SectionLabel>
-          <h2 className="text-3xl md:text-[2.5rem] md:leading-tight font-bold mb-6 text-foreground">What is OPBX?</h2>
-          <p className="text-lg text-muted-foreground max-w-3xl mx-auto leading-relaxed">
-            OPBX is an open-source business phone system and call center, built for AI and humans
-            to work side by side. AI voice agents answer calls next to your team, and you can run
-            the system by talking to Claude, Codex or any other AI tool that supports MCP. Host it
-            yourself or use our cloud, built on Cloudonix.
+          <h2 className="text-3xl md:text-[2.5rem] md:leading-tight font-bold mb-4 text-foreground">What is OPBX?</h2>
+          <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
+            OPBX is the open-source phone system and call center where AI agents and your people work as one team.
+            Answer more customers, spend less on running the system, and own the platform your business talks on.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
-          {highlights.map((item, idx) => (
-            <Card
-              key={idx}
-              className="bg-card border-border hover:border-brand/50 transition-all h-full"
-            >
-              <CardHeader>
-                <div className="h-12 w-12 rounded-lg bg-brand/10 flex items-center justify-center mb-4">
-                  <item.icon className="h-6 w-6 text-brand-light" />
-                </div>
-                <CardTitle className="text-[1.375rem] font-semibold leading-snug text-foreground">{item.title}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-muted-foreground mb-4">{item.description}</p>
-                <ul className="space-y-2 text-base text-muted-foreground">
-                  {item.points.map((point) => (
-                    <li key={point} className="flex items-center gap-2">
-                      <Check className="h-5 w-5 shrink-0 text-brand-light" />
-                      {point}
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <StoryCards cards={outcomes} />
 
-        <div className="max-w-4xl mx-auto mb-12">
+        <div className="max-w-4xl mx-auto my-12">
           <PlatformRing />
         </div>
 
-        <div className="text-center">
-          <Button size="lg" asChild className="h-11 px-5 text-[0.9375rem] font-semibold">
-            <Link to="/ui/register">
-              Get Started Free
-              <ArrowRight className="ml-2 h-5 w-5" />
-            </Link>
-          </Button>
+        <div className="mx-auto max-w-7xl rounded-2xl border border-brand/40 bg-brand/10 p-6 md:p-10">
+          <div className="mb-8 text-center">
+            <h3 className="mb-4 font-display text-2xl font-bold leading-tight tracking-tight text-foreground md:text-[2rem]">
+              The Business Case, Ready to Share
+            </h3>
+            <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
+              You see why it works. Here is what to tell the people who sign off on it.
+            </p>
+          </div>
+          <dl className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {businessCase.map(({ title, description }) => (
+              <div key={title} className="rounded-xl border border-border bg-card p-5">
+                <dt className="mb-2 text-xl font-semibold text-brand-light">{title}</dt>
+                <dd className="text-base text-muted-foreground">{description}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="text-center">
+            <Button size="lg" asChild className="h-11 px-5 text-[0.9375rem] font-semibold">
+              <Link to="/ui/register">
+                Get Started Free
+                <ArrowRight className="ml-2 h-5 w-5" />
+              </Link>
+            </Button>
+          </div>
         </div>
       </div>
     </section>
