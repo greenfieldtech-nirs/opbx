@@ -114,10 +114,9 @@ See [Campaign Scheduling](/opbx/applications/auto-dialer/scheduling) for how the
 
 | Field | Limits and default | Meaning |
 |-------|--------------------|---------|
-| Enable Detection | Off by default | Streams the call audio to the AMD worker, which listens for a voicemail beep |
-| If Voicemail Detected | Hang up (default when enabled) or Continue to destination | Applied when a beep is heard |
-| If Human Detected | Continue to destination (default when enabled) or Hang up | The detector does not report "human" today, so this has no effect |
-| If Detection Unclear | Continue to destination (default when enabled) or Hang up | Applied when no beep is heard within the detection window |
+| Enable Detection | Off by default | Streams the call audio to the AMD worker, which listens for voicemail |
+| If Voicemail Detected | Hang up (default when enabled) or Continue to destination | Hang up ends the call at once. Continue sends the call to the destination again after the beep (two calls to the destination) |
+| If Detection Unclear | Continue to destination (default when enabled) or Hang up | Applied when voicemail is not recognised within 30 seconds |
 | Retry on Voicemail | Off by default | Schedules another attempt when a voicemail was detected |
 
 :::warning Read the AMD page before you set "If Detection Unclear" to Hang up

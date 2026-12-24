@@ -16,7 +16,7 @@
         <vertx.version>5.2.4</vertx.version>
         <jackson.version>2.23.1</jackson.version>
         <jackson-annotations.version>2.23</jackson-annotations.version>
-        <onnxruntime.version>1.32.0</onnxruntime.version>
+        <vosk.version>0.3.45</vosk.version>
         <jtransforms.version>3.2</jtransforms.version>
         <slf4j.version>2.0.20</slf4j.version>
         <junit.version>6.1.3</junit.version>
@@ -45,9 +45,9 @@
             <version>${jackson-annotations.version}</version>
         </dependency>
         <dependency>
-            <groupId>com.microsoft.onnxruntime</groupId>
-            <artifactId>onnxruntime</artifactId>
-            <version>${onnxruntime.version}</version>
+            <groupId>com.alphacephei</groupId>
+            <artifactId>vosk</artifactId>
+            <version>${vosk.version}</version>
         </dependency>
         <dependency>
             <groupId>com.github.wendykierp</groupId>

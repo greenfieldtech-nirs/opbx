@@ -41,7 +41,6 @@ export interface AutoDialerCampaign {
   wait_for_available_agents?: boolean;
   // WebSocket-based AMD action fields
   action_voicemail?: 'HANGUP' | 'CONTINUE' | string;
-  action_human?: 'HANGUP' | 'CONTINUE' | string;
   action_unknown?: 'HANGUP' | 'CONTINUE' | string;
   retry_on_voicemail?: boolean;
   retry_on_busy_no_answer?: boolean;
@@ -89,7 +88,6 @@ export interface CreateCampaignRequest {
   wait_for_available_agents?: boolean;
   // WebSocket-based AMD action fields
   action_voicemail?: 'HANGUP' | 'CONTINUE' | string;
-  action_human?: 'HANGUP' | 'CONTINUE' | string;
   action_unknown?: 'HANGUP' | 'CONTINUE' | string;
   retry_on_voicemail?: boolean;
   retry_on_busy_no_answer?: boolean;
@@ -125,7 +123,6 @@ export interface UpdateCampaignRequest {
   wait_for_available_agents?: boolean;
   // WebSocket-based AMD action fields
   action_voicemail?: 'HANGUP' | 'CONTINUE' | string | null; // null clears it
-  action_human?: 'HANGUP' | 'CONTINUE' | string | null; // null clears it
   action_unknown?: 'HANGUP' | 'CONTINUE' | string | null; // null clears it
   retry_on_voicemail?: boolean;
   retry_on_busy_no_answer?: boolean;

@@ -89,12 +89,6 @@ const sidebarSections: SidebarSection[] = [
       { name: 'AI Assistants', href: '/ui/ai-assistants', icon: 'codicon-copilot', roles: ['owner', 'pbx_admin', 'pbx_user', 'reporter'] },
       { name: 'AI Load Balancers', href: '/ui/ai-assistant-load-balancers', icon: 'codicon-layers', roles: ['owner', 'pbx_admin', 'reporter'] },
       { name: 'Real Time Monitor', href: '/ui/ai-monitor', icon: 'codicon-pulse', roles: ['owner', 'pbx_admin'] },
-      { name: 'Call Tracking', href: '', icon: '', isHeader: true },
-      { name: 'Dashboard', href: '/ui/call-tracking/dashboard', icon: 'codicon-dashboard', roles: ['owner', 'pbx_admin', 'reporter'] },
-      { name: 'Campaigns', href: '/ui/call-tracking/campaigns', icon: 'codicon-target', roles: ['owner', 'pbx_admin', 'reporter'] },
-      { name: 'Sessions', href: '/ui/call-tracking/sessions', icon: 'codicon-call-incoming', roles: ['owner', 'pbx_admin', 'reporter'] },
-      { name: 'DNI Snippet', href: '/ui/call-tracking/dni-snippet', icon: 'codicon-code', roles: ['owner', 'pbx_admin'] },
-      { name: 'Integrations', href: '/ui/call-tracking/integrations', icon: 'codicon-plug', roles: ['owner', 'pbx_admin'] },
       { name: 'Security', href: '', icon: '', isHeader: true },
       { name: 'Inbound Blacklist', href: '/ui/inbound-blacklist', icon: 'codicon-circle-slash', roles: ['owner', 'pbx_admin'] },
       { name: 'Outbound Whitelist', href: '/ui/outbound-whitelist', icon: 'codicon-pass', roles: ['owner', 'pbx_admin'] },
@@ -257,12 +251,14 @@ export function Sidebar() {
     };
   }, [isResizing]);
 
-  // Filter items based on user role
+  // Filter items based on user role, then drop headers left with no items under them
   const getVisibleItems = (items: NavItem[]) => {
-    return items.filter((item) => {
-      if (!item.roles) return true;
-      return user?.role && item.roles.includes(user.role);
-    });
+    return items
+      .filter((item) => {
+        if (!item.roles) return true;
+        return user?.role && item.roles.includes(user.role);
+      })
+      .filter((item, i, visible) => !item.isHeader || (visible[i + 1] && !visible[i + 1].isHeader));
   };
 
   // Check if item is active

@@ -56,6 +56,7 @@ use App\Http\Controllers\Voice\AmdActionController;
 use App\Http\Controllers\Voice\AttendedTransferController;
 use App\Http\Controllers\Voice\CallOriginationCallbackController;
 use App\Http\Controllers\Voice\CallTransferController;
+use App\Http\Controllers\Voice\CampaignRerouteController;
 use App\Http\Controllers\Voice\CampaignRouteController;
 use App\Http\Controllers\Voice\QueueConferenceController;
 use App\Http\Controllers\Voice\QueueDialCallbackController;
@@ -154,6 +155,10 @@ Route::prefix('callbacks')->middleware(['log.callflow', 'log.voice'])->group(fun
     // Answered auto-dialer call routed to a ring group or call queue (signed URL, no Bearer auth).
     Route::any('/voice/campaign-route', CampaignRouteController::class)
         ->name('voice.campaign-route');
+
+    // Auto-dialer call sent to its destination again after a voicemail beep (signed URL, no Bearer auth).
+    Route::any('/voice/campaign-reroute', CampaignRerouteController::class)
+        ->name('voice.campaign-reroute');
 });
 
 /*

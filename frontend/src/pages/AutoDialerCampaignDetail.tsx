@@ -649,15 +649,11 @@ export default function AutoDialerCampaignDetail() {
                   Answering Machine Detection
                 </h3>
                 <div className="space-y-3">
-                  {(campaign.action_voicemail || campaign.action_human || campaign.action_unknown) ? (
+                  {(campaign.action_voicemail || campaign.action_unknown) ? (
                     <>
                       <div className="flex justify-between py-2 border-b">
                         <span className="text-muted-foreground">Voicemail Action</span>
                         <span className="font-medium">{campaign.action_voicemail || '—'}</span>
-                      </div>
-                      <div className="flex justify-between py-2 border-b">
-                        <span className="text-muted-foreground">Human Action</span>
-                        <span className="font-medium">{campaign.action_human || '—'}</span>
                       </div>
                       <div className="flex justify-between py-2 border-b">
                         <span className="text-muted-foreground">Unknown Action</span>

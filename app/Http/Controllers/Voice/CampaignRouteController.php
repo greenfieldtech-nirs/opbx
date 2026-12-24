@@ -17,6 +17,7 @@ use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\URL;
 
 /**
@@ -32,14 +33,19 @@ class CampaignRouteController extends Controller
     // The call is answered within the origination deadline (5 minutes) plus the ring timeout.
     private const URL_VALID_MINUTES = 15;
 
-    public static function signedUrl(int $organizationId, RoutingDestinationType $type, int $destinationId): string
+    /**
+     * @param  string|null  $reroutedCallSid  set when this call already went through the destination once
+     *                                        (voicemail re-route): the URL then works for that call only, and
+     *                                        a call queue starts a new wait instead of treating it as a retry.
+     */
+    public static function signedUrl(int $organizationId, RoutingDestinationType $type, int $destinationId, ?string $reroutedCallSid = null): string
     {
         return app(CloudonixSettingsResolver::class)->webhookBaseUrl($organizationId)
             .URL::temporarySignedRoute('voice.campaign-route', now()->addMinutes(self::URL_VALID_MINUTES), [
                 'organization_id' => $organizationId,
                 'type' => $type->value,
                 'destination_id' => $destinationId,
-            ], absolute: false);
+            ] + ($reroutedCallSid === null ? [] : ['rerouted' => $reroutedCallSid]), absolute: false);
     }
 
     public function __invoke(Request $request, VoiceRoutingManager $routing): Response
@@ -53,6 +59,16 @@ class CampaignRouteController extends Controller
         $organizationId = (int) $request->query('organization_id');
         $destinationId = (int) $request->query('destination_id');
         $type = RoutingDestinationType::tryFrom((string) $request->query('type'));
+        $rerouted = $request->query->has('rerouted');
+
+        if ($rerouted && $request->input('CallSid') !== $request->query('rerouted')) {
+            Log::warning('CampaignRouteController: re-route URL fetched for another call', [
+                'organization_id' => $organizationId,
+                'destination_id' => $destinationId,
+            ]);
+
+            return $this->hangup();
+        }
 
         // The dialer calls the contact from the campaign's caller ID: to the ring group or queue the
         // contact is the caller.
@@ -62,6 +78,12 @@ class CampaignRouteController extends Controller
             '_organization_id' => $organizationId,
             '_call_category' => 'outbound',
         ]);
+
+        // Once per call: a retried fetch of the re-route must not restart the queue wait again.
+        if ($rerouted
+            && Redis::set('acd:reroute:'.$request->input('CallSid'), '1', 'EX', self::URL_VALID_MINUTES * 60, 'NX')) {
+            $request->attributes->set('queue_reentry', true);
+        }
 
         return OrganizationScope::bypass(function () use ($routing, $request, $type, $organizationId, $destinationId): Response {
             [$extensionType, $destination] = match ($type) {

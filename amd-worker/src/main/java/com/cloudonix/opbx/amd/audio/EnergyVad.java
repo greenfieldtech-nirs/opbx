@@ -10,7 +10,8 @@ public class EnergyVad {
     private static final Logger logger = LoggerFactory.getLogger(EnergyVad.class);
     public record VadSegment(double[] pcmData, double startMs, double endMs) {}
     /** Frames kept from before speech start, so a segment shows its onset (the tone detector needs it). */
-    private static final int LEAD_IN_FRAMES = 3;
+    // Must stay longer than ToneEnergyDetector's MAX_DIP_WINDOWS (100 ms), or a clip's beep never counts.
+    private static final int LEAD_IN_FRAMES = 8;
 
     private final int sampleRate;
     private final int silenceFrames;

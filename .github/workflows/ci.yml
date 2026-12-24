@@ -121,7 +121,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      # amd-worker pulls a ~139 MB onnxruntime jar; a dropped connection to Maven Central
+      # amd-worker pulls large native-library jars; a dropped connection to Maven Central
       # used to fail the whole job ("Premature end of Content-Length delimited message body").
       # Resolve everything up front with Maven's HTTP retries on, and retry the step itself.
       - name: Resolve dependencies

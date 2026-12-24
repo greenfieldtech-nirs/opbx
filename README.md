@@ -45,7 +45,7 @@ A modern, containerized business PBX application built on top of the [Cloudonix 
 - **Campaign Management**: Create, schedule, and monitor outbound calling campaigns
 - **Distribution Lists**: CSV-based phone number lists with validation and versioning
 - **Rate Limiting**: Concurrent Active Calls (CAC, 1-50) + Calls Per Second (CPS, 1-30) for precise call pacing
-- **Answering Machine Detection**: Java/Vert.x 5 AMD worker with an ONNX model and energy-based tone detection for voicemail beeps
+- **Answering Machine Detection**: Java/Vert.x 5 AMD worker with offline speech recognition (English greetings) and tone detection for the beep
 - **Campaign Destinations**: Answered calls go to an AI assistant, an AI load balancer, a ring group (dialing waits for an available agent) or a call queue
 - **Caller ID Pooling**: Multi-DID caller ID rotation with round-robin, random, and LRU strategies
 - **Real-Time Monitor**: Command-center dashboard with bird's-eye campaign cards and drill-down views

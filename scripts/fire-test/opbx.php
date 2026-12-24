@@ -221,7 +221,7 @@ $campaign = function (string $group, bool $detectVoicemail) use ($as, $org): int
         'dial_timeout' => 40, 'destination_connect' => 'connected', 'max_dial_attempts' => 1, 'concurrent_active_calls' => 1,
         'schedule' => array_fill_keys(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'], $allDay),
         'start_date' => now()->toDateString(), 'end_date' => now()->addDay()->toDateString(), 'timezone' => 'UTC',
-        'action_voicemail' => $action, 'action_human' => $action, 'action_unknown' => $action,
+        'action_voicemail' => $action, 'action_unknown' => $action,
     ])['id'];
     $api('POST', "/lists/$list/assign", ['campaign_id' => $campaign]);
     $api('PATCH', "/$campaign/start");

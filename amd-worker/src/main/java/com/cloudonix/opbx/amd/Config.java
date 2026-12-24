@@ -13,7 +13,6 @@ import java.util.List;
 public class Config {
     public final int websocketPort;
     public final int httpPort;
-    public final String modelPath;
     public final int maxConcurrentStreams;
     public final int defaultTimeoutSeconds;
     public final List<String> detectors;
@@ -28,11 +27,10 @@ public class Config {
     public Config() {
         this.websocketPort = Integer.parseInt(getEnv("AMD_WEBSOCKET_PORT", "8082"));
         this.httpPort = Integer.parseInt(getEnv("AMD_HTTP_PORT", "8083"));
-        this.modelPath = getEnv("AMD_MODEL_PATH", "./models/beep_detector.onnx");
         this.maxConcurrentStreams = Integer.parseInt(getEnv("AMD_MAX_CONCURRENT_STREAMS", "100"));
         this.defaultTimeoutSeconds = Integer.parseInt(getEnv("AMD_DEFAULT_TIMEOUT_SECONDS", "30"));
-        String detectorsEnv = getEnv("AMD_DETECTORS", "beep_ml,tone_energy");
-        this.detectors = Arrays.asList(detectorsEnv.split(","));
+        String detectorsEnv = getEnv("AMD_DETECTORS", "speech,tone_energy");
+        this.detectors = Arrays.asList(detectorsEnv.strip().split("\\s*,\\s*"));
         this.dumpAudio = Boolean.parseBoolean(getEnv("AMD_DUMP_AUDIO", "false"));
         this.dumpAudioPath = getEnv("AMD_DUMP_AUDIO_PATH", "/tmp/amd-dumps");
         this.apiToken = requireToken("AMD_WORKER_API_TOKEN", getEnv("AMD_WORKER_API_TOKEN", ""));

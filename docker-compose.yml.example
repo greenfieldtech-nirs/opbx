@@ -474,14 +474,12 @@ services:
       - AMD_WEBSOCKET_PORT=8082
       - AMD_HTTP_PORT=8083
       - AMD_WORKER_API_TOKEN=${AMD_WORKER_API_TOKEN:?set AMD_WORKER_API_TOKEN}
-      - AMD_MODEL_PATH=/app/models/beep_detector.onnx
       - AMD_MAX_CONCURRENT_STREAMS=${AMD_MAX_CONCURRENT_STREAMS:-100}
       - AMD_MIN_BEEP_START_MS=${AMD_MIN_BEEP_START_MS:-2000}
       - AMD_LOG_LEVEL=${AMD_LOG_LEVEL:-info}
       - AMD_DUMP_AUDIO=${AMD_DUMP_AUDIO:-false}
       - AMD_DUMP_AUDIO_PATH=${AMD_DUMP_AUDIO_PATH:-/tmp/amd-dumps}
     volumes:
-      - ./amd-worker/models:/app/models:ro
       - ./volumes/amd-dumps:/tmp/amd-dumps
     depends_on:
       - nginx

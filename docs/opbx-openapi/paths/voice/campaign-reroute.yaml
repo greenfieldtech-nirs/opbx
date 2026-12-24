@@ -1,0 +1,70 @@
+paths:
+  /callbacks/voice/campaign-reroute:
+    get:
+      tags:
+        - Voice Routing
+      summary: Auto-dialer call sent to its destination again after a voicemail beep
+      description: |
+        The call is switched here when answering machine detection hears a voicemail beep and
+        the campaign's voicemail action is Continue. The answer is the campaign destination CXML
+        without the detection stream. `<Hangup/>` when the signature is invalid or expired,
+        `CallSid` is not the session token of that call, or the call session, campaign or
+        destination is not found.
+
+        Authentication: none; the URL is a Laravel temporary signed route (`expires` +
+        `signature`, signed over the relative URL) that is valid for 5 minutes. The route is
+        registered with `Route::any`, so every HTTP method is accepted; GET and POST are
+        documented. Not rate-limited.
+      operationId: campaignRerouteGet
+      security: []
+      parameters:
+        - &campaignRerouteSession
+          name: session
+          in: query
+          required: true
+          description: ID of the auto-dialer call session
+          schema:
+            type: integer
+        - &campaignRerouteExpires
+          name: expires
+          in: query
+          required: true
+          description: Unix time the signature expires
+          schema:
+            type: integer
+        - &campaignRerouteSignature
+          name: signature
+          in: query
+          required: true
+          description: Laravel URL signature (HMAC-SHA256 with `APP_KEY`)
+          schema:
+            type: string
+        - &campaignRerouteCallSid
+          name: CallSid
+          in: query
+          required: true
+          description: Session token of the call, sent by Cloudonix (query or form field)
+          schema:
+            type: string
+      responses:
+        '200': &campaignRerouteOk
+          description: CXML of the campaign destination, or `<Hangup/>`
+          content:
+            application/xml:
+              schema:
+                $ref: '../../components/schemas/cxml/CxmlResponse.yaml'
+    post:
+      tags:
+        - Voice Routing
+      summary: Auto-dialer call sent to its destination again after a voicemail beep
+      description: |
+        Same as the GET form (the route accepts every HTTP method).
+      operationId: campaignReroutePost
+      security: []
+      parameters:
+        - *campaignRerouteSession
+        - *campaignRerouteExpires
+        - *campaignRerouteSignature
+        - *campaignRerouteCallSid
+      responses:
+        '200': *campaignRerouteOk

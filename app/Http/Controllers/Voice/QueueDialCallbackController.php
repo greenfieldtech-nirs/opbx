@@ -57,6 +57,17 @@ class QueueDialCallbackController extends Controller
             return response(CxmlBuilder::simpleHangup(), 200, ['Content-Type' => 'application/xml']);
         }
 
+        // A dial of an earlier wait (the call re-entered the queue since) says nothing about this one.
+        // Hold, never hang up: the poll loop re-serves the pending offer.
+        if ($context['wait'] !== null && $this->isSuperseded($callQueue, $context['call_id'], $context['wait'])) {
+            Log::info('QueueDialCallbackController: ignoring the dial result of an earlier wait', [
+                'call_queue_id' => $callQueue->id,
+                'call_id' => $context['call_id'],
+            ]);
+
+            return app(QueueRoutingStrategy::class)->holdResponse($request, $callQueue, $context['call_id']);
+        }
+
         $lifecycle = app(QueueCallLifecycleService::class);
 
         // Only media proves a bridge: not answered_at (claimed from session updates, possibly
@@ -111,5 +122,16 @@ class QueueDialCallbackController extends Controller
         }
 
         return app(QueueRoutingStrategy::class)->holdResponse($request, $callQueue, $context['call_id'], null, $context['moh_idx']);
+    }
+
+    private function isSuperseded(CallQueue $callQueue, string $callId, int $wait): bool
+    {
+        $enteredAt = QueueCall::withoutGlobalScope(OrganizationScope::class)
+            ->where('organization_id', $callQueue->organization_id)
+            ->where('call_queue_id', $callQueue->id)
+            ->where('call_id', $callId)
+            ->first()?->entered_at;
+
+        return $enteredAt !== null && $enteredAt->getTimestamp() !== $wait;
     }
 }
