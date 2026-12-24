@@ -1,6 +1,6 @@
-# OPBX: AI Voice Agents Meet Open-Source PBX
+# OPBX: A Phone System Built For AI and Humans
 
-Build, deploy, and manage your business phone system with AI-powered voice agents, smart routing, and real-time monitoring. Built on Cloudonix.
+Use Claude, Codex, or any other AI to build, deploy and manage your business phone system and call center. Built on Cloudonix.
 
 - [Try for free](/ui/register)
 - [Install OPBX yourself](/install.md)

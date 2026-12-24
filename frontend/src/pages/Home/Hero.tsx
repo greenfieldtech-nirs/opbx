@@ -29,13 +29,13 @@ export function Hero() {
             </div>
 
             <h1 className="text-5xl md:text-6xl lg:text-7xl min-[112.5rem]:text-[6.375rem] font-bold tracking-tight mb-6 text-foreground leading-[1.1]">
-              AI Voice Agents Meet
+              A Phone System Built
               <br />
-              <span className="text-primary">Open-Source PBX</span>
+              <span className="text-primary">For AI and Humans</span>
             </h1>
             <p className="text-xl md:text-3xl min-[112.5rem]:text-[2.375rem] text-muted-foreground mb-10 max-w-3xl min-[112.5rem]:max-w-none mx-auto lg:mx-0 leading-relaxed">
-              Build, deploy, and manage your business phone system with AI-powered voice agents, smart
-              routing, and real-time monitoring. Built on Cloudonix.
+              Use Claude, Codex, or any other AI to build, deploy and manage your business phone system
+              and call center. Built on Cloudonix.
             </p>
             <div className="flex flex-col sm:flex-row flex-wrap gap-4 justify-center lg:justify-start items-center min-[112.5rem]:[&>a]:h-14 min-[112.5rem]:[&>a]:text-[1.625rem]">
               <Button size="lg" asChild className="bg-primary text-primary-foreground hover:bg-primary/90 text-2xl h-12 px-8">
