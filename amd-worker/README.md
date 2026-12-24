@@ -1,6 +1,6 @@
 # AMD Worker
 
-A Java/Vert.x 5 microservice for real-time Answering Machine Detection (AMD) using stream-based audio analysis. The service receives live audio streams from Cloudonix CPaaS via WebSocket, analyzes the audio for voicemail beep tones using ML and energy-based detectors, and posts detection results back to the OPBX Laravel backend.
+A Java/Vert.x 5 microservice for real-time Answering Machine Detection (AMD) using stream-based audio analysis. The service receives live audio streams from Cloudonix CPaaS via WebSocket, recognizes English voicemail greetings and beep tones, and posts detection results back to the OPBX Laravel backend.
 
 ---
 
@@ -25,15 +25,13 @@ The AMD Worker solves the problem of detecting voicemail systems during outbound
 
 1. **Receives** a live audio stream from Cloudonix CPaaS via WebSocket using the `<Start><Stream>` CXML verb.
 2. **Decodes** the mu-law audio into PCM and resamples to 16 kHz.
-3. **Segments** audio using an energy-based Voice Activity Detector (VAD).
-4. **Analyzes** segments with two complementary detectors:
-   - **ML Detector (`beep_ml`)**: Uses an ONNX model with MFCC features to classify beep tones.
-   - **Energy Detector (`tone_energy`)**: Uses FFT-based spectral analysis to detect stable tones in the 300–1000 Hz band.
-5. **Reports** the result back to the Laravel backend via HTTP POST to `/api/voice/amd-action`: `voicemail` when a beep is found, `unknown` when the timeout passes without one. (The protocol also has `human`, but no detector produces it today.)
+3. **Recognizes** the greeting with an offline speech recognizer (`speech` detector).
+4. **Watches** for the voicemail beep with an FFT-based tone detector (`tone_energy` detector).
+5. **Reports** to the Laravel backend with HTTP POST to `/api/voice/amd-action`: `voicemail` when the greeting or the beep says so (the `beep` field tells which), `unknown` when the timeout passes without either. (The protocol also has `human`, but the worker never sends it.)
 
 Before it reports anything, the worker checks the stream's session token with Laravel (`POST /api/voice/amd-session`) and closes streams for unknown or inactive sessions.
 
-The service is designed for low latency, high concurrency (up to 100 concurrent streams by default), and graceful degradation if the ML model fails to load.
+The service is designed for low latency, high concurrency (up to 100 concurrent streams by default), and it keeps working with the beep detector alone if the speech model fails to load.
 
 ---
 
@@ -53,7 +51,7 @@ graph TB
         SS[StreamSession]
         VAD[EnergyVAD]
         DP[DetectionPipeline]
-        BML[BeepMlDetector]
+        SPEECH[SpeechChecker<br/>one worker thread]
         TED[ToneEnergyDetector]
         CB[Callback Client]
     end
@@ -69,9 +67,10 @@ graph TB
     SH --> SS
     SS --> VAD
     SS --> DP
-    DP --> BML
+    SH --> SPEECH
     DP --> TED
-    BML -->|MFCC + ONNX| ML[ONNX Model<br/>beep_detector.onnx]
+    SPEECH --> VOSK[Vosk recognizer<br/>+ phrase rules]
+    SPEECH --> CB
     TED -->|FFT + Energy| EA[EnergyAnalyzer]
     DP --> CB
     CB -->|HTTP POST + Bearer| API
@@ -83,11 +82,12 @@ graph TB
 
 | Decision | Rationale |
 |----------|-----------|
-| **Dual detectors** | ML provides accuracy; energy detector provides a fast, model-free fallback. |
+| **Speech and beep** | Speech answers early, so a campaign that hangs up on voicemail can do it at once. The beep tells when a message can start. |
+| **One recognizer per process** | Creating a recognizer per call costs CPU and memory. Checks queue for one thread; when 10 are waiting, a check is skipped and the beep detector still decides. |
 | **Rolling buffer for tones** | Voicemail beeps often occur after silence (post-greeting), which VAD may miss. A 5-second rolling buffer enables tone detection outside VAD segments. |
 | **Vert.x event loop** | Non-blocking I/O scales to hundreds of concurrent WebSocket streams on a single thread. |
-| **ML runs on worker thread** | ONNX inference is CPU-bound; `vertx.executeBlocking` prevents event loop blocking. |
-| **Fire-and-forget callback** | The WebSocket closes immediately after detection; the HTTP callback is best-effort. |
+| **Recognition runs on a worker thread** | It is CPU-bound and must not block the event loop. |
+| **Fire-and-forget callback** | The HTTP callback is best-effort; the stream does not wait for it. |
 
 ---
 
@@ -98,7 +98,7 @@ graph TB
 | Runtime | Java (Eclipse Temurin) | 21 | Language runtime |
 | Framework | Eclipse Vert.x | 5.2.3 | Async event-driven framework |
 | Serialization | Jackson | 2.23.0 | JSON parsing for stream protocol |
-| ML Inference | ONNX Runtime | 1.32.0 | Run `beep_detector.onnx` model |
+| Speech recognition | Vosk | 0.3.45 | Model `vosk-model-small-en-us-0.15` (Apache 2.0, see `NOTICE`) |
 | FFT / DSP | JTransforms | 3.2 | Fast Fourier Transform for spectral analysis |
 | Logging | SLF4J + Logback + logstash-logback-encoder | 2.0.20 / 1.6.7 / 9.0 | JSON logs on stdout (collected by the log stack) |
 | Testing | JUnit Jupiter | 6.1.3 | Unit tests |
@@ -113,9 +113,8 @@ graph TB
 amd-worker/
 ├── Dockerfile                          # Multi-stage Docker build
 ├── pom.xml                             # Maven build configuration
-├── models/
-│   └── beep_detector.onnx              # ONNX model for beep detection
-├── scripts/                            # generate_model.py, test-websocket.ts (WebSocket test client)
+├── NOTICE                              # Third-party notices, copied into the image
+├── scripts/                            # test-websocket.ts (WebSocket test client)
 ├── src/
 │   ├── main/java/com/cloudonix/opbx/amd/
 │   │   ├── Main.java                   # Entry point: loads Config, deploys verticle
@@ -133,17 +132,18 @@ amd-worker/
 │   │   │   ├── EnergyVad.java          # Energy-based voice activity detection
 │   │   │   └── AudioDumper.java        # Optional WAV dump for debugging
 │   │   ├── feature/
-│   │   │   ├── MfccExtractor.java      # MFCC feature extraction for ML model
 │   │   │   └── EnergyAnalyzer.java     # FFT band-energy analysis
+│   │   ├── speech/
+│   │   │   ├── SpeechAudio.java        # Per-stream audio and the 5/10/15 s check times
+│   │   │   ├── SpeechChecker.java      # Queue in front of the one recognizer
+│   │   │   ├── VoskTranscriber.java    # Vosk model and recognizer
+│   │   │   └── VoicemailPhrases.java   # Phrase rules
 │   │   ├── detector/
-│   │   │   ├── DetectionPipeline.java  # Orchestrates detectors sequentially
-│   │   │   ├── BeepMlDetector.java     # ONNX-based ML detector
+│   │   │   ├── DetectionPipeline.java  # Runs the beep detector on VAD segments
 │   │   │   ├── ToneEnergyDetector.java # Energy/FFT-based tone detector
 │   │   │   ├── Detector.java           # Detector interface
 │   │   │   ├── DetectionResult.java    # Result record (type, confidence, reason)
 │   │   │   └── ResultType.java         # Enum: VOICEMAIL, HUMAN, UNKNOWN
-│   │   ├── model/
-│   │   │   └── OnnxModel.java          # ONNX Runtime wrapper
 │   │   └── metrics/
 │   │       └── MetricsService.java     # Atomic metrics (streams, detections, errors)
 │   ├── main/resources/logback.xml      # JSON console logging
@@ -151,8 +151,8 @@ amd-worker/
 │       ├── ConfigTest.java, LogFormatTest.java, DebugToneDetector.java
 │       ├── audio/                        # AudioDumperTest, EnergyVadTest
 │       ├── stream/                       # CallbackPostTest, StreamHandlerAuthTest
+│       ├── speech/                       # Unit tests, AccuracyRun (offline accuracy tool)
 │       └── detector/
-│           ├── DetectionPipelineTest.java
 │           ├── OfflineToneTest.java      # Offline analysis of dumped WAV files
 │           ├── AnalyzeFalsePositive.java # False-positive analysis tool
 │           ├── AnalyzeAllBeeps.java      # Batch beep analysis
@@ -184,7 +184,8 @@ mvn test
 # Package shaded JAR (includes all dependencies)
 mvn package -DskipTests -B
 
-# Run locally
+# Run locally. The speech model is read from ./vosk-model (the image has it); without it only beeps are detected.
+# On ARM, add -Djna.library.path=<directory with libvosk.so>.
 java -jar target/amd-worker-1.0.0.jar
 ```
 
@@ -233,11 +234,10 @@ export AMD_ACTION_CALLBACK_URL="http://nginx/api/voice/amd-action"
 ```bash
 export AMD_WEBSOCKET_PORT=8082
 export AMD_HTTP_PORT=8083
-export AMD_MODEL_PATH="./models/beep_detector.onnx"
 export AMD_MAX_CONCURRENT_STREAMS=100
 export AMD_DEFAULT_TIMEOUT_SECONDS=30
 export AMD_MIN_BEEP_START_MS=2000
-export AMD_DETECTORS="beep_ml,tone_energy"
+export AMD_DETECTORS="speech,tone_energy"
 export AMD_LOG_LEVEL="info"
 export AMD_DUMP_AUDIO="false"
 export AMD_DUMP_AUDIO_PATH="/tmp/amd-dumps"
@@ -252,48 +252,34 @@ export AMD_SESSION_CHECK_URL="http://nginx/api/voice/amd-session"
 
 ## Detection Pipeline
 
+The worker decides in two ways, and both run at the same time:
+
+1. **Speech** (`speech`): an offline speech recognizer (Vosk, small US English model) listens to the greeting after 5, 10 and 15 seconds of audio. Voicemail phrases such as "leave a message" or "after the tone" give the result `voicemail` with `beep: false`. A live question such as "how can I help" blocks that result. The stream stays open.
+2. **Beep** (`tone_energy`): a steady tone in the 300 to 1000 Hz band that starts after `AMD_MIN_BEEP_START_MS` gives `voicemail` with `beep: true`. The worker then closes the stream.
+
+Speech recognition is **English only**. Calls in other languages rely on the beep.
+
 ```mermaid
 flowchart TD
-    A[Audio Chunk<br/>20ms mu-law] --> B[Base64 Decode]
-    B --> C[mu-law → PCM16]
-    C --> D[Resample 8kHz → 16kHz]
-    D --> E{"Total audio ≥ AMD_MIN_BEEP_START_MS (2 s)?"}
-    E -->|Yes| F[Rolling Buffer<br/>Tone Check]
-    E -->|No| G[Skip Tone Check]
-    F --> H{Tone Detected?}
-    H -->|Yes| I[Resolve: VOICEMAIL]
-    H -->|No| G
-    D --> J[Energy VAD]
-    J --> K[VAD Segment]
-    K --> L[DetectionPipeline]
-    L --> M[BeepMlDetector]
-    M --> N[MFCC Extraction]
-    N --> O[ONNX Inference]
-    O --> P{ML Positive?}
-    P -->|Yes| I
-    P -->|No| Q[ToneEnergyDetector]
-    Q --> R[FFT Band Energy<br/>300-1000Hz]
-    R --> S{Stable Tone?}
-    S -->|Yes| I
-    S -->|No| T[Continue Streaming]
-    I --> U[Send Callback<br/>POST /api/voice/amd-action]
-    U --> V[Close WebSocket]
-    T --> A
+    A[Audio chunk<br/>20 ms mu-law] --> C[Decode, resample to 16 kHz]
+    C --> S{5, 10 or 15 s of audio?}
+    S -->|Yes| R[Recognize all audio so far<br/>phrase rules]
+    R -->|voicemail| V1[Callback<br/>voicemail, beep=false]
+    V1 --> K[Stream stays open]
+    C --> T{Beep tone?}
+    T -->|Yes| V2[Callback<br/>voicemail, beep=true]
+    V2 --> X[Close WebSocket]
 ```
 
 ### Pipeline Details
 
-1. **Audio Ingestion**: Every 20 ms, a Base64-encoded mu-law audio chunk arrives.
-2. **Decoding**: `AudioDecoder` converts mu-law → PCM16 → normalized float64.
-3. **Resampling**: Linear resampling from 8 kHz (Cloudonix) to 16 kHz (model requirement).
-4. **Rolling Buffer Check** (once `AMD_MIN_BEEP_START_MS` of audio has arrived, default 2 s): A 1.5-second sliding window is analyzed by `ToneEnergyDetector` every 500 ms. This catches beeps that occur in silence (after the greeting ends). Tones that start earlier are ignored.
-5. **VAD Segmentation**: `EnergyVad` groups audio into speech segments (200 ms – 3 s).
-6. **Detector Chain**: For each VAD segment:
-   - **BeepMlDetector** runs first (async on worker thread). It extracts MFCC features and runs ONNX inference.
-   - **ToneEnergyDetector** runs as fallback. It analyzes 20 ms FFT windows for a 400 ms run of stable energy in the 300–1000 Hz band with low coefficient-of-variation (CV ≤ 0.22).
-7. **Resolution**: The first positive detection resolves the pipeline. The result is logged, sent via HTTP callback, and the WebSocket is closed.
-8. **Timeout**: If no detection occurs within the configured timeout (default 30 s), the result is `unknown`.
-9. **Stop**: If Cloudonix sends `stop` first (the call ended), pending VAD segments are flushed and checked once more; with no beep, no callback is sent.
+1. **Audio**: every 20 ms a Base64 mu-law chunk arrives. It is decoded and resampled to 16 kHz.
+2. **Speech checks**: at 5, 10 and 15 seconds of audio the worker recognizes all audio so far, in 0.5 s pieces; long silence is skipped. The 10 and 15 second checks run only if something was heard since the last check. Checks stop after a voicemail decision, and the audio is freed after the last one. The recognized text is never logged or sent.
+3. **Load**: one recognizer serves all calls. One CPU core handles about 3 answered calls per second. When 10 checks are already waiting, a new check is skipped and logged.
+4. **Beep**: from `AMD_MIN_BEEP_START_MS` (default 2 s) on, `ToneEnergyDetector` scans the last 1.5 seconds every 500 ms, and also runs on the speech segments that `EnergyVad` cuts.
+5. **Results**: a speech result is sent once and the stream stays open. A beep is sent once and the worker closes the stream.
+6. **Timeout** (default 30 s): with no voicemail result, `unknown`. After a speech result with no beep, nothing more is sent. The stream is closed in both cases.
+7. **Stop**: if Cloudonix sends `stop` first (the call ended), pending VAD segments are checked once more for a beep.
 
 ---
 
@@ -312,46 +298,47 @@ sequenceDiagram
     N->>A: Proxy to amd-worker:8082/ws/detect
     A-->>C: connected event
     C->>A: start event (callSid, streamSid, session, customParameters)
-    Note over A: Extract action_human, action_voicemail, action_unknown
     A->>L: POST /api/voice/amd-session (session token)
     Note over A,L: Unknown or inactive session: close with 1008
 
     loop Every 20ms
         C->>A: media event (Base64 mu-law audio)
-        A->>A: Decode, resample, VAD, detect
+        A->>A: Decode, resample, detect
     end
 
-    alt Voicemail beep detected
+    opt Voicemail greeting recognized
         A->>L: POST /api/voice/amd-action
-        Note over A,L: JSON: {callSid, result:"voicemail", action:"HANGUP", ...}
-        A->>C: Close WebSocket
-    else Timeout
+        Note over A,L: {result:"voicemail", beep:false}
+    end
+
+    alt Beep detected
         A->>L: POST /api/voice/amd-action
-        Note over A,L: JSON: {callSid, result:"unknown", action:"CONTINUE", ...}
+        Note over A,L: {result:"voicemail", beep:true}
         A->>C: Close WebSocket
-    else Cloudonix sends stop first
-        A->>C: Close WebSocket (no callback without a beep)
+    else Timeout, no voicemail result
+        A->>L: POST /api/voice/amd-action
+        Note over A,L: {result:"unknown", beep:false}
+        A->>C: Close WebSocket
+    else Timeout after speech result, or stop
+        A->>C: Close WebSocket (no further callback)
     end
 ```
 
 ### CXML Stream Verb
 
 For campaigns with AMD on, Laravel (`AutoDialerCloudonixService`) prepends a `<Start><Stream>` to the call's CXML. The
-URL is the organization's webhook base URL with `ws://`/`wss://` and `/ws/amd/detect`; a `<Parameter>` is added for
-each action the campaign sets:
+URL is the organization's webhook base URL with `ws://`/`wss://` and `/ws/amd/detect`:
 
 ```xml
 <Response>
   <Start>
-    <Stream url="wss://opbx.example.com/ws/amd/detect">
-        <Parameter name="action_voicemail" value="HANGUP"/>
-        <Parameter name="action_human" value="CONTINUE"/>
-        <Parameter name="action_unknown" value="CONTINUE"/>
-    </Stream>
+    <Stream url="wss://opbx.example.com/ws/amd/detect"/>
   </Start>
   <!-- the call's own CXML follows -->
 </Response>
 ```
+
+The worker reads no action parameters. Laravel alone decides what to do from the campaign's settings.
 
 ### Callback Payload
 
@@ -363,16 +350,14 @@ When a detection is made, the AMD Worker POSTs the following JSON to `AMD_ACTION
   "streamSid": "stream-uuid",
   "session": "session-token",
   "result": "voicemail",
-  "action": "HANGUP",
-  "confidence": 0.95,
+  "beep": true,
+  "confidence": 0.9,
   "detectionTimeMs": 12500,
-  "reason": "Beep tone detected by ML model (prediction=0)"
+  "reason": "Tone detected in 300-1000Hz for 400ms (cv=0.050 ratio=40.0)"
 }
 ```
 
-The `action` field is resolved from the `action_*` custom parameters, with defaults:
-- `voicemail` → `HANGUP`
-- `human` / `unknown` → `CONTINUE`
+A speech result has `beep: false`, no `confidence`, and a reason such as `speech: strong phrase at 5 s`.
 
 ---
 
@@ -382,11 +367,10 @@ The `action` field is resolved from the `action_*` custom parameters, with defau
 |----------|---------|----------|-------------|
 | `AMD_WEBSOCKET_PORT` | `8082` | No | Port for the WebSocket audio stream server |
 | `AMD_HTTP_PORT` | `8083` | No | Port for the HTTP health/metrics endpoint |
-| `AMD_MODEL_PATH` | `./models/beep_detector.onnx` | No | Filesystem path to the ONNX model |
 | `AMD_MAX_CONCURRENT_STREAMS` | `100` | No | Maximum concurrent WebSocket connections |
 | `AMD_DEFAULT_TIMEOUT_SECONDS` | `30` | No | Detection timeout per stream |
 | `AMD_MIN_BEEP_START_MS` | `2000` | No | Tones that start earlier than this are ignored (greeting tones) |
-| `AMD_DETECTORS` | `beep_ml,tone_energy` | No | Comma-separated detector list |
+| `AMD_DETECTORS` | `speech,tone_energy` | No | Comma-separated detector list; unknown names are ignored with a warning |
 | `AMD_LOG_LEVEL` | `info` | No | SLF4J log level (`trace`, `debug`, `info`, `warn`, `error`) |
 | `AMD_DUMP_AUDIO` | `false` | No | If `true`, dumps raw audio to WAV files for debugging |
 | `AMD_DUMP_AUDIO_PATH` | `/tmp/amd-dumps` | No | Directory for audio dump files |
@@ -467,6 +451,17 @@ Files with beep after 10500ms: 1/1
 | `CompareBeepCharacteristics.java` | Compare spectral features between different beep samples |
 | `DebugToneDetector.java` | Step-through debugging of the tone detection algorithm |
 
+#### `speech/AccuracyRun`
+
+Runs folders of 8 kHz mu-law clips (`*.ul`) through the decoder, resampler, recognizer and phrase rules and prints counts.
+Run it in the built image with the test classes mounted:
+
+```bash
+mvn test-compile
+docker run --rm -v "$PWD/target/test-classes:/t:ro" -v /path/to/clips:/clips:ro --entrypoint java amd-worker:latest \
+  -Djna.library.path=/app/native -cp app.jar:/t com.cloudonix.opbx.amd.speech.AccuracyRun vosk-model /clips/voicemail
+```
+
 ### Integration Testing
 
 1. Ensure the full OPBX stack is running:
@@ -509,11 +504,13 @@ Enable `AMD_DUMP_AUDIO=true` only for debugging. Each stream produces one WAV fi
 
 ### Model Failures
 
-If the ONNX model fails to load (e.g., file missing, architecture mismatch), the service continues operating with the energy-based detector only. This is logged as an error at startup.
+If the speech model or its library fails to load, the worker logs an error and runs with the beep detector only; `/health` shows `model_loaded: false`.
 
 ### Memory Safety
 
-- Rolling audio buffer is capped at 5 seconds (~80 KB per stream).
+- The speech model and recognizer add about 250 MB of memory, once per process.
+- Audio kept for speech checks is capped at 15 seconds (~480 KB per stream) and freed after the last check.
+- Rolling audio buffer is capped at 5 seconds.
 - Base64 payloads larger than 1 MiB are rejected.
 - VAD segments are clipped at 3 seconds to prevent unbounded buffers.
 

@@ -2,6 +2,7 @@ package com.cloudonix.opbx.amd.stream;
 
 import com.cloudonix.opbx.amd.Config;
 import com.cloudonix.opbx.amd.metrics.MetricsService;
+import com.cloudonix.opbx.amd.speech.SpeechChecker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
@@ -18,8 +19,12 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,6 +39,7 @@ class StreamHandlerAuthTest {
     /** A field, not per connect: Vert.x 5 closes an unreachable client, which can drop a handshake mid-flight. */
     private WebSocketClient wsClient;
     private int laravelPort;
+    private final MetricsService metrics = new MetricsService();
     /** Session-check requests waiting for the test to answer, with the context to answer on. */
     private final BlockingQueue<Pending> sessionChecks = new LinkedBlockingQueue<>();
     private final BlockingQueue<JsonObject> actionCallbacks = new LinkedBlockingQueue<>();
@@ -98,6 +104,8 @@ class StreamHandlerAuthTest {
         JsonObject action = actionCallbacks.poll(5, TimeUnit.SECONDS);
         assertNotNull(action, "held callback not sent after verification");
         assertEquals("unknown", action.getString("result"));
+        assertEquals(Boolean.FALSE, action.getValue("beep"));
+        assertFalse(action.containsKey("action"));
         assertEquals(TOKEN, action.getString("session"));
     }
 
@@ -163,8 +171,149 @@ class StreamHandlerAuthTest {
         JsonObject action = actionCallbacks.poll(5, TimeUnit.SECONDS);
         assertNotNull(action);
         assertEquals("voicemail", action.getString("result"));
+        assertEquals(Boolean.TRUE, action.getValue("beep"));
+        assertEquals(0.9, action.getDouble("confidence"));
         assertEquals((short) 1000, closed.get(5, TimeUnit.SECONDS));
         assertNull(actionCallbacks.poll(1, TimeUnit.SECONDS), "second callback for one detection");
+    }
+
+    @Test
+    void speechThenBeepSendsTwoCallbacksInOrderAndCountsTheCallOnce() throws Exception {
+        WebSocket ws = connect(startAmd(30_000, audio -> "please leave a message"));
+        CompletableFuture<Short> closed = closeCode(ws);
+        await(ws.writeTextMessage(start(8000)));
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+
+        send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
+        JsonObject speech = actionCallbacks.poll(5, TimeUnit.SECONDS);
+        assertNotNull(speech);
+        assertEquals("voicemail", speech.getString("result"));
+        assertEquals(Boolean.FALSE, speech.getValue("beep"));
+        assertFalse(speech.containsKey("confidence"));
+        assertEquals("speech: strong phrase at 5 s", speech.getString("reason"));
+        assertFalse(closed.isDone(), "stream must stay open for the beep");
+
+        sendBeep(ws);
+        JsonObject beep = actionCallbacks.poll(5, TimeUnit.SECONDS);
+        assertNotNull(beep);
+        assertEquals(Boolean.TRUE, beep.getValue("beep"));
+        assertEquals((short) 1000, closed.get(5, TimeUnit.SECONDS));
+        assertNull(actionCallbacks.poll(500, TimeUnit.MILLISECONDS));
+        assertEquals(1, metrics.getMetrics().totalDetections());
+    }
+
+    @Test
+    void aBeepBeforeTheSpeechResultSendsOnlyTheBeep() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        WebSocket ws = connect(startAmd(30_000, blockedUntil(release, new AtomicInteger())));
+        await(ws.writeTextMessage(start(8000)));
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+
+        send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
+        sendBeep(ws);
+        assertEquals(Boolean.TRUE, actionCallbacks.poll(5, TimeUnit.SECONDS).getValue("beep"));
+
+        release.countDown();
+        assertNull(actionCallbacks.poll(1, TimeUnit.SECONDS), "late speech result sent");
+        assertEquals(1, metrics.getMetrics().totalDetections());
+    }
+
+    @Test
+    void speechThenTimeoutSendsNoUnknown() throws Exception {
+        WebSocket ws = connect(startAmd(1500, audio -> "please leave a message"));
+        CompletableFuture<Short> closed = closeCode(ws);
+        await(ws.writeTextMessage(start(8000)));
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+
+        send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
+        assertEquals("voicemail", actionCallbacks.poll(5, TimeUnit.SECONDS).getString("result"));
+        assertEquals((short) 1000, closed.get(5, TimeUnit.SECONDS));
+        assertNull(actionCallbacks.poll(500, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void aHeldSpeechResultIsSentOnceVerified() throws Exception {
+        WebSocket ws = connect(startAmd(30_000, audio -> "please leave a message"));
+        await(ws.writeTextMessage(start(8000)));
+        Pending check = sessionChecks.poll(5, TimeUnit.SECONDS);
+
+        send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
+        waitFor(() -> metrics.getMetrics().totalDetections() == 1);
+        assertNull(actionCallbacks.poll(300, TimeUnit.MILLISECONDS), "callback sent before verification");
+
+        check.respond(200, "{\"active\":true}");
+        assertEquals(Boolean.FALSE, actionCallbacks.poll(5, TimeUnit.SECONDS).getValue("beep"));
+    }
+
+    @Test
+    void aHeldBeepReplacesAHeldSpeechResult() throws Exception {
+        WebSocket ws = connect(startAmd(30_000, audio -> "please leave a message"));
+        CompletableFuture<Short> closed = closeCode(ws);
+        await(ws.writeTextMessage(start(8000)));
+        Pending check = sessionChecks.poll(5, TimeUnit.SECONDS);
+
+        send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
+        waitFor(() -> metrics.getMetrics().totalDetections() == 1);
+        sendBeep(ws);
+        assertEquals((short) 1000, closed.get(5, TimeUnit.SECONDS));
+
+        check.respond(200, "{\"active\":true}");
+        assertEquals(Boolean.TRUE, actionCallbacks.poll(5, TimeUnit.SECONDS).getValue("beep"));
+        assertNull(actionCallbacks.poll(500, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void aStreamThatEndedWhileItsCheckWaitedIsNotRecognized() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        int port = startAmd(30_000, blockedUntil(release, calls));
+        WebSocket busy = connect(port);
+        await(busy.writeTextMessage(start(8000)));
+        send(busy, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
+        waitFor(() -> calls.get() == 1);
+
+        WebSocket ended = connect(port);
+        await(ended.writeTextMessage(start(8000).replace("MZ1", "MZ2")));
+        send(ended, "MZ2", false, 5020); // 5 s and the frame that primes the upsampler
+        await(ended.close());
+        waitFor(() -> metrics.getMetrics().activeStreams() == 1);
+
+        release.countDown();
+        waitFor(() -> metrics.getMetrics().totalDetections() == 1);
+        assertEquals(1, calls.get());
+    }
+
+    private static Function<short[], String> blockedUntil(CountDownLatch release, AtomicInteger calls) {
+        return audio -> {
+            calls.incrementAndGet();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            return "please leave a message";
+        };
+    }
+
+    private static void waitFor(BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!condition.getAsBoolean()) {
+            assertTrue(System.nanoTime() < deadline, "condition not met");
+            Thread.sleep(10);
+        }
+    }
+
+    /** Not awaited: the worker may close the socket on detection, failing the trailing writes. */
+    private static void send(WebSocket ws, String streamSid, boolean tone, int ms) {
+        String frame = media(tone).replace("MZ1", streamSid);
+        for (int t = 0; t < ms; t += 20) {
+            ws.writeTextMessage(frame);
+        }
+    }
+
+    private static void sendBeep(WebSocket ws) {
+        send(ws, "MZ1", true, 800);
+        send(ws, "MZ1", false, 500);
     }
 
     /** 20 ms of 8 kHz mu-law: an 850 Hz tone or silence. */
@@ -192,13 +341,19 @@ class StreamHandlerAuthTest {
 
     /** Deploys a StreamHandler on its own verticle context, as AmdWorkerVerticle does; returns the WS port. */
     private int startAmd(int detectionTimeoutMs) throws Exception {
+        return startAmd(detectionTimeoutMs, null);
+    }
+
+    private int startAmd(int detectionTimeoutMs, Function<short[], String> transcriber) throws Exception {
         String base = "http://127.0.0.1:" + laravelPort + "/api/voice/amd-action";
         int[] port = new int[1];
         await(vertx.deployVerticle(new VerticleBase() {
             @Override
             public Future<?> start() {
-                StreamHandler handler = new StreamHandler(vertx, 10, detectionTimeoutMs, List.of("tone_energy"),
-                    null, new MetricsService(), new ObjectMapper(), false, "/tmp", "test-token",
+                SpeechChecker checker = transcriber == null ? null
+                    : new SpeechChecker(vertx.createSharedWorkerExecutor("speech-test", 1), transcriber);
+                StreamHandler handler = new StreamHandler(vertx, 10, detectionTimeoutMs, List.of("speech", "tone_energy"),
+                    checker, metrics, new ObjectMapper(), false, "/tmp", "test-token",
                     base, Config.deriveSessionCheckUrl(base, null), 2000);
                 return vertx.createHttpServer().webSocketHandler(handler::handleConnection).listen(0, "127.0.0.1")
                     .onSuccess(s -> port[0] = s.actualPort());

@@ -5,6 +5,7 @@ import com.cloudonix.opbx.amd.audio.AudioResampler;
 import com.cloudonix.opbx.amd.audio.EnergyVad;
 import com.cloudonix.opbx.amd.detector.*;
 import com.cloudonix.opbx.amd.metrics.MetricsService;
+import com.cloudonix.opbx.amd.speech.SpeechChecker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -29,12 +30,14 @@ public class StreamHandler {
     private static final long SESSION_CHECK_TIMEOUT_MS = 2000;
     private static final long CALLBACK_TIMEOUT_MS = 5000;
     private static final long CALLBACK_RETRY_DELAY_MS = 1000;
+    private static final long SHED_LOG_INTERVAL_MS = 10_000;
 
     private final Vertx vertx;
     private final int maxConcurrentStreams;
     private final int defaultTimeoutMs;
     private final List<String> detectors;
-    private final BeepMlDetector beepMlDetector;
+    /** Null when speech detection is off or its model did not load. */
+    private final SpeechChecker speechChecker;
     private final MetricsService metrics;
     private final ObjectMapper mapper;
     private final boolean dumpAudio;
@@ -47,9 +50,11 @@ public class StreamHandler {
     private final Map<ServerWebSocket, String> wsToStreamSid = new ConcurrentHashMap<>();
     private final int minBeepStartMs;
     private final ToneEnergyDetector toneEnergyDetector;
+    private long lastShedLogMs;
+    private int shedSinceLog;
 
     public StreamHandler(Vertx vertx, int maxConcurrentStreams, int defaultTimeoutMs,
-                         List<String> detectors, BeepMlDetector beepMlDetector,
+                         List<String> detectors, SpeechChecker speechChecker,
                          MetricsService metrics, ObjectMapper mapper,
                          boolean dumpAudio, String dumpAudioPath, String apiToken,
                          String actionCallbackUrl, String sessionCheckUrl, int minBeepStartMs) {
@@ -59,7 +64,7 @@ public class StreamHandler {
         this.maxConcurrentStreams = maxConcurrentStreams;
         this.defaultTimeoutMs = defaultTimeoutMs;
         this.detectors = detectors;
-        this.beepMlDetector = beepMlDetector;
+        this.speechChecker = speechChecker;
         this.metrics = metrics;
         this.mapper = mapper;
         this.dumpAudio = dumpAudio;
@@ -161,20 +166,9 @@ public class StreamHandler {
             return;
         }
 
-        // Extract action options from customParameters
-        String sessionToken = msg.start.session;
-        String actionHuman = null;
-        String actionVoicemail = null;
-        String actionUnknown = null;
-        if (msg.start.customParameters != null) {
-            actionHuman = (String) msg.start.customParameters.get("action_human");
-            actionVoicemail = (String) msg.start.customParameters.get("action_voicemail");
-            actionUnknown = (String) msg.start.customParameters.get("action_unknown");
-        }
-
         StreamSession session = new StreamSession(
-            vertx, callSid, streamSid, defaultTimeoutMs, detectors, beepMlDetector,
-            dumpAudio, dumpAudioPath, minBeepStartMs, sessionToken, actionHuman, actionVoicemail, actionUnknown
+            callSid, streamSid, defaultTimeoutMs, detectors,
+            dumpAudio, dumpAudioPath, minBeepStartMs, msg.start.session, speechChecker != null
         );
 
         // Atomically register this stream. If another connection already registered
@@ -336,6 +330,70 @@ public class StreamHandler {
                 segments.size(), session.callSid, session.streamSid);
         }
         processVadSegments(session, segments);
+
+        checkSpeech(session, float32_input);
+    }
+
+    /**
+     * Stage one: recognize the greeting. A voicemail result is reported at once (beep=false); the stream
+     * stays open for the beep detector.
+     */
+    private void checkSpeech(StreamSession session, double[] pcm8k) {
+        if (session.speech == null || session.resolved.get()) {
+            return;
+        }
+        short[] window = session.speech.append(pcm8k);
+        if (window == null) {
+            return;
+        }
+        int seconds = window.length / 16000;
+        if (speechChecker.busy()) {
+            shedSinceLog++;
+            if (System.currentTimeMillis() - lastShedLogMs >= SHED_LOG_INTERVAL_MS) {
+                logger.warn("Speech recognizer busy, checks skipped skipped={} last_call_sid={} last_stream_sid={} check_s={}",
+                    shedSinceLog, session.callSid, session.streamSid, seconds);
+                lastShedLogMs = System.currentTimeMillis();
+                shedSinceLog = 0;
+            }
+            return;
+        }
+        session.speech.submitted(window);
+        speechChecker.check(window, () -> !session.resolved.get() && !session.speechVoicemail)
+            .onSuccess(match -> {
+                if (match != null) {
+                    handleSpeechVoicemail(session, "speech: " + match + " at " + seconds + " s");
+                }
+            })
+            // Class name only: a message could carry recognized text.
+            .onFailure(err -> {
+                logger.warn("Speech check failed call_sid={} stream_sid={} check_s={} error={}",
+                    session.callSid, session.streamSid, seconds, err.getClass().getName());
+                metrics.incrementErrors();
+            });
+    }
+
+    private void handleSpeechVoicemail(StreamSession session, String reason) {
+        if (session.resolved.get() || session.speechVoicemail) {
+            return;
+        }
+        session.speechVoicemail = true;
+        session.speech = null;
+        long elapsedMs = System.currentTimeMillis() - session.startTimeMs;
+        metrics.recordDetection("voicemail", elapsedMs);
+        logDecision(session, "DECISION: VOICEMAIL call_sid={} stream_sid={} detector=speech reason=\"{}\" detection_time_ms={}",
+            session.callSid, session.streamSid, reason, elapsedMs);
+        sendActionCallback(session, "voicemail", false, reason, null, elapsedMs);
+    }
+
+    /** MDC tags land in the JSON log contract (session_token = audit key); never left on the shared thread. */
+    private static void logDecision(StreamSession session, String format, Object... args) {
+        org.slf4j.MDC.put("session_token", session.sessionToken);
+        org.slf4j.MDC.put("call_id", session.callSid);
+        try {
+            logger.info(format, args);
+        } finally {
+            org.slf4j.MDC.clear();
+        }
     }
 
     private void processVadSegments(StreamSession session, List<EnergyVad.VadSegment> segments) {
@@ -349,16 +407,7 @@ public class StreamHandler {
             Detector.AudioSegment audioSeg = new Detector.AudioSegment(
                 segment.pcmData(), 16000, durationMs, segment.startMs()
             );
-            session.pipeline.processSegment(vertx, audioSeg).onComplete(ar -> {
-                if (ar.succeeded() && session.pipeline.isResolved()) {
-                    logger.info("Pipeline resolved for call_sid={} stream_sid={}", session.callSid, session.streamSid);
-                } else if (ar.succeeded()) {
-                    logger.debug("Pipeline completed segment with no detection call_sid={} stream_sid={}", session.callSid, session.streamSid);
-                } else {
-                    logger.warn("Pipeline failed for segment call_sid={} stream_sid={} error={}",
-                        session.callSid, session.streamSid, ar.cause().getMessage());
-                }
-            });
+            session.pipeline.processSegment(audioSeg);
         }
     }
 
@@ -394,62 +443,50 @@ public class StreamHandler {
             return;
         }
         long elapsedMs = System.currentTimeMillis() - session.startTimeMs;
-        metrics.recordDetection("unknown", elapsedMs);
-        logger.info("DECISION: UNKNOWN (timeout) call_sid={} stream_sid={} elapsed_ms={} reason=\"No voicemail detected within timeout\"",
-            session.callSid, session.streamSid, elapsedMs);
-        sendActionCallback(session, "unknown", "No voicemail detected within timeout", 0.0, elapsedMs);
-        cleanupSession(session.streamSid);
-        wsToStreamSid.remove(ws);
-        if (!ws.isClosed()) {
-            ws.close((short) 1000, "Timeout - no voicemail detected");
+        if (session.speechVoicemail) {
+            // Already reported; the call stays connected.
+            logger.info("No beep within timeout after speech voicemail call_sid={} stream_sid={} elapsed_ms={}",
+                session.callSid, session.streamSid, elapsedMs);
+        } else {
+            metrics.recordDetection("unknown", elapsedMs);
+            logger.info("DECISION: UNKNOWN (timeout) call_sid={} stream_sid={} elapsed_ms={} reason=\"No voicemail detected within timeout\"",
+                session.callSid, session.streamSid, elapsedMs);
+            sendActionCallback(session, "unknown", false, "No voicemail detected within timeout", 0.0, elapsedMs);
         }
+        closeStream(ws, session, "Timeout - no beep detected");
     }
 
+    /** A detector heard the beep: report it (beep=true) and close. */
     private void logResultAndClose(ServerWebSocket ws, StreamSession session, DetectionResult result) {
         long elapsedMs = System.currentTimeMillis() - session.startTimeMs;
-        metrics.recordDetection(result.result.value, elapsedMs);
-
-        // MDC tags land in the JSON log contract (session_token = audit key).
-        // Set/clear around the log call only: Vert.x event-loop threads are
-        // shared across streams, so MDC must never linger.
-        org.slf4j.MDC.put("session_token", session.sessionToken);
-        org.slf4j.MDC.put("call_id", session.callSid);
-        try {
-
-        if (result.result == ResultType.VOICEMAIL) {
-            logger.info("DECISION: VOICEMAIL call_sid={} stream_sid={} detector={} confidence={} reason=\"{}\" detection_time_ms={}",
-                session.callSid, session.streamSid, result.detector, result.confidence, result.reason, elapsedMs);
-        } else if (result.result == ResultType.HUMAN) {
-            logger.info("DECISION: HUMAN call_sid={} stream_sid={} detector={} confidence={} reason=\"{}\" detection_time_ms={}",
-                session.callSid, session.streamSid, result.detector, result.confidence, result.reason, elapsedMs);
-        } else {
-            logger.info("DECISION: {} call_sid={} stream_sid={} detector={} confidence={} reason=\"{}\" detection_time_ms={}",
-                result.result, session.callSid, session.streamSid, result.detector, result.confidence, result.reason, elapsedMs);
+        if (!session.speechVoicemail) {
+            metrics.recordDetection(result.result.value, elapsedMs);
         }
+        logDecision(session, "DECISION: {} call_sid={} stream_sid={} detector={} confidence={} reason=\"{}\" detection_time_ms={}",
+            result.result, session.callSid, session.streamSid, result.detector, result.confidence, result.reason, elapsedMs);
+        sendActionCallback(session, result.result.value, true, result.reason, result.confidence, elapsedMs);
+        closeStream(ws, session, "Detection complete");
+    }
 
-        } finally {
-            org.slf4j.MDC.clear();
-        }
-
-        sendActionCallback(session, result.result.value, result.reason, result.confidence, elapsedMs);
-
+    private void closeStream(ServerWebSocket ws, StreamSession session, String reason) {
         cleanupSession(session.streamSid);
         wsToStreamSid.remove(ws);
         if (!ws.isClosed()) {
-            ws.close((short) 1000, "Detection complete");
+            ws.close((short) 1000, reason);
         }
     }
 
     /**
      * Send the AMD result to the Laravel callback endpoint.
-     * The callback is fire-and-forget: we close the WebSocket regardless of success.
+     * The callback is fire-and-forget: the stream does not wait for it.
      */
-    private void sendActionCallback(StreamSession session, String result, String reason,
-                                     double confidence, long detectionTimeMs) {
+    private void sendActionCallback(StreamSession session, String result, boolean beep, String reason,
+                                     Double confidence, long detectionTimeMs) {
         if (session.sessionVerified == null) {
-            logger.info("Holding AMD result until session is verified call_sid={} stream_sid={} result={}",
-                session.callSid, session.streamSid, result);
-            session.heldCallback = () -> sendActionCallback(session, result, reason, confidence, detectionTimeMs);
+            logger.info("Holding AMD result until session is verified call_sid={} stream_sid={} result={} beep={}",
+                session.callSid, session.streamSid, result, beep);
+            // A later result (the beep) replaces an earlier held one (speech).
+            session.heldCallback = () -> sendActionCallback(session, result, beep, reason, confidence, detectionTimeMs);
             return;
         }
         if (!session.sessionVerified) {
@@ -462,27 +499,28 @@ public class StreamHandler {
             return;
         }
 
-        // Resolve action based on result type and configured options
-        String action = resolveAction(session, result);
-
-        String json = buildCallbackPayload(session, result, action, reason, confidence, detectionTimeMs);
-
-        org.slf4j.MDC.put("session_token", session.sessionToken);
-        org.slf4j.MDC.put("call_id", session.callSid);
-        try {
-            logger.info("Sending AMD action callback to {} call_sid={} result={} action={}",
-                actionCallbackUrl, session.callSid, result, action);
-        } finally {
-            org.slf4j.MDC.clear();
+        JsonObject payload = new JsonObject()
+            .put("callSid", session.callSid)
+            .put("streamSid", session.streamSid)
+            .put("session", session.sessionToken)
+            .put("result", result)
+            .put("beep", beep)
+            .put("detectionTimeMs", detectionTimeMs)
+            .put("reason", reason);
+        if (confidence != null) {
+            payload.put("confidence", confidence);
         }
 
-        postCallback(vertx, httpClient, actionCallbackUrl, apiToken, json).onComplete(ar -> {
+        logDecision(session, "Sending AMD action callback to {} call_sid={} result={} beep={}",
+            actionCallbackUrl, session.callSid, result, beep);
+
+        postCallback(vertx, httpClient, actionCallbackUrl, apiToken, payload.encode()).onComplete(ar -> {
             if (ar.succeeded()) {
-                logger.info("AMD action callback sent call_sid={} result={} action={} status={}",
-                    session.callSid, result, action, ar.result());
+                logger.info("AMD action callback sent call_sid={} result={} beep={} status={}",
+                    session.callSid, result, beep, ar.result());
             } else {
-                logger.warn("AMD action callback failed call_sid={} result={} action={} error={}",
-                    session.callSid, result, action, ar.cause().getMessage());
+                logger.warn("AMD action callback failed call_sid={} result={} beep={} error={}",
+                    session.callSid, result, beep, ar.cause().getMessage());
             }
         });
     }
@@ -516,49 +554,6 @@ public class StreamHandler {
 
     public Future<Void> close() {
         return httpClient.close();
-    }
-
-    private String resolveAction(StreamSession session, String result) {
-        String configuredAction = switch (result) {
-            case "voicemail" -> session.actionVoicemail;
-            case "human" -> session.actionHuman;
-            case "unknown" -> session.actionUnknown;
-            default -> null;
-        };
-
-        if (configuredAction != null && !configuredAction.isEmpty()) {
-            return configuredAction;
-        }
-
-        // Default behavior when no options are provided
-        if ("voicemail".equals(result)) {
-            return "HANGUP";
-        }
-        return "CONTINUE";
-    }
-
-    private String buildCallbackPayload(StreamSession session, String result, String action,
-                                         String reason, double confidence, long detectionTimeMs) {
-        return String.format(
-            "{\"callSid\":\"%s\",\"streamSid\":\"%s\",\"session\":\"%s\",\"result\":\"%s\",\"action\":\"%s\",\"confidence\":%.2f,\"detectionTimeMs\":%d,\"reason\":\"%s\"}",
-            escapeJson(session.callSid),
-            escapeJson(session.streamSid),
-            escapeJson(session.sessionToken != null ? session.sessionToken : ""),
-            escapeJson(result),
-            escapeJson(action),
-            confidence,
-            detectionTimeMs,
-            escapeJson(reason != null ? reason : "")
-        );
-    }
-
-    private static String escapeJson(String input) {
-        if (input == null) return "";
-        return input.replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
-            .replace("\t", "\\t");
     }
 
     private void cleanupSession(String streamSid) {

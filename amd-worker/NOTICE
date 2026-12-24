@@ -1,0 +1,8 @@
+This image contains third-party components under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0):
+
+- Vosk speech recognition toolkit (vosk-api 0.3.45), Copyright Alpha Cephei Inc.
+  https://github.com/alphacep/vosk-api
+- Vosk model vosk-model-small-en-us-0.15, by Alpha Cephei. Modified: decoding options in
+  conf/model.conf (beam, max-active, lattice-beam).
+  https://alphacephei.com/vosk/models
