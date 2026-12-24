@@ -132,7 +132,7 @@ amd-worker/
 │   │   │   ├── EnergyVad.java          # Energy-based voice activity detection
 │   │   │   └── AudioDumper.java        # Optional WAV dump for debugging
 │   │   ├── feature/
-│   │   │   └── EnergyAnalyzer.java     # FFT band-energy analysis
+│   │   │   └── EnergyAnalyzer.java     # Strongest frequency of a window (FFT)
 │   │   ├── speech/
 │   │   │   ├── SpeechAudio.java        # Per-stream audio and the 5/10/15 s check times
 │   │   │   ├── SpeechChecker.java      # Queue in front of the one recognizer
@@ -154,9 +154,6 @@ amd-worker/
 │       ├── speech/                       # Unit tests, AccuracyRun (offline accuracy tool)
 │       └── detector/
 │           ├── OfflineToneTest.java      # Offline analysis of dumped WAV files
-│           ├── AnalyzeFalsePositive.java # False-positive analysis tool
-│           ├── AnalyzeAllBeeps.java      # Batch beep analysis
-│           └── CompareBeepCharacteristics.java # Beep characteristic comparison
 └── target/                             # Maven build output (gitignored)
 ```
 
@@ -255,7 +252,7 @@ export AMD_SESSION_CHECK_URL="http://nginx/api/voice/amd-session"
 The worker decides in two ways, and both run at the same time:
 
 1. **Speech** (`speech`): an offline speech recognizer (Vosk, small US English model) listens to the greeting after 5, 10 and 15 seconds of audio. Voicemail phrases such as "leave a message" or "after the tone" give the result `voicemail` with `beep: false`. A live question such as "how can I help" blocks that result. The stream stays open.
-2. **Beep** (`tone_energy`): a steady tone in the 300 to 1000 Hz band that starts after `AMD_MIN_BEEP_START_MS` gives `voicemail` with `beep: true`. The worker then closes the stream.
+2. **Beep** (`tone_energy`): a steady tone between 300 and 2000 Hz, lasting at least 400 ms, that starts after `AMD_MIN_BEEP_START_MS` gives `voicemail` with `beep: true`. The worker then closes the stream.
 
 Speech recognition is **English only**. Calls in other languages rely on the beep.
 
@@ -353,7 +350,7 @@ When a detection is made, the AMD Worker POSTs the following JSON to `AMD_ACTION
   "beep": true,
   "confidence": 0.9,
   "detectionTimeMs": 12500,
-  "reason": "Tone detected in 300-1000Hz for 400ms (cv=0.050 ratio=40.0)"
+  "reason": "Tone detected at 1000Hz for 400ms (cv=0.050)"
 }
 ```
 
@@ -435,20 +432,14 @@ mvn exec:java -Dexec.mainClass="com.cloudonix.opbx.amd.detector.OfflineToneTest"
 Example output:
 
 ```
-call_123_stream_456.wav -> duration=15.2s beeps=1 first_at_ms=12300
-   BEEP start=12300ms end=12700ms cv=0.142
-
-=== SUMMARY ===
-Files with beep after 10500ms: 1/1
+call_123_stream_456.wav -> 13000ms Tone detected at 800Hz for 400ms (cv=0.050)
+Files with a beep: 1/1
 ```
 
 #### Other Diagnostic Tools
 
 | Tool | Purpose |
 |------|---------|
-| `AnalyzeFalsePositive.java` | Investigate specific audio files that caused false positives |
-| `AnalyzeAllBeeps.java` | Batch-process and summarize beep characteristics across a dataset |
-| `CompareBeepCharacteristics.java` | Compare spectral features between different beep samples |
 | `DebugToneDetector.java` | Step-through debugging of the tone detection algorithm |
 
 #### `speech/AccuracyRun`

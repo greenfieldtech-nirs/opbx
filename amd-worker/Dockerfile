@@ -11,7 +11,7 @@ FROM eclipse-temurin:21-jre AS vosk
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*
 WORKDIR /dl
 RUN set -eu; \
-    curl -fsSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip; \
+    curl -fsSL --retry 5 --retry-all-errors -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip; \
     echo "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  model.zip" | sha256sum -c -; \
     unzip -q model.zip; \
     mkdir -p /out/native; \
@@ -20,7 +20,7 @@ RUN set -eu; \
     sed -i -e 's/^--beam=.*/--beam=8.0/' -e 's/^--max-active=.*/--max-active=1500/' -e 's/^--lattice-beam=.*/--lattice-beam=2.0/' "$conf"; \
     for line in --beam=8.0 --max-active=1500 --lattice-beam=2.0; do grep -qxe "$line" "$conf"; done; \
     if [ "$(uname -m)" = aarch64 ]; then \
-        curl -fsSL -o lib.zip https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-linux-aarch64-0.3.45.zip; \
+        curl -fsSL --retry 5 --retry-all-errors -o lib.zip https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-linux-aarch64-0.3.45.zip; \
         echo "45e95d37755deb07568e79497d7feba8c03aee5a9e071df29961aa023fd94541  lib.zip" | sha256sum -c -; \
         unzip -q lib.zip; \
         cp vosk-linux-aarch64-0.3.45/libvosk.so /out/native/; \
