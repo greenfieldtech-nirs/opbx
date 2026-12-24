@@ -1,5 +1,7 @@
 # Install & Upgrade OPBX
 
+Web page: <https://opbx.cloudonix.cloud/install>
+
 One command installs OPBX: a guided installer asks a few questions, generates every secret, starts the stack and checks it. Upgrades are one command too.
 
 ## Requirements
@@ -143,6 +145,8 @@ See which one and why:
 ### The installer says a port is in use
 
 Pick another port when asked, or stop the program that uses it. On a development machine OPBX also publishes these ports, on 127.0.0.1 only (this computer). If one is taken, the installer offers a free port instead and saves it in .env under the variable shown.
+
+Local ports used by a development installation:
 
 | Port | Service | Purpose | .env variable |
 |---|---|---|---|

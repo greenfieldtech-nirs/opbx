@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy, Download, RefreshCw, Settings2, Terminal, Wrench } from 'lucide-react';
+import { usePageTitle } from '@/hooks/usePageTitle';
+import { INSTALL_PAGE } from '@/publicPages';
 import { HomeHeader } from './Home/HomeHeader';
 import { Footer } from './Home/Footer';
 
@@ -180,6 +182,7 @@ function Section({ id, icon: Icon, title, children }: { id: string; icon: typeof
 }
 
 export default function InstallGuide() {
+  usePageTitle(INSTALL_PAGE.title);
   return (
     <div className="min-h-screen bg-background text-foreground home-dark flex flex-col">
       <HomeHeader />

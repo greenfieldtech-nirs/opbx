@@ -2,7 +2,8 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
-import { readFileSync } from 'fs'
+import { readFileSync, writeFileSync } from 'fs'
+import { PUBLIC_PAGES, withPageHead } from './src/publicPages'
 
 // /llms-full.txt is llms.txt plus every public page's Markdown copy, assembled from public/ so it never drifts.
 const LLMS_FULL_PARTS = ['llms.txt', 'index.html.md', 'install.md', 'terms.md']
@@ -19,6 +20,21 @@ const llmsFullPlugin = (): Plugin => ({
   },
   generateBundle() {
     this.emitFile({ type: 'asset', fileName: 'llms-full.txt', source: llmsFull() })
+  },
+})
+
+// Each public page gets its own copy of index.html with its title, description, canonical address, Markdown link
+// and structured data, for crawlers that run no JavaScript. nginx serves these files (docker/nginx.conf).
+const publicPageHeadsPlugin = (): Plugin => ({
+  name: 'opbx-public-page-heads',
+  // The dev server fills in the head per request.
+  transformIndexHtml(html, { server, originalUrl }) {
+    const page = server && PUBLIC_PAGES.find((p) => p.path === originalUrl?.split('?')[0])
+    return page ? withPageHead(html, page) : html
+  },
+  writeBundle({ dir }) {
+    const html = readFileSync(path.join(dir!, 'index.html'), 'utf8')
+    for (const page of PUBLIC_PAGES) writeFileSync(path.join(dir!, page.htmlFile), withPageHead(html, page))
   },
 })
 
@@ -41,7 +57,7 @@ const parseAllowedHosts = (): string[] => {
 // https://vitejs.dev/config/
 export default defineConfig({
   base: '/',
-  plugins: [react(), tailwindcss(), llmsFullPlugin()],
+  plugins: [react(), tailwindcss(), llmsFullPlugin(), publicPageHeadsPlugin()],
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),

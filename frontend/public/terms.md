@@ -1,5 +1,7 @@
 # Terms of Use
 
+Web page: <https://opbx.cloudonix.cloud/terms>
+
 OPBX Cloud and the OPBX open-source software · Last updated November 15, 2026
 
 Please read these Terms carefully. They state that the Cloud Application and the Software are provided without any warranty, that their use is entirely at your own risk and responsibility, and that the OPBX Project, Cloudonix and all related parties are not liable for any use of them.
