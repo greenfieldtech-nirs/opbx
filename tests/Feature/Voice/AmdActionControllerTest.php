@@ -161,6 +161,48 @@ class AmdActionControllerTest extends TestCase
         $this->assertSame(2, $this->switches());
     }
 
+    public function test_a_second_callback_during_the_switch_does_not_switch_again(): void
+    {
+        $this->campaignAction('action_voicemail', 'CONTINUE');
+        $second = null;
+        Http::swap(new Factory);
+        Http::fake(function (HttpRequest $r) use (&$second) {
+            if (str_ends_with($r->url(), '/application') && $second === null) {
+                $second = false;
+                $second = $this->postAction(['result' => 'voicemail', 'beep' => true]);
+            }
+
+            return Http::response([], 200);
+        });
+
+        $this->postAction(['result' => 'voicemail', 'beep' => true])->assertOk();
+
+        $second->assertOk()->assertExactJson(['status' => 'ok', 'action' => 'reroute']);
+        $this->assertSame(1, $this->switches());
+    }
+
+    public function test_the_session_deleted_webhook_stops_later_callbacks(): void
+    {
+        $this->campaignAction('action_voicemail', 'CONTINUE');
+        $settings = CloudonixSettings::where('organization_id', $this->session->organization_id);
+        OrganizationScope::bypass(fn () => $settings->first()->update([
+            'domain_name' => 'amd-ended.cloudonix.net',
+            'domain_requests_api_key' => 'amd-ended-requests-api-key-1234567890',
+        ]));
+
+        $this->postJson('/api/webhooks/cloudonix/session-update', [
+            'id' => 777002, 'token' => 'sess-live-1', 'eventId' => 'evt-end', 'domainId' => 1, 'domain' => 'amd-ended.cloudonix.net',
+            'subscriberId' => 1, 'callerId' => '+15550001111', 'destination' => '+15550002222', 'direction' => 'outgoing',
+            'status' => 'connected', 'createdAt' => '2026-10-11T10:00:00Z', 'modifiedAt' => '2026-10-11T10:00:05Z', 'action' => 'deleted', 'reason' => 'ok',
+        ], ['Authorization' => 'Bearer amd-ended-requests-api-key-1234567890'])->assertOk();
+        Http::swap(new Factory);
+        Http::fake(['*' => Http::response([], 200)]);
+
+        $this->postAction(['result' => 'voicemail', 'beep' => true])->assertOk()->assertExactJson(['status' => 'ok']);
+
+        Http::assertNothingSent();
+    }
+
     public function test_an_empty_action_hangs_up(): void
     {
         // The campaign sets no Unclear action: an empty action at call time means HANGUP (what the form shows).

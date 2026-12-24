@@ -124,6 +124,16 @@ class CampaignRerouteControllerTest extends TestCase
         $this->assertStringNotContainsString('<Dial', $xml);
     }
 
+    public function test_a_fetch_without_a_call_sid_hangs_up(): void
+    {
+        $session = $this->callSession(RoutingDestinationType::AI_ASSISTANT, $this->assistant()->id);
+
+        $xml = $this->post($this->path($session))->assertOk()->getContent();
+
+        $this->assertStringContainsString('<Hangup', $xml);
+        $this->assertStringNotContainsString('<Dial', $xml);
+    }
+
     public static function redirectedDestinations(): array
     {
         return [
