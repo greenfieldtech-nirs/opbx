@@ -78,7 +78,6 @@ class AutoDialerCampaign extends Model
         'record_calls',
         'wait_for_available_agents',
         'action_voicemail',
-        'action_human',
         'action_unknown',
         'retry_on_voicemail',
         'retry_on_busy_no_answer',

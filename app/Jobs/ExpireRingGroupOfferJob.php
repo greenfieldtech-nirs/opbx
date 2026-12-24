@@ -23,14 +23,20 @@ class ExpireRingGroupOfferJob implements ShouldQueue
 
     public int $timeout = 30;
 
+    // Not promoted: a job queued before this property existed unserializes with the default.
+    public ?string $round = null;
+
     public function __construct(
         public readonly int $ringGroupId,
         public readonly int $organizationId,
         public readonly string $callerToken,
-    ) {}
+        ?string $round = null,
+    ) {
+        $this->round = $round;
+    }
 
     public function handle(RingGroupConferenceService $conference): void
     {
-        $conference->fallBack($this->ringGroupId, $this->organizationId, $this->callerToken);
+        $conference->fallBack($this->ringGroupId, $this->organizationId, $this->callerToken, $this->round);
     }
 }

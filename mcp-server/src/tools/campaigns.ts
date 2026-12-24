@@ -46,7 +46,6 @@ const campaignFields = {
     .describe("Max call duration in seconds"),
   record_calls: z.boolean().optional(),
   action_voicemail: z.enum(["HANGUP", "CONTINUE"]).nullable().optional(),
-  action_human: z.enum(["HANGUP", "CONTINUE"]).nullable().optional(),
   action_unknown: z.enum(["HANGUP", "CONTINUE"]).nullable().optional(),
   retry_on_voicemail: z.boolean().optional(),
   auto_start: z.boolean().optional()
@@ -107,7 +106,6 @@ defineWriteTool({
     time_limit: campaignFields.time_limit,
     record_calls: campaignFields.record_calls,
     action_voicemail: campaignFields.action_voicemail,
-    action_human: campaignFields.action_human,
     action_unknown: campaignFields.action_unknown,
     retry_on_voicemail: campaignFields.retry_on_voicemail,
     auto_start: campaignFields.auto_start,

@@ -44,7 +44,6 @@ The `AutoDialerCampaign` model represents an outbound dialing campaign with conf
 | `time_limit` | mediumint unsigned | No | 600 | Max call duration in seconds (API: 30-14400; omitted or null on create, or null on update, stores 600) |
 | `record_calls` | boolean | No | false | Enable recording |
 | `action_voicemail` | varchar(255) | Yes | null | AMD action for voicemail (`HANGUP` or `CONTINUE`) |
-| `action_human` | varchar(255) | Yes | null | AMD action for human |
 | `action_unknown` | varchar(255) | Yes | null | AMD action for unknown |
 | `retry_on_voicemail` | boolean | No | false | Retry a destination that reached voicemail |
 | `retry_on_busy_no_answer` | boolean | No | false | Redial busy / no-answer destinations within `max_dial_attempts` |

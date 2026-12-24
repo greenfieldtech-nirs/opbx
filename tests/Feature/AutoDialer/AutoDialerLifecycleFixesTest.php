@@ -12,9 +12,11 @@ use App\Models\AiAssistant;
 use App\Models\AutoDialerCampaign;
 use App\Models\AutoDialerDestination;
 use App\Models\AutoDialerList;
+use App\Models\CloudonixSettings;
 use App\Models\DidNumber;
 use App\Models\Organization;
 use App\Models\User;
+use App\Services\AutoDialer\AutoDialerCloudonixService;
 use App\Services\AutoDialer\CampaignLifecycleManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -105,17 +107,39 @@ final class AutoDialerLifecycleFixesTest extends TestCase
 
     public function test_update_clears_saved_amd_actions_when_sent_as_null(): void
     {
-        $campaign = $this->draftCampaign(['action_voicemail' => 'HANGUP', 'action_human' => 'CONTINUE', 'action_unknown' => 'HANGUP', 'retry_on_voicemail' => true]);
+        $campaign = $this->draftCampaign(['action_voicemail' => 'HANGUP', 'action_unknown' => 'HANGUP', 'retry_on_voicemail' => true]);
 
         $this->actingAs($this->user)->putJson("/api/v1/auto-dialer-campaigns/{$campaign->id}", [
-            'action_voicemail' => null, 'action_human' => null, 'action_unknown' => null, 'retry_on_voicemail' => false,
+            'action_voicemail' => null, 'action_unknown' => null, 'retry_on_voicemail' => false,
         ])->assertOk();
 
         $fresh = $campaign->fresh();
         $this->assertNull($fresh->action_voicemail);
-        $this->assertNull($fresh->action_human);
         $this->assertNull($fresh->action_unknown);
         $this->assertFalse($fresh->retry_on_voicemail);
+    }
+
+    public function test_a_stored_human_action_alone_does_not_switch_detection_on(): void
+    {
+        // The stream needs the organization's webhook URL, so without settings none is ever built.
+        CloudonixSettings::factory()->create(['organization_id' => $this->org->id]);
+        $destination = AutoDialerDestination::factory()->create(['organization_id' => $this->org->id]);
+        $dialer = app(AutoDialerCloudonixService::class);
+        $generate = new \ReflectionMethod($dialer, 'generateCxmlForCampaign');
+        $cxml = fn (array $actions): string => $generate->invoke($dialer, $this->draftCampaign($actions), $destination);
+
+        $this->assertStringContainsString('<Stream', $cxml(['action_voicemail' => 'HANGUP']));
+        $this->assertStringNotContainsString('<Stream', $cxml(['action_human' => 'CONTINUE']));
+    }
+
+    public function test_a_client_still_sending_action_human_is_accepted_and_ignored(): void
+    {
+        $campaign = $this->draftCampaign([]);
+
+        $this->actingAs($this->user)->putJson("/api/v1/auto-dialer-campaigns/{$campaign->id}", ['action_human' => 'HANGUP'])
+            ->assertOk()->assertJsonMissingPath('data.action_human');
+
+        $this->assertNull($campaign->fresh()->action_human);
     }
 
     public function test_routing_destination_must_belong_to_the_organisation_on_update(): void

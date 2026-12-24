@@ -52,6 +52,45 @@ class QueueCallLifecycleService
     }
 
     /**
+     * The same call enters its queue again (campaign voicemail re-route): drop what is left of the
+     * first wait and make the row pending again, so agents are offered the call anew. Statistics keep
+     * one row per call, describing the latest wait.
+     *
+     * shortcut: the worker keeps the first queuedAt after an answer, so its max-wait overflow counts
+     * from the first entry; needs an acd-worker "restart" event if that bites.
+     */
+    public function restartWait(CallQueue $callQueue, QueueCall $queueCall): void
+    {
+        $callId = $queueCall->call_id;
+        // Only an answered agent was marked busy in the worker; a merely offered one has nothing to release.
+        $agentUserId = $queueCall->agent_user_id;
+
+        app(ConferenceOfferService::class)->reset($callQueue, $callId);
+        $this->clearMarkers($queueCall);
+        Redis::del("acd:announce:{$callId}");
+
+        $queueCall->update([
+            // Always a later second than the last wait's: dial callbacks are told apart by it.
+            'entered_at' => $queueCall->entered_at->copy()->addSecond()->max(now()),
+            'answered_at' => null,
+            'abandoned_at' => null,
+            'ended_at' => null,
+            'agent_user_id' => null,
+            'waiting_seconds' => null,
+            'handling_seconds' => null,
+            'disposition' => null,
+        ]);
+
+        // Releases the agent without wrap-up and lets the worker mark the next one busy.
+        $this->worker->event($queueCall->organization_id, $queueCall->call_queue_id, $callId, 'requeue', $agentUserId);
+
+        Log::info('Queue call re-entered its queue', [
+            'queue_call_id' => $queueCall->id,
+            'call_id' => $callId,
+        ]);
+    }
+
+    /**
      * Process a Cloudonix session update for queue call correlation.
      */
     public function handleSessionUpdate(SessionUpdate $sessionUpdate): void

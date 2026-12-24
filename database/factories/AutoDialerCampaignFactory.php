@@ -46,7 +46,6 @@ class AutoDialerCampaignFactory extends Factory
             'time_limit' => 600,
             'record_calls' => false,
             'action_voicemail' => null,
-            'action_human' => null,
             'action_unknown' => null,
             'retry_on_voicemail' => false,
             'retry_on_busy_no_answer' => false,

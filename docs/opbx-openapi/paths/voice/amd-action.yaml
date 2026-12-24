@@ -6,16 +6,22 @@ paths:
       summary: AMD action handler
       description: |
         Receives the Answering Machine Detection result from the AMD worker and runs the
-        auto-dialer campaign's configured action for that result (`action_voicemail`,
-        `action_human` or `action_unknown`; empty means `HANGUP`). The action is never
-        taken from the request.
+        auto-dialer campaign's configured action for that result (`action_voicemail` or
+        `action_unknown`; empty means `HANGUP`). The action is never taken from the request.
+        A `human` result is recorded and never acted on.
 
         - Stores `amd_result` and `amd_confidence` on the call session and writes an `amd`
           object (result, confidence, detectionTimeMs, reason, timestamp) to the Cloudonix
           session profile (best effort).
-        - `HANGUP`: disconnects the Cloudonix session; `status` is `error` when the
+        - `HANGUP`: disconnects the Cloudonix session at once; `status` is `error` when the
           disconnect fails.
-        - `CONTINUE`: nothing else happens.
+        - `CONTINUE` for `voicemail` with `beep: false`, or for `unknown`: nothing else happens.
+        - `CONTINUE` for `voicemail` with the beep heard: the call is sent to the campaign's
+          destination again, without answering machine detection. This happens at most once
+          per call; a repeated callback answers `reroute` and does nothing.
+
+        A callback for a call that has already ended records the result and answers 200
+        `{"status":"ok"}` with no `action`; nothing is sent to Cloudonix.
 
         Authentication: `Authorization: Bearer <AMD_WORKER_API_TOKEN>`, checked in the
         controller (no route middleware). Not rate-limited.
@@ -50,9 +56,10 @@ paths:
                   enum: [voicemail, human, unknown]
                   description: AMD detection result.
                   example: voicemail
-                action:
-                  type: [string, 'null']
-                  description: Action the worker suggests. Ignored by the server.
+                beep:
+                  type: [boolean, 'null']
+                  description: Whether the voicemail beep was heard. Absent or null means true (an older worker only reported beeps).
+                  example: true
                 confidence:
                   type: [number, 'null']
                   format: float
@@ -80,11 +87,11 @@ paths:
                     example: ok
                   action:
                     type: string
-                    enum: [hangup, continue]
+                    enum: [hangup, continue, reroute]
                     example: hangup
                   profile_updated:
                     type: boolean
-                    description: Whether the Cloudonix session profile update succeeded
+                    description: Whether the Cloudonix session profile update succeeded. Absent on a repeated `reroute`.
         '401':
           description: Missing or wrong AMD worker token
           content:
@@ -125,6 +132,19 @@ paths:
                     example: error
                   message:
                     type: string
+        '502':
+          description: Cloudonix did not accept the re-route. The worker retries.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: error
+                  action:
+                    type: string
+                    example: reroute
         '503':
           description: AMD worker authentication is not configured on the server
           content:
