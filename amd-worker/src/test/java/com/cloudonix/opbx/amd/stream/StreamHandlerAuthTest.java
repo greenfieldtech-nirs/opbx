@@ -39,6 +39,7 @@ class StreamHandlerAuthTest {
     /** A field, not per connect: Vert.x 5 closes an unreachable client, which can drop a handshake mid-flight. */
     private WebSocketClient wsClient;
     private int laravelPort;
+    private volatile StreamHandler handler;
     private final MetricsService metrics = new MetricsService();
     /** Session-check requests waiting for the test to answer, with the context to answer on. */
     private final BlockingQueue<Pending> sessionChecks = new LinkedBlockingQueue<>();
@@ -182,7 +183,7 @@ class StreamHandlerAuthTest {
         WebSocket ws = connect(startAmd(30_000, audio -> "please leave a message"));
         CompletableFuture<Short> closed = closeCode(ws);
         await(ws.writeTextMessage(start(8000)));
-        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+        verify("MZ1");
 
         send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
         JsonObject speech = actionCallbacks.poll(5, TimeUnit.SECONDS);
@@ -207,7 +208,7 @@ class StreamHandlerAuthTest {
         CountDownLatch release = new CountDownLatch(1);
         WebSocket ws = connect(startAmd(30_000, blockedUntil(release, new AtomicInteger())));
         await(ws.writeTextMessage(start(8000)));
-        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+        verify("MZ1");
 
         send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
         sendBeep(ws);
@@ -223,7 +224,7 @@ class StreamHandlerAuthTest {
         WebSocket ws = connect(startAmd(1500, audio -> "please leave a message"));
         CompletableFuture<Short> closed = closeCode(ws);
         await(ws.writeTextMessage(start(8000)));
-        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+        verify("MZ1");
 
         send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
         assertEquals("voicemail", actionCallbacks.poll(5, TimeUnit.SECONDS).getString("result"));
@@ -232,34 +233,40 @@ class StreamHandlerAuthTest {
     }
 
     @Test
-    void aHeldSpeechResultIsSentOnceVerified() throws Exception {
-        WebSocket ws = connect(startAmd(30_000, audio -> "please leave a message"));
-        await(ws.writeTextMessage(start(8000)));
-        Pending check = sessionChecks.poll(5, TimeUnit.SECONDS);
-
-        send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
-        waitFor(() -> metrics.getMetrics().totalDetections() == 1);
+    void aPendingSessionNeverReachesTheRecognizerAndItsBeepIsHeld() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        Pending check = sendGreetingAndBeepBeforeTheSessionAnswer(calls);
         assertNull(actionCallbacks.poll(300, TimeUnit.MILLISECONDS), "callback sent before verification");
 
         check.respond(200, "{\"active\":true}");
-        assertEquals(Boolean.FALSE, actionCallbacks.poll(5, TimeUnit.SECONDS).getValue("beep"));
+        assertEquals(Boolean.TRUE, actionCallbacks.poll(5, TimeUnit.SECONDS).getValue("beep"));
+        assertEquals(0, calls.get());
     }
 
     @Test
-    void aHeldBeepReplacesAHeldSpeechResult() throws Exception {
-        WebSocket ws = connect(startAmd(30_000, audio -> "please leave a message"));
+    void aRejectedSessionNeverReachesTheRecognizer() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        Pending check = sendGreetingAndBeepBeforeTheSessionAnswer(calls);
+
+        check.respond(404, "{}");
+        assertNull(actionCallbacks.poll(1, TimeUnit.SECONDS), "callback sent for unknown session");
+        assertEquals(0, calls.get());
+    }
+
+    /** 5 s of audio and a beep while the session check is unanswered; returns once the beep closed the stream. */
+    private Pending sendGreetingAndBeepBeforeTheSessionAnswer(AtomicInteger calls) throws Exception {
+        WebSocket ws = connect(startAmd(30_000, audio -> {
+            calls.incrementAndGet();
+            return "please leave a message";
+        }));
         CompletableFuture<Short> closed = closeCode(ws);
         await(ws.writeTextMessage(start(8000)));
         Pending check = sessionChecks.poll(5, TimeUnit.SECONDS);
 
         send(ws, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
-        waitFor(() -> metrics.getMetrics().totalDetections() == 1);
         sendBeep(ws);
         assertEquals((short) 1000, closed.get(5, TimeUnit.SECONDS));
-
-        check.respond(200, "{\"active\":true}");
-        assertEquals(Boolean.TRUE, actionCallbacks.poll(5, TimeUnit.SECONDS).getValue("beep"));
-        assertNull(actionCallbacks.poll(500, TimeUnit.MILLISECONDS));
+        return check;
     }
 
     @Test
@@ -269,11 +276,13 @@ class StreamHandlerAuthTest {
         int port = startAmd(30_000, blockedUntil(release, calls));
         WebSocket busy = connect(port);
         await(busy.writeTextMessage(start(8000)));
+        verify("MZ1");
         send(busy, "MZ1", false, 5020); // 5 s and the frame that primes the upsampler
         waitFor(() -> calls.get() == 1);
 
         WebSocket ended = connect(port);
         await(ended.writeTextMessage(start(8000).replace("MZ1", "MZ2")));
+        verify("MZ2");
         send(ended, "MZ2", false, 5020); // 5 s and the frame that primes the upsampler
         await(ended.close());
         waitFor(() -> metrics.getMetrics().activeStreams() == 1);
@@ -293,6 +302,12 @@ class StreamHandlerAuthTest {
             }
             return "please leave a message";
         };
+    }
+
+    /** Answers the next session check as active and waits until the handler has taken the answer. */
+    private void verify(String streamSid) throws Exception {
+        sessionChecks.poll(5, TimeUnit.SECONDS).respond(200, "{\"active\":true}");
+        waitFor(() -> handler.isVerified(streamSid));
     }
 
     private static void waitFor(BooleanSupplier condition) throws InterruptedException {
@@ -352,7 +367,7 @@ class StreamHandlerAuthTest {
             public Future<?> start() {
                 SpeechChecker checker = transcriber == null ? null
                     : new SpeechChecker(vertx.createSharedWorkerExecutor("speech-test", 1), transcriber);
-                StreamHandler handler = new StreamHandler(vertx, 10, detectionTimeoutMs, List.of("speech", "tone_energy"),
+                handler = new StreamHandler(vertx, 10, detectionTimeoutMs, List.of("speech", "tone_energy"),
                     checker, metrics, new ObjectMapper(), false, "/tmp", "test-token",
                     base, Config.deriveSessionCheckUrl(base, null), 2000);
                 return vertx.createHttpServer().webSocketHandler(handler::handleConnection).listen(0, "127.0.0.1")

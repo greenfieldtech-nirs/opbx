@@ -126,7 +126,7 @@ A stream must belong to a live auto-dialer call:
 
 1. Cloudonix must send the `start` event within 5 seconds of connecting, or the socket is closed.
 2. On `start`, the worker posts the stream's session token to `/api/voice/amd-session`. Laravel answers 200 when it is an active auto-dialer call session, 404 otherwise.
-3. Audio keeps flowing while the check runs. A result found before the answer is held until it arrives; a beep result replaces a held speech result.
+3. Audio keeps flowing while the check runs. A beep or timeout result found before the answer is held until it arrives. Speech is not checked until the answer says the session is valid.
 4. An unknown session closes the stream ("Unknown session"), and any result for it is dropped.
 
 Only 8 kHz audio is accepted; another sample rate closes the stream with code 1003. A second connection with the same stream ID is rejected, connections above `AMD_MAX_CONCURRENT_STREAMS` are closed with code 1013, and a connection to any path other than `/ws/detect` is closed.

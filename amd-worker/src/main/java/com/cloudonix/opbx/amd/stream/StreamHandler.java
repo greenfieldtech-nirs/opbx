@@ -134,6 +134,12 @@ public class StreamHandler {
         });
     }
 
+    /** For tests: whether the stream's session check has passed. */
+    boolean isVerified(String streamSid) {
+        StreamSession session = activeStreams.get(streamSid);
+        return session != null && Boolean.TRUE.equals(session.sessionVerified);
+    }
+
     private void handleConnected(StreamMessage msg) {
         logger.info("EVENT: connected protocol={} version={}", msg.protocol, msg.version);
     }
@@ -346,6 +352,11 @@ public class StreamHandler {
         if (window == null) {
             return;
         }
+        // An unverified stream must not use the shared recognizer. The session check settles within
+        // SESSION_CHECK_TIMEOUT_MS (2 s), before 5 s of live audio exists, so real calls lose no check.
+        if (!Boolean.TRUE.equals(session.sessionVerified)) {
+            return;
+        }
         int seconds = window.length / 16000;
         if (speechChecker.busy()) {
             shedSinceLog++;
@@ -485,7 +496,6 @@ public class StreamHandler {
         if (session.sessionVerified == null) {
             logger.info("Holding AMD result until session is verified call_sid={} stream_sid={} result={} beep={}",
                 session.callSid, session.streamSid, result, beep);
-            // A later result (the beep) replaces an earlier held one (speech).
             session.heldCallback = () -> sendActionCallback(session, result, beep, reason, confidence, detectionTimeMs);
             return;
         }
