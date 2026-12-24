@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import { readFileSync, writeFileSync } from 'fs'
-import { PUBLIC_PAGES, withPageHead } from './src/publicPages'
+import { PUBLIC_PAGES, withPageContent } from './src/publicPages'
 
 // /llms-full.txt is llms.txt plus every public page's Markdown copy, assembled from public/ so it never drifts.
 const LLMS_FULL_PARTS = ['llms.txt', 'index.html.md', 'install.md', 'terms.md']
@@ -23,18 +23,18 @@ const llmsFullPlugin = (): Plugin => ({
   },
 })
 
-// Each public page gets its own copy of index.html with its title, description, canonical address, Markdown link
-// and structured data, for crawlers that run no JavaScript. nginx serves these files (docker/nginx.conf).
+// Each public page gets its own copy of index.html with its title, description, canonical address, Markdown link,
+// structured data and a short summary, for crawlers that run no JavaScript. nginx serves these files (docker/nginx.conf).
 const publicPageHeadsPlugin = (): Plugin => ({
   name: 'opbx-public-page-heads',
   // The dev server fills in the head per request.
   transformIndexHtml(html, { server, originalUrl }) {
     const page = server && PUBLIC_PAGES.find((p) => p.path === originalUrl?.split('?')[0])
-    return page ? withPageHead(html, page) : html
+    return page ? withPageContent(html, page) : html
   },
   writeBundle({ dir }) {
     const html = readFileSync(path.join(dir!, 'index.html'), 'utf8')
-    for (const page of PUBLIC_PAGES) writeFileSync(path.join(dir!, page.htmlFile), withPageHead(html, page))
+    for (const page of PUBLIC_PAGES) writeFileSync(path.join(dir!, page.htmlFile), withPageContent(html, page))
   },
 })
 

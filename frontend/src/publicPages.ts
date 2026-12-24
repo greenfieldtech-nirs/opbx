@@ -15,6 +15,8 @@ export type PublicPage = {
   description: string;
   /** schema.org data. Only facts the page itself states. */
   jsonLd: object;
+  /** Short HTML summary for readers without JavaScript. Its wording comes from the Markdown copy. */
+  summary: string;
 };
 
 const PUBLISHER = { '@type': 'Organization', name: 'OPBX Project', url: `${SITE}/`, sameAs: [REPO] };
@@ -58,6 +60,39 @@ export const HOME_PAGE: PublicPage = {
       },
     ],
   },
+  summary: `
+      <h1>A Phone System Built For AI and Humans</h1>
+      <p>Use Claude, Codex, or any other AI to build, deploy and manage your business phone system and call center. Built on Cloudonix.</p>
+      <h2>What is OPBX?</h2>
+      <p>OPBX is an open-source business PBX platform built on Cloudonix CPaaS.</p>
+      <p>OPBX is the open-source phone system and call center where AI agents and your people work as one team.</p>
+      <h2>Features</h2>
+      <ul>
+        <li>AI Voice Agents</li>
+        <li>Auto Dialer</li>
+        <li>AI Load Balancers</li>
+        <li>Smart Call Routing</li>
+        <li>Ring Groups</li>
+        <li>IVR Menus</li>
+        <li>Business Hours</li>
+        <li>Real-Time Monitoring</li>
+        <li>Call Recording</li>
+        <li>Trunk Management</li>
+        <li>Web Phone</li>
+        <li>MCP Server for AI Agents</li>
+        <li>Scoped API Keys</li>
+        <li>Enterprise Security</li>
+      </ul>
+      <h2>Is OPBX really free?</h2>
+      <p>OPBX is fully open source under the MIT license. You can self-host it on your own infrastructure at no cost. You will need a Cloudonix account for telephony services, which has its own pricing structure.</p>
+      <h2>Read more</h2>
+      <ul>
+        <li><a href="/index.html.md">This page in full, as Markdown</a></li>
+        <li><a href="/install">Install and upgrade guide</a></li>
+        <li><a href="https://developers.cloudonix.com/opbx">OPBX documentation</a></li>
+        <li><a href="${REPO}">Source code on GitHub</a></li>
+        <li><a href="/terms.md">Terms of Use</a></li>
+      </ul>`,
 };
 
 export const INSTALL_PAGE: PublicPage = {
@@ -76,12 +111,34 @@ export const INSTALL_PAGE: PublicPage = {
     about: { '@type': 'SoftwareApplication', name: 'OPBX', url: `${SITE}/` },
     publisher: PUBLISHER,
   },
+  summary: `
+      <h1>Install &amp; Upgrade OPBX</h1>
+      <p>One command installs OPBX: a guided installer asks a few questions, generates every secret, starts the stack and checks it. Upgrades are one command too.</p>
+      <h2>Requirements</h2>
+      <ul>
+        <li>A Linux server or a Mac</li>
+        <li>Docker 20.10+ with Compose 2.24.4+</li>
+        <li>Git</li>
+        <li>For production: a domain and your own HTTPS proxy</li>
+        <li>A Cloudonix account</li>
+      </ul>
+      <h2>Install</h2>
+      <pre>git clone https://github.com/greenfieldtech-nirs/opbx.git
+cd opbx
+./install.sh</pre>
+      <h2>Read more</h2>
+      <ul>
+        <li><a href="/install.md">This page in full, as Markdown</a></li>
+        <li><a href="/">What is OPBX?</a></li>
+        <li><a href="https://developers.cloudonix.com/opbx">OPBX documentation</a></li>
+        <li><a href="${REPO}">Source code on GitHub</a></li>
+      </ul>`,
 };
 
 export const PUBLIC_PAGES = [HOME_PAGE, INSTALL_PAGE];
 
-/** index.html with its title and description replaced by the page's own head. */
-export function withPageHead(html: string, page: PublicPage) {
+/** index.html with the page's own head, and its summary for readers without JavaScript. */
+export function withPageContent(html: string, page: PublicPage) {
   const url = SITE + page.path;
   const head = [
     `<title>${page.title}</title>`,
@@ -96,7 +153,14 @@ export function withPageHead(html: string, page: PublicPage) {
     `<meta property="og:url" content="${url}" />`,
     `<script type="application/ld+json">${JSON.stringify(page.jsonLd)}</script>`,
   ].join('\n    ');
-  const result = html.replace(/<title>.*?<\/title>\s*<meta name="description"[^>]*>/s, () => head);
-  if (result === html) throw new Error('index.html has no title and description to replace');
-  return result;
+  // The style undoes the site's CSS reset, which would flatten the headings, lists and links.
+  const summary = `<noscript>
+      <style>noscript main * { all: revert }</style>
+      <main style="max-width: 45rem; margin: auto; padding: 2rem; line-height: 1.6">${page.summary}
+      </main>
+    </noscript>`;
+  const oldHead = /<title>.*?<\/title>\s*<meta name="description"[^>]*>/s;
+  const root = '<div id="root"></div>';
+  if (!oldHead.test(html) || !html.includes(root)) throw new Error('index.html has no title and description, or no root element');
+  return html.replace(oldHead, () => head).replace(root, () => `${root}\n    ${summary}`);
 }

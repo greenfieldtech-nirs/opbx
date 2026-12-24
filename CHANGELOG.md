@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added - 2026-12-24 (Public pages for AI tools and search engines)
 
-The home and install pages now carry their own title, description, canonical address, structured data and a link to their Markdown version in the HTML, so tools that run no JavaScript can find them. The Markdown copies now also cover the animations, section headings and links, and a test compares them with the rendered pages.
+The home and install pages now carry their own title, description, canonical address, structured data and a link to their Markdown version in the HTML, so tools that run no JavaScript can find them. Without JavaScript, both pages also show a short summary with links. The Markdown copies now also cover the animations, section headings and links, and a test compares them with the rendered pages.
 
 ### Changed - 2026-12-24 (Home page: "What is OPBX?" for decision makers)
 

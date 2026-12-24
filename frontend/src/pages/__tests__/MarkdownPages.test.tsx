@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { APP_TITLE, HOME_PAGE, INSTALL_PAGE, PUBLIC_PAGES, SITE, withPageHead } from '@/publicPages';
+import { APP_TITLE, HOME_PAGE, INSTALL_PAGE, PUBLIC_PAGES, SITE, withPageContent } from '@/publicPages';
 import Home from '../Home';
 import { faqs } from '../Home/FAQSection';
 import { PLATFORMS } from '../Home/platformRingData';
@@ -83,7 +83,7 @@ describe('Markdown copies of the public pages', () => {
 
 describe('Heads of the public pages', () => {
   it.each(PUBLIC_PAGES)('$path has its own title, address, Markdown link and structured data', (page) => {
-    const html = withPageHead(read('index.html'), page);
+    const html = withPageContent(read('index.html'), page);
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const attr = (selector: string, name: string) => [...doc.querySelectorAll(selector)].map((el) => el.getAttribute(name));
     expect([...doc.querySelectorAll('title')].map((t) => t.textContent)).toEqual([page.title]);
@@ -91,6 +91,12 @@ describe('Heads of the public pages', () => {
     expect(attr('link[rel="canonical"]', 'href')).toEqual([SITE + page.path]);
     expect(attr('link[rel="alternate"][type="text/markdown"]', 'href')).toEqual([page.markdown]);
     expect(JSON.parse(doc.querySelector('script[type="application/ld+json"]')!.textContent!)).toEqual(page.jsonLd);
+    // The summary without JavaScript says only what the Markdown copy says.
+    const summary = doc.querySelector('noscript main')!;
+    expect(summary.querySelectorAll('h1')).toHaveLength(1);
+    summary.querySelectorAll('li:has(a)').forEach((li) => li.remove());
+    const lines = [...summary.querySelectorAll('h1, p, li, pre')].flatMap((el) => el.textContent!.split('\n'));
+    expectAllIn(page.markdown, lines, plain);
     expect(existsSync(path.join(root, 'public', page.markdown))).toBe(true);
     expect(read('public/llms.txt')).toContain(`](${page.markdown})`);
     // nginx must serve this page's file, not the app's index.html.
