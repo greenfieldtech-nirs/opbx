@@ -17,7 +17,7 @@ The "How It Works" section now sells the three steps from sign-up to answered ca
 
 ### Changed - 2026-12-24 (Home page: feature gallery)
 
-The "Everything You Need" section is now a gallery: pick a feature from the list to see its screenshot, status and description. The feature descriptions now lead with the business benefit, and Ring Groups no longer claims a weighted strategy that does not exist. Screenshots fade smoothly from one to the next.
+The "Everything You Need" section is now a gallery: pick a feature from the list to see its screenshot, status and description. The feature descriptions now lead with the business benefit, and Ring Groups no longer claims a weighted strategy that does not exist. Screenshots fade smoothly from one to the next. The gallery plays as a slideshow with previous, pause and next buttons; picking a feature pauses it.
 
 ### Changed - 2026-12-24 (Home page: AI-first "What is OPBX?")
 

@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
@@ -5,13 +7,17 @@ import {
   BarChart3,
   Bot,
   BrainCircuit,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   KeyRound,
   Mic,
   MonitorSmartphone,
   Network,
+  Pause,
   Phone,
   PhoneCall,
+  Play,
   Radio,
   Settings,
   Shield,
@@ -19,6 +25,8 @@ import {
   Workflow,
   Zap,
 } from 'lucide-react';
+import { usePauseOffScreen } from './usePauseOffScreen';
+import styles from './FeatureGallery.module.css';
 
 type FeatureStatus = 'production' | 'development';
 
@@ -157,6 +165,25 @@ export const features: Feature[] = [
 const screenshots = import.meta.glob<string>('../../assets/features/*.webp', { eager: true, import: 'default' });
 
 export function FeatureGallery() {
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const galleryRef = usePauseOffScreen<HTMLDivElement>();
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const step = (by: number) => setIndex((i) => (i + by + features.length) % features.length);
+  /** The visitor takes over: show what they picked and stop the slideshow. */
+  const pick = (show: () => void) => {
+    show();
+    setPlaying(false);
+  };
+
+  // Keeps the current feature in view in the sideways strip of small screens, without scrolling the page.
+  useEffect(() => {
+    const list = listRef.current;
+    const tab = list?.children[index] as HTMLElement | undefined;
+    if (list && tab) list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+  }, [index]);
+
   return (
     <section id="features" className="container mx-auto px-4 py-20 md:py-32">
       <div className="text-center mb-16">
@@ -172,19 +199,25 @@ export function FeatureGallery() {
 
       <Card className="max-w-7xl mx-auto bg-card border-border p-4 md:p-6">
         <Tabs
-          defaultValue={features[0].screenshot}
+          ref={galleryRef}
+          data-offscreen=""
+          value={features[index].screenshot}
+          onValueChange={(value) => pick(() => setIndex(features.findIndex((f) => f.screenshot === value)))}
           orientation="vertical"
           className="grid gap-6 lg:grid-cols-[19rem_minmax(0,1fr)]"
         >
           {/* A sideways-scrolling strip on small screens, a list on the left from lg up. */}
           <TabsList
+            ref={listRef}
             aria-label="Features"
-            className="flex h-auto w-full min-w-0 items-stretch justify-start gap-1 overflow-x-auto bg-transparent p-1 text-muted-foreground lg:flex-col lg:overflow-visible"
+            className="relative flex h-auto w-full min-w-0 items-stretch justify-start gap-1 overflow-x-auto scroll-smooth bg-transparent p-1 text-muted-foreground lg:flex-col lg:overflow-visible"
           >
             {features.map((feature) => (
               <TabsTrigger
                 key={feature.screenshot}
                 value={feature.screenshot}
+                // Also pauses on a click on the feature that is already showing.
+                onClick={() => setPlaying(false)}
                 className="shrink-0 justify-start gap-3 rounded-md px-3 py-2 text-lg hover:bg-primary/10 hover:text-foreground focus-visible:ring-primary focus-visible:ring-offset-0 data-[state=active]:bg-primary/20 data-[state=active]:text-foreground"
               >
                 <feature.icon className="h-5 w-5 shrink-0 text-primary" />
@@ -193,39 +226,69 @@ export function FeatureGallery() {
             ))}
           </TabsList>
 
-          {/* All panels stay mounted in one grid cell, so screenshots are loaded before they are picked and the height never jumps.
-              The new screenshot fades in over the old one; the old text fades out before the new text fades in. */}
-          <div className="grid min-w-0">
-            {features.map((feature) => (
-              <TabsContent
-                key={feature.screenshot}
-                value={feature.screenshot}
-                forceMount
-                className="group col-start-1 row-start-1 mt-0 min-w-0 rounded-lg transition-[visibility] duration-250 focus-visible:ring-primary focus-visible:ring-offset-0 data-[state=active]:z-10 data-[state=inactive]:invisible"
+          <div className="min-w-0">
+            {/* All panels stay mounted in one grid cell, so screenshots are loaded before they are picked and the height never jumps.
+                The new screenshot fades in over the old one; the old text fades out before the new text fades in. */}
+            <div className="grid min-w-0">
+              {features.map((feature) => (
+                <TabsContent
+                  key={feature.screenshot}
+                  value={feature.screenshot}
+                  forceMount
+                  className="group col-start-1 row-start-1 mt-0 min-w-0 rounded-lg transition-[visibility] duration-250 focus-visible:ring-primary focus-visible:ring-offset-0 data-[state=active]:z-10 data-[state=inactive]:invisible"
+                >
+                  <div className="relative overflow-hidden rounded-lg border border-border transition-opacity duration-250 group-data-[state=inactive]:opacity-0 group-data-[state=inactive]:delay-250 group-data-[state=inactive]:duration-0">
+                    <img
+                      src={screenshots[`../../assets/features/${feature.screenshot}.webp`]}
+                      alt={`${feature.title} in OPBX`}
+                      loading="lazy"
+                      decoding="sync"
+                      className="aspect-[1400/847] w-full object-cover object-top"
+                    />
+                    <span
+                      className={cn(
+                        'absolute right-2 top-2 rounded-full px-3 py-1 text-sm font-bold shadow-lg md:right-4 md:top-4 md:px-5 md:py-2 md:text-xl',
+                        feature.status === 'development' ? 'bg-amber-400 text-black' : 'bg-green-700 text-white'
+                      )}
+                    >
+                      {feature.status === 'development' ? 'Under Development' : 'Production Ready'}
+                    </span>
+                  </div>
+                  <div className="mt-6 transition-opacity delay-150 duration-150 group-data-[state=inactive]:opacity-0 group-data-[state=inactive]:delay-0">
+                    <h3 className="text-3xl font-bold text-foreground">{feature.title}</h3>
+                    <p className="mt-2 text-xl text-muted-foreground">{feature.description}</p>
+                  </div>
+                </TabsContent>
+              ))}
+            </div>
+            <div role="group" aria-label="Slideshow controls" className="mt-6 flex items-center gap-3 border-t border-border pt-4">
+              <Button variant="outline" size="icon" className="shrink-0" aria-label="Previous feature" onClick={() => pick(() => step(-1))}>
+                <ChevronLeft className="h-5 w-5" />
+              </Button>
+              <Button
+                size="icon"
+                className="shrink-0 bg-primary text-primary-foreground hover:bg-primary/90"
+                aria-label={playing ? 'Pause slideshow' : 'Play slideshow'}
+                onClick={() => setPlaying(!playing)}
               >
-                <div className="relative overflow-hidden rounded-lg border border-border transition-opacity duration-250 group-data-[state=inactive]:opacity-0 group-data-[state=inactive]:delay-250 group-data-[state=inactive]:duration-0">
-                  <img
-                    src={screenshots[`../../assets/features/${feature.screenshot}.webp`]}
-                    alt={`${feature.title} in OPBX`}
-                    loading="lazy"
-                    decoding="sync"
-                    className="aspect-[1400/847] w-full object-cover object-top"
-                  />
-                  <span
-                    className={cn(
-                      'absolute right-2 top-2 rounded-full px-3 py-1 text-sm font-bold shadow-lg md:right-4 md:top-4 md:px-5 md:py-2 md:text-xl',
-                      feature.status === 'development' ? 'bg-amber-400 text-black' : 'bg-green-700 text-white'
-                    )}
-                  >
-                    {feature.status === 'development' ? 'Under Development' : 'Production Ready'}
-                  </span>
-                </div>
-                <div className="mt-6 transition-opacity delay-150 duration-150 group-data-[state=inactive]:opacity-0 group-data-[state=inactive]:delay-0">
-                  <h3 className="text-3xl font-bold text-foreground">{feature.title}</h3>
-                  <p className="mt-2 text-xl text-muted-foreground">{feature.description}</p>
-                </div>
-              </TabsContent>
-            ))}
+                {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+              </Button>
+              <Button variant="outline" size="icon" className="shrink-0" aria-label="Next feature" onClick={() => pick(() => step(1))}>
+                <ChevronRight className="h-5 w-5" />
+              </Button>
+              <div className="h-1.5 grow overflow-hidden rounded-full bg-primary/20">
+                <div
+                  key={index}
+                  data-testid="slideshow-clock"
+                  data-paused={playing ? undefined : ''}
+                  onAnimationEnd={() => step(1)}
+                  className={`${styles.clock} h-full bg-primary`}
+                />
+              </div>
+              <span className="shrink-0 text-lg tabular-nums text-muted-foreground">
+                {index + 1} / {features.length}
+              </span>
+            </div>
           </div>
         </Tabs>
       </Card>

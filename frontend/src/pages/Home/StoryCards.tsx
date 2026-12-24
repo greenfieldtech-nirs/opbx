@@ -1,6 +1,7 @@
-import { type ComponentType, useEffect, useRef, useState } from 'react';
+import { type ComponentType, useState } from 'react';
 import { CheckCircle2, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { usePauseOffScreen } from './usePauseOffScreen';
 import styles from './StoryCards.module.css';
 
 export type StoryCard = {
@@ -15,21 +16,11 @@ export type StoryCard = {
 /** A row of cards whose animated scenes play one after another. */
 export function StoryCards({ cards }: { cards: StoryCard[] }) {
   const [active, setActive] = useState(0);
-  const listRef = useRef<HTMLOListElement>(null);
-
   // The cards play only while on screen; CSS does the rest.
-  useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const observer = new IntersectionObserver((entries) =>
-      list.classList.toggle(styles.paused, !entries[entries.length - 1].isIntersecting)
-    );
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, []);
+  const listRef = usePauseOffScreen<HTMLOListElement>();
 
   return (
-    <ol ref={listRef} className={cn('grid grid-cols-1 lg:grid-cols-3 gap-8 max-w-7xl mx-auto', styles.paused)}>
+    <ol ref={listRef} data-offscreen="" className="grid grid-cols-1 lg:grid-cols-3 gap-8 max-w-7xl mx-auto">
       {cards.map(({ icon: Icon, title, description, result, Scene }, i) => (
         <li
           key={title}
