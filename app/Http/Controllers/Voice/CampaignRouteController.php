@@ -17,6 +17,7 @@ use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\URL;
 
 /**
@@ -32,14 +33,18 @@ class CampaignRouteController extends Controller
     // The call is answered within the origination deadline (5 minutes) plus the ring timeout.
     private const URL_VALID_MINUTES = 15;
 
-    public static function signedUrl(int $organizationId, RoutingDestinationType $type, int $destinationId): string
+    /**
+     * @param  bool  $rerouted  the call already went through this destination once (voicemail re-route):
+     *                          a call queue then starts a new wait instead of treating it as a retry.
+     */
+    public static function signedUrl(int $organizationId, RoutingDestinationType $type, int $destinationId, bool $rerouted = false): string
     {
         return app(CloudonixSettingsResolver::class)->webhookBaseUrl($organizationId)
             .URL::temporarySignedRoute('voice.campaign-route', now()->addMinutes(self::URL_VALID_MINUTES), [
                 'organization_id' => $organizationId,
                 'type' => $type->value,
                 'destination_id' => $destinationId,
-            ], absolute: false);
+            ] + ($rerouted ? ['rerouted' => 1] : []), absolute: false);
     }
 
     public function __invoke(Request $request, VoiceRoutingManager $routing): Response
@@ -62,6 +67,12 @@ class CampaignRouteController extends Controller
             '_organization_id' => $organizationId,
             '_call_category' => 'outbound',
         ]);
+
+        // Once per call: a retried fetch of the re-route must not restart the queue wait again.
+        if ($request->query('rerouted')
+            && Redis::set('acd:reroute:'.$request->input('CallSid'), '1', 'EX', self::URL_VALID_MINUTES * 60, 'NX')) {
+            $request->attributes->set('queue_reentry', true);
+        }
 
         return OrganizationScope::bypass(function () use ($routing, $request, $type, $organizationId, $destinationId): Response {
             [$extensionType, $destination] = match ($type) {
