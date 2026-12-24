@@ -43,6 +43,7 @@ class StreamHandlerAuthTest {
     private WebSocketClient wsClient;
     private int laravelPort;
     private volatile StreamHandler handler;
+    private volatile Context handlerContext;
     private final MetricsService metrics = new MetricsService();
     /** Session-check requests waiting for the test to answer, with the context to answer on. */
     private final BlockingQueue<Pending> sessionChecks = new LinkedBlockingQueue<>();
@@ -204,6 +205,48 @@ class StreamHandlerAuthTest {
         assertEquals((short) 1000, closed.get(5, TimeUnit.SECONDS));
         assertNull(actionCallbacks.poll(500, TimeUnit.MILLISECONDS));
         assertEquals(1, metrics.getMetrics().totalDetections());
+    }
+
+    @Test
+    void twoMatchingChecksSendOneSpeechCallback() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        WebSocket ws = connect(startAmd(30_000, blockedUntil(release, calls)));
+        await(ws.writeTextMessage(start(8000)));
+        verify("MZ1");
+
+        send(ws, "MZ1", false, 5020); // 5 s check, blocked in the recognizer
+        String noise = noise();
+        for (int t = 0; t < 5000; t += 20) {
+            ws.writeTextMessage(noise); // 10 s check, waiting behind it
+        }
+        waitFor(() -> calls.get() == 1);
+        Thread.sleep(300); // let the event loop take the queued audio
+
+        // Hold the event loop until the second check has started, so neither result is handled before both ran.
+        handlerContext.runOnContext(v -> {
+            release.countDown();
+            while (calls.get() < 2) {
+                Thread.onSpinWait();
+            }
+        });
+
+        assertNotNull(actionCallbacks.poll(5, TimeUnit.SECONDS));
+        assertNull(actionCallbacks.poll(1, TimeUnit.SECONDS), "voicemail reported twice");
+        assertEquals(1, metrics.getMetrics().totalDetections());
+    }
+
+    /** 20 ms of loud noise (fixed seed): not quiet, so the next check is due, and not a tone. */
+    private static String noise() {
+        java.util.Random random = new java.util.Random(1);
+        byte[] mulaw = new byte[160];
+        for (int i = 0; i < mulaw.length; i++) {
+            mulaw[i] = linearToMulaw((short) (random.nextInt(8000) - 4000));
+        }
+        return new JsonObject().put("event", "media").put("streamSid", "MZ1")
+            .put("media", new JsonObject().put("track", "inbound")
+                .put("payload", java.util.Base64.getEncoder().encodeToString(mulaw)))
+            .encode();
     }
 
     @Test
@@ -428,6 +471,7 @@ class StreamHandlerAuthTest {
         await(vertx.deployVerticle(new VerticleBase() {
             @Override
             public Future<?> start() {
+                handlerContext = context;
                 SpeechChecker checker = transcriber == null ? null
                     : new SpeechChecker(vertx.createSharedWorkerExecutor("speech-test", 1), transcriber);
                 handler = new StreamHandler(vertx, 10, detectionTimeoutMs, List.of("speech", "tone_energy"),
