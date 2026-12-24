@@ -251,12 +251,14 @@ export function Sidebar() {
     };
   }, [isResizing]);
 
-  // Filter items based on user role
+  // Filter items based on user role, then drop headers left with no items under them
   const getVisibleItems = (items: NavItem[]) => {
-    return items.filter((item) => {
-      if (!item.roles) return true;
-      return user?.role && item.roles.includes(user.role);
-    });
+    return items
+      .filter((item) => {
+        if (!item.roles) return true;
+        return user?.role && item.roles.includes(user.role);
+      })
+      .filter((item, i, visible) => !item.isHeader || (visible[i + 1] && !visible[i + 1].isHeader));
   };
 
   // Check if item is active
