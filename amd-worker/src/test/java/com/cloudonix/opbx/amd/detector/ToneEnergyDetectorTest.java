@@ -54,6 +54,19 @@ class ToneEnergyDetectorTest {
     }
 
     @Test
+    void aMusicNoteThatFadesAwayIsNotABeep() {
+        // Seen on a real IVR: a plucked note after a fainter one, losing over a third of its level in 400 ms.
+        double[] audio = asTheWorkerHearsIt(1500, t -> {
+            if (t < 0.3) {
+                return 0;
+            }
+            double level = t < 0.7 ? 4000 * Math.pow(0.63, (t - 0.3) / 0.4) : 8000 * Math.pow(0.63, (t - 0.7) / 0.4);
+            return level * Math.sin(2 * Math.PI * (t < 0.7 ? 521 : 621) * t);
+        });
+        assertNull(detect(audio));
+    }
+
+    @Test
     void aBeepOverAHumIsDetected() {
         // Needs the Hann window: without it the beep's own leakage plus the hum fails the purity ratio.
         double[] audio = asTheWorkerHearsIt(1500, t -> 2000 * Math.sin(2 * Math.PI * 200 * t)
