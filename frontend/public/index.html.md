@@ -16,21 +16,21 @@ OPBX is an open-source business phone system and call center, built for AI and h
 
 ## Features
 
-- **AI Voice Agents**: Cloud and OSS Dograh integration plus generic AI assistant support.
-- **Auto Dialer**: Outbound campaign manager with distribution lists and scheduling.
-- **Call Tracking** (in development): Campaign tracking, DNI snippets, and analytics.
-- **AI Load Balancers**: Distribute inbound calls across AI assistants.
-- **Smart Call Routing**: Route calls to extensions, ring groups, IVR, or AI assistants.
-- **Ring Groups**: Simultaneous, round-robin, and weighted ringing strategies.
-- **IVR Menus**: Interactive voice response with custom routing logic.
-- **Business Hours**: Time-of-day, holiday, and custom schedule routing.
-- **Real-Time Monitoring**: Live call dashboard with presence and session updates.
-- **Call Recording**: Automatic recording with secure storage and compliance.
-- **Trunk Management**: Create and manage inbound and outbound SIP trunks, with a built-in configuration cheatsheet.
-- **Web Phone**: Browser-based softphone with dialer, call log, and supervisor coaching.
-- **MCP Server for AI Agents**: 112 tools let Claude, Cursor, and other AI agents manage the PBX via the Model Context Protocol.
-- **Scoped API Keys**: Fine-grained, per-resource API keys for safe automation and integrations.
-- **Enterprise Security**: RBAC, multi-tenant isolation, inbound blacklist, outbound whitelist, and audit logging.
+- **AI Voice Agents**: Give callers an answer day and night without adding headcount. Connect voice agents from more than 70 platforms, or host your own with Dograh, and let them take the routine calls while your team handles the ones that need a person.
+- **Auto Dialer**: Reach more customers with the team you already have. Load your lists, set the calling hours and the pace, and OPBX dials for you, can retry unanswered numbers, and connects live answers to an AI agent or your staff.
+- **Call Tracking** (in development): Find out which marketing makes the phone ring, so you can put your budget where it works. Call Tracking will link calls to campaigns through tracking numbers, website snippets, and analytics.
+- **AI Load Balancers**: Keep your AI service running when a provider has a bad day. Share calls across several agents, try a new one on a small part of your traffic, and fall back to your own people if every agent fails.
+- **Smart Call Routing**: Stop losing customers to wrong transfers. Send each number straight to the right person, team, menu, queue, or AI agent, and change the route yourself in minutes when the business changes.
+- **Ring Groups**: Turn more incoming calls into conversations. Ring the whole team at once, take turns, or follow a set order, and send unanswered calls to a backup so a sales opportunity never just rings out.
+- **IVR Menus**: Let callers reach the right team on their own and free your staff from acting as a switchboard. Build menus with your own recordings or text-to-speech, and send each choice to a person, a queue, or an AI agent.
+- **Business Hours**: Keep winning business after the office closes. Set weekly hours, import public holidays, and send after-hours callers to an AI agent or an on-call team instead of an unanswered phone.
+- **Real-Time Monitoring**: Catch a call that is going wrong while you can still save it. See live calls as they happen, then listen in, coach your agent privately, or join the conversation.
+- **Call Recording**: Settle disputes with facts and coach your team with real calls. Record calls automatically, play them back from the call log, and decide by role who can listen.
+- **Trunk Management**: Choose your carriers and keep control of what your calls cost. Connect the SIP providers you prefer, manage inbound and outbound trunks in one place, and set them up faster with the built-in configuration cheatsheet.
+- **Web Phone**: Get your team on calls from any browser, with no desk phones to buy. Staff can call, transfer, and add a third person, and you can embed the dialer in your CRM so they never leave the customer record.
+- **MCP Server for AI Agents**: Spend less time and money on phone system administration. Tell Claude, Codex, Cursor, or another AI agent what you need, and 112 tools let it do the work, with a confirmation step before risky changes.
+- **Scoped API Keys**: Connect your CRM, reports, and automations without opening up the whole phone system. Give each integration read or write access to only what it needs, and revoke its key at any time.
+- **Enterprise Security**: Lower your risk of toll fraud, nuisance calls, and exposed customer data. Control access by role, keep each organization isolated, block unwanted callers, allow only approved destinations, and audit platform changes.
 
 ## How it works
 
