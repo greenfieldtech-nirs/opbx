@@ -8,7 +8,11 @@ Use Claude, Codex, or any other AI to build, deploy and manage your business pho
 
 ## What is OPBX?
 
-OPBX is an open-source business PBX platform that transforms how organizations handle voice communications. Built on the Cloudonix CPaaS, OPBX eliminates the complexities of managing VoIP infrastructure while giving you complete control over your phone system.
+OPBX is an open-source business phone system and call center, built for AI and humans to work side by side. AI voice agents answer calls next to your team, and you can run the system by talking to Claude, Codex or any other AI tool that supports MCP. Host it yourself or use our cloud, built on Cloudonix.
+
+- **AI Answers the Calls**: Connect voice agents from 20+ AI platforms and route calls to them like any extension. Share the load between several agents, with your team as the fallback.
+- **AI Runs the System**: The built-in MCP server gives Claude, Codex and other AI tools 112 tools to work with. Ask for a change in plain language. Risky actions need a second, confirming step.
+- **Humans Stay in Charge**: Your team gets a complete phone system and call center, all managed from a web interface. Supervisors can listen in, whisper or join a live call.
 
 ## Features
 

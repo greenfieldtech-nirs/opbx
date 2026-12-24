@@ -1,29 +1,29 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ArrowRight, Check, Settings, Code, Shield } from 'lucide-react';
+import { ArrowRight, Bot, BrainCircuit, Check, Users } from 'lucide-react';
 
 const highlights = [
   {
-    icon: Settings,
-    title: 'Easy Configuration',
+    icon: Bot,
+    title: 'AI Answers the Calls',
     description:
-      'Set up extensions, ring groups, and IVR menus through an intuitive web interface. No command-line expertise required.',
-    points: ['Web-based setup wizard', 'Visual call flow designer', 'Real-time call management'],
+      'Connect voice agents from 20+ AI platforms and route calls to them like any extension. Share the load between several agents, with your team as the fallback.',
+    points: ['AI voice agents', 'AI load balancers', 'AI outbound campaigns'],
   },
   {
-    icon: Code,
-    title: 'Developer Friendly',
+    icon: BrainCircuit,
+    title: 'AI Runs the System',
     description:
-      'Built with Laravel and React, OPBX offers a modern API and webhook architecture. It makes it easy to customize.',
-    points: ['RESTful API', 'Webhook events', 'Modern React UI'],
+      'The built-in MCP server gives Claude, Codex and other AI tools 112 tools to work with. Ask for a change in plain language. Risky actions need a second, confirming step.',
+    points: ['Numbers, routing and IVR', 'Campaigns and live calls', 'Scoped API keys'],
   },
   {
-    icon: Shield,
-    title: 'Self-Hosted & Secure',
+    icon: Users,
+    title: 'Humans Stay in Charge',
     description:
-      'Keep your data on your own infrastructure. OPBX supports multi-tenant organizations with enterprise-grade security.',
-    points: ['Multi-tenant isolation', 'RBAC and audit logging', 'Enterprise security'],
+      'Your team gets a complete phone system and call center, all managed from a web interface. Supervisors can listen in, whisper or join a live call.',
+    points: ['Browser web phone', 'Ring groups and call queues', 'Live call monitoring'],
   },
 ];
 
@@ -33,13 +33,14 @@ export function WhatIsOPBX() {
       <div className="max-w-6xl mx-auto">
         <div className="text-center mb-16">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 mb-6">
-            <span className="text-xl font-medium text-muted-foreground">Open Source PBX</span>
+            <span className="text-xl font-medium text-muted-foreground">AI-First Open Source PBX</span>
           </div>
           <h2 className="text-3xl md:text-5xl font-bold mb-6 text-foreground">What is OPBX?</h2>
           <p className="text-xl text-muted-foreground max-w-3xl mx-auto leading-relaxed">
-            OPBX is an open-source business PBX platform that transforms how organizations handle
-            voice communications. Built on the Cloudonix CPaaS, OPBX eliminates the complexities of
-            managing VoIP infrastructure while giving you complete control over your phone system.
+            OPBX is an open-source business phone system and call center, built for AI and humans
+            to work side by side. AI voice agents answer calls next to your team, and you can run
+            the system by talking to Claude, Codex or any other AI tool that supports MCP. Host it
+            yourself or use our cloud, built on Cloudonix.
           </p>
         </div>
 
@@ -60,7 +61,7 @@ export function WhatIsOPBX() {
                 <ul className="space-y-2 text-xl text-muted-foreground">
                   {item.points.map((point) => (
                     <li key={point} className="flex items-center gap-2">
-                      <Check className="h-5 w-5 text-primary" />
+                      <Check className="h-5 w-5 shrink-0 text-primary" />
                       {point}
                     </li>
                   ))}
