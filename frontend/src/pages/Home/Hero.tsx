@@ -17,7 +17,7 @@ export function Hero() {
     <section className="relative overflow-hidden bg-background">
       <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:60px_60px]" />
       <div className="container mx-auto px-4 py-24 md:py-32 relative">
-        <div className="grid grid-cols-1 lg:grid-cols-[60%_minmax(0,1fr)] min-[1800px]:grid-cols-[56%_minmax(0,1fr)] gap-12 items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-[60%_minmax(0,1fr)] min-[112.5rem]:grid-cols-[56%_minmax(0,1fr)] gap-12 items-center">
           <div className="text-center lg:text-left">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 backdrop-blur-sm mb-6">
               <span className="relative flex h-2 w-2">
