@@ -117,6 +117,17 @@ final class AutoDialerLifecycleFixesTest extends TestCase
         $this->assertFalse($fresh->retry_on_voicemail);
     }
 
+    public function test_switching_detection_off_also_clears_the_removed_human_action(): void
+    {
+        $campaign = $this->draftCampaign(['action_voicemail' => 'HANGUP', 'action_human' => 'CONTINUE']);
+
+        $this->actingAs($this->user)->putJson("/api/v1/auto-dialer-campaigns/{$campaign->id}", [
+            'action_voicemail' => null, 'action_unknown' => null,
+        ])->assertOk();
+
+        $this->assertNull($campaign->fresh()->action_human);
+    }
+
     public function test_a_client_still_sending_action_human_is_accepted_and_ignored(): void
     {
         $campaign = $this->draftCampaign([]);

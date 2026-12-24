@@ -170,6 +170,12 @@ class AutoDialerCampaignController extends Controller
             $data = array_merge($data, $scheduleData);
         }
 
+        // Detection switched off: a value left from the removed "human" setting would keep it on.
+        if (array_key_exists('action_voicemail', $data) && array_key_exists('action_unknown', $data)
+            && ! $data['action_voicemail'] && ! $data['action_unknown']) {
+            $campaign->action_human = null;
+        }
+
         // Handle Caller ID Pool updates
         $callerIdPool = $data['caller_id_pool'] ?? null;
         unset($data['caller_id_pool']);

@@ -1,5 +1,5 @@
 import { AMD_DEFAULT_ACTIONS } from './amdDefaults';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -92,7 +92,6 @@ const campaignSchema = z.object({
   wait_for_available_agents: z.boolean().nullish().transform(v => v ?? false),
   amd_enabled: z.boolean().nullish().transform(v => v ?? false),
   action_voicemail: z.enum(['HANGUP', 'CONTINUE']).optional(),
-  action_human: z.enum(['HANGUP', 'CONTINUE']).optional(),
   action_unknown: z.enum(['HANGUP', 'CONTINUE']).optional(),
   retry_on_voicemail: z.boolean().nullish().transform(v => v ?? false),
   retry_on_busy_no_answer: z.boolean().default(false),
@@ -159,14 +158,18 @@ interface AmdActionSelectorProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  help?: string;
 }
 
-function AmdActionSelector({ label, value, onChange }: AmdActionSelectorProps) {
+function AmdActionSelector({ label, value, onChange, help }: AmdActionSelectorProps) {
+  const id = useId();
+  const helpId = `${id}-help`;
+
   return (
     <div className="space-y-2">
-      <Label className="text-sm">{label}</Label>
+      <Label htmlFor={id} className="text-sm">{label}</Label>
       <Select value={value || 'HANGUP'} onValueChange={onChange}>
-        <SelectTrigger>
+        <SelectTrigger id={id} aria-describedby={help ? helpId : undefined}>
           <SelectValue placeholder="Select action" />
         </SelectTrigger>
         <SelectContent>
@@ -174,6 +177,7 @@ function AmdActionSelector({ label, value, onChange }: AmdActionSelectorProps) {
           <SelectItem value="HANGUP">Hang up</SelectItem>
         </SelectContent>
       </Select>
+      {help && <p id={helpId} className="text-sm text-muted-foreground">{help}</p>}
     </div>
   );
 }
@@ -224,7 +228,6 @@ export default function AutoDialerCampaignForm() {
       wait_for_available_agents: false,
       amd_enabled: false,
       action_voicemail: undefined,
-      action_human: undefined,
       action_unknown: undefined,
       retry_on_voicemail: false,
       retry_on_busy_no_answer: false,
@@ -282,9 +285,8 @@ export default function AutoDialerCampaignForm() {
         time_limit: existingCampaign.time_limit ?? 600,
         record_calls: existingCampaign.record_calls ?? false,
         wait_for_available_agents: existingCampaign.wait_for_available_agents ?? false,
-        amd_enabled: !!(existingCampaign as any).action_voicemail || !!(existingCampaign as any).action_human || !!(existingCampaign as any).action_unknown,
+        amd_enabled: !!(existingCampaign as any).action_voicemail || !!(existingCampaign as any).action_unknown,
         action_voicemail: (existingCampaign as any).action_voicemail || undefined,
-        action_human: (existingCampaign as any).action_human || undefined,
         action_unknown: (existingCampaign as any).action_unknown || undefined,
         retry_on_voicemail: (existingCampaign as any).retry_on_voicemail ?? false,
         retry_on_busy_no_answer: existingCampaign.retry_on_busy_no_answer ?? false,
@@ -352,13 +354,11 @@ export default function AutoDialerCampaignForm() {
           // Only include AMD actions if AMD is enabled
           ...(data.amd_enabled ? {
             action_voicemail: data.action_voicemail,
-            action_human: data.action_human,
             action_unknown: data.action_unknown,
             retry_on_voicemail: data.retry_on_voicemail,
           } : {
             // AMD switched off: clear whatever was saved before
             action_voicemail: null,
-            action_human: null,
             action_unknown: null,
             retry_on_voicemail: false,
           }),
@@ -402,7 +402,6 @@ export default function AutoDialerCampaignForm() {
           // Only include AMD actions if AMD is enabled
           ...(data.amd_enabled ? {
             action_voicemail: data.action_voicemail,
-            action_human: data.action_human,
             action_unknown: data.action_unknown,
             retry_on_voicemail: data.retry_on_voicemail,
           } : {}),
@@ -681,12 +680,10 @@ export default function AutoDialerCampaignForm() {
                       if (checked) {
                         // Set defaults when enabling
                         setValue('action_voicemail', AMD_DEFAULT_ACTIONS.action_voicemail);
-                        setValue('action_human', AMD_DEFAULT_ACTIONS.action_human);
                         setValue('action_unknown', AMD_DEFAULT_ACTIONS.action_unknown);
                       } else {
                         // Clear values when disabling
                         setValue('action_voicemail', undefined);
-                        setValue('action_human', undefined);
                         setValue('action_unknown', undefined);
                         setValue('retry_on_voicemail', false);
                       }
@@ -702,12 +699,7 @@ export default function AutoDialerCampaignForm() {
                           label="If Voicemail Detected"
                           value={watch('action_voicemail') || ''}
                           onChange={(value) => setValue('action_voicemail', value as 'HANGUP' | 'CONTINUE')}
-                        />
-
-                        <AmdActionSelector
-                          label="If Human Detected"
-                          value={watch('action_human') || ''}
-                          onChange={(value) => setValue('action_human', value as 'HANGUP' | 'CONTINUE')}
+                          help="Continue: the call is connected to the destination at once, and after the beep the destination is called again, so it gets two calls for each voicemail. Hang up: the call ends as soon as voicemail is recognised."
                         />
 
                         <AmdActionSelector

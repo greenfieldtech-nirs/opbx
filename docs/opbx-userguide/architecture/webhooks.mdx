@@ -151,11 +151,12 @@ When a stream starts, the worker asks `amd-session` about the stream's session t
 1. Looks up the auto-dialer session by `session_token` and its campaign, using `OrganizationScope::bypass()`.
 2. Updates the local `AutoDialerCallSession` with `amd_result` and `amd_confidence`.
 3. Updates the Cloudonix session profile with the AMD result (best effort).
-4. Runs the action configured on the **campaign** for that result (`action_voicemail`, `action_human` or `action_unknown`):
-   - `HANGUP` → disconnects the session
-   - `CONTINUE` (or empty) → logs only
+4. Runs the action configured on the **campaign** for that result (`action_voicemail` or `action_unknown`; a `human` result is never acted on):
+   - `HANGUP` (or empty) → disconnects the session
+   - `CONTINUE` for a voicemail whose beep was heard (`beep` true or absent) → switches the call, once, to a short lived signed URL (`/api/callbacks/voice/campaign-reroute`) that returns the campaign's destination without the AMD stream
+   - `CONTINUE` otherwise → records only
 
-The action is never taken from the request body, so a stream sender cannot choose what happens to the call.
+The action is never taken from the request body, so a stream sender cannot choose what happens to the call. The signed URL works only for the call it was made for.
 
 ---
 
