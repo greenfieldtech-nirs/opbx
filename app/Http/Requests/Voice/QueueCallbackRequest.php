@@ -62,7 +62,7 @@ class QueueCallbackRequest extends FormRequest
      * poll redirects. Only treat SessionData as queue context when it actually
      * carries call_queue_id; otherwise fall through to session_data / top-level.
      *
-     * @return array{call_queue_id: int, call_id: string, organization_id: int, moh_idx: int}|null
+     * @return array{call_queue_id: int, call_id: string, organization_id: int, moh_idx: int, wait: int|null}|null
      */
     public function queueContext(): ?array
     {
@@ -88,6 +88,8 @@ class QueueCallbackRequest extends FormRequest
             'organization_id' => $orgId,
             // MOH segment index for the segmented hold loop (WP1); absent = start at 0.
             'moh_idx' => max(0, (int) ($data['moh_idx'] ?? 0)),
+            // Which wait a dial callback belongs to; absent on poll URLs and on older callbacks.
+            'wait' => isset($data['wait']) ? (int) $data['wait'] : null,
         ];
     }
 }

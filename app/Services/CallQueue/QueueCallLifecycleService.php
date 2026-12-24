@@ -62,15 +62,16 @@ class QueueCallLifecycleService
     public function restartWait(CallQueue $callQueue, QueueCall $queueCall): void
     {
         $callId = $queueCall->call_id;
-        $agentUserId = $queueCall->agent_user_id ?? $this->attributedAgentId($callId);
+        // Only an answered agent was marked busy in the worker; a merely offered one has nothing to release.
+        $agentUserId = $queueCall->agent_user_id;
 
-        app(ConferenceOfferService::class)->cancel($callQueue, $callId);
+        app(ConferenceOfferService::class)->reset($callQueue, $callId);
         $this->clearMarkers($queueCall);
-        // The conference winner and join markers, and the last position announcement.
-        Redis::del("acd:confwinner:{$callId}", "acd:confjoined:{$callId}", "acd:announce:{$callId}");
+        Redis::del("acd:announce:{$callId}");
 
         $queueCall->update([
-            'entered_at' => now(),
+            // Always a later second than the last wait's: dial callbacks are told apart by it.
+            'entered_at' => $queueCall->entered_at->copy()->addSecond()->max(now()),
             'answered_at' => null,
             'abandoned_at' => null,
             'ended_at' => null,

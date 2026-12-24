@@ -98,7 +98,7 @@ class QueueDialOfferService
         $builder->dial(
             $targets,
             $callQueue->agent_ring_timeout,
-            $this->getDialCallbackUrl($request, $callQueue, $queueCall->call_id),
+            $this->getDialCallbackUrl($request, $callQueue, $queueCall),
             record: $recording->record,
             recordingStatusCallback: $recording->recordingStatusCallback,
         );
@@ -107,13 +107,15 @@ class QueueDialOfferService
         return $builder->toResponse();
     }
 
-    private function getDialCallbackUrl(Request $request, CallQueue $callQueue, string $callId): string
+    private function getDialCallbackUrl(Request $request, CallQueue $callQueue, QueueCall $queueCall): string
     {
         $sessionData = json_encode([
             'call_queue_id' => $callQueue->id,
-            'call_id' => $callId,
+            'call_id' => $queueCall->call_id,
             'organization_id' => $callQueue->organization_id,
             'callback_type' => 'queue_dial_callback',
+            // Tells this wait's callback from that of an earlier one (the call can re-enter the queue).
+            'wait' => $queueCall->entered_at->getTimestamp(),
         ]);
 
         $cloudonixSettings = CloudonixSettings::forOrganization($callQueue->organization_id);
