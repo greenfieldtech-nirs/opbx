@@ -211,7 +211,6 @@
 | `time_limit` | any | no | Max call duration in seconds |
 | `record_calls` | boolean | no |  |
 | `action_voicemail` | any | no |  |
-| `action_human` | any | no |  |
 | `action_unknown` | any | no |  |
 | `retry_on_voicemail` | boolean | no |  |
 | `auto_start` | boolean | no | Start the campaign immediately after creation (use with care) |
@@ -1774,7 +1773,6 @@ _No arguments._
 | `time_limit` | any | no | Max call duration in seconds |
 | `record_calls` | boolean | no |  |
 | `action_voicemail` | any | no |  |
-| `action_human` | any | no |  |
 | `action_unknown` | any | no |  |
 | `retry_on_voicemail` | boolean | no |  |
 | `auto_start` | boolean | no | Start the campaign immediately after creation (use with care) |

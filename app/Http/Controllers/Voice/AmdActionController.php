@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Voice;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Webhooks\CloudonixWebhookController;
 use App\Models\AutoDialerCallSession;
 use App\Models\AutoDialerCampaign;
 use App\Scopes\OrganizationScope;
@@ -130,10 +131,17 @@ class AmdActionController extends Controller
             // Update LOCAL session record first (source of truth for CDR processing)
             // This is critical because Cloudonix CDR may not include the profile
             // update due to race conditions when the call ends immediately.
-            OrganizationScope::bypass(fn () => $session->update([
-                'amd_result' => $result,
-                'amd_confidence' => $confidence,
-            ]));
+            // A late retry of the no-beep callback must not overwrite what the beep callback stored.
+            OrganizationScope::bypass(fn () => AutoDialerCallSession::whereKey($session->id)
+                ->when(! $beep, fn ($query) => $query->whereNull('amd_result'))
+                ->update(['amd_result' => $result, 'amd_confidence' => $confidence]));
+
+            // An ended call gets no further updates; the result above still serves its CDR.
+            if (Cache::has(CloudonixWebhookController::deletedSessionKey($campaign->organization_id, $sessionToken))) {
+                Log::info('AMD action: call already ended, nothing sent', ['session_id' => $session->id]);
+
+                return response()->json(['status' => 'ok']);
+            }
 
             $client = new CloudonixClient($settings);
 
@@ -216,7 +224,8 @@ class AmdActionController extends Controller
                 CampaignRerouteController::signedUrl($campaign->organization_id, $session->id)
             );
         } catch (\Throwable $e) {
-            // Also an open circuit breaker, which surfaces as a TypeError from the client.
+            // shortcut: a switch accepted by Cloudonix whose response is lost is sent again by the
+            // retry; keep the claim on timeouts if the client ever reports them apart.
             Log::warning('AMD action: re-route request failed', [
                 'session_id' => $session->id,
                 'exception' => PhoneNumberMask::maskInText($e->getMessage()),

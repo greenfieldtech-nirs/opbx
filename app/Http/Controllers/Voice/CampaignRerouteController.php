@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Voice;
 
-use App\Enums\AiCallAttemptSource;
 use App\Http\Controllers\Controller;
 use App\Models\AutoDialerCallSession;
 use App\Models\AutoDialerCampaign;
 use App\Models\AutoDialerDestination;
 use App\Scopes\OrganizationScope;
-use App\Services\AiMonitor\AiCallRecorder;
 use App\Services\AutoDialer\AutoDialerCloudonixService;
 use App\Services\CloudonixSettingsResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
@@ -39,8 +37,7 @@ class CampaignRerouteController extends Controller
             ], absolute: false);
     }
 
-    // shortcut: a re-picked load balancer member adds a second AI Monitor row until the CDR excludes both (voicemail).
-    public function __invoke(Request $request, AutoDialerCloudonixService $dialer, AiCallRecorder $recorder): Response
+    public function __invoke(Request $request, AutoDialerCloudonixService $dialer): Response
     {
         if (! $request->hasValidRelativeSignature()) {
             Log::warning('CampaignRerouteController: invalid or expired signature');
@@ -50,9 +47,9 @@ class CampaignRerouteController extends Controller
 
         $sessionId = (int) $request->query('session');
 
-        $callSid = (string) $request->input('CallSid');
+        $callSid = is_string($request->input('CallSid')) ? $request->input('CallSid') : '';
 
-        return OrganizationScope::bypass(function () use ($sessionId, $callSid, $dialer, $recorder): Response {
+        return OrganizationScope::bypass(function () use ($sessionId, $callSid, $dialer): Response {
             $session = AutoDialerCallSession::find($sessionId);
             // The link belongs to one call: another call must not be able to reuse it.
             if ($session && ! hash_equals((string) $session->session_token, $callSid)) {
@@ -74,18 +71,6 @@ class CampaignRerouteController extends Controller
 
             // Built now, not at origination: the ring group / queue link inside is short lived too.
             $cxml = $dialer->destinationCxml($campaign, $destination, reroutedCallSid: $session->session_token);
-
-            // A load balancer may pick another assistant this time; a plain assistant is already recorded.
-            $aiTarget = $dialer->aiTarget();
-            if (isset($aiTarget['ai_load_balancer_id'])) {
-                $recorder->started(
-                    $campaign->organization_id,
-                    $aiTarget['ai_assistant_id'],
-                    $aiTarget['ai_load_balancer_id'],
-                    $session->session_token,
-                    AiCallAttemptSource::AUTO_DIALER,
-                );
-            }
 
             Log::info('CampaignRerouteController: sending the call to its destination again', [
                 'organization_id' => $campaign->organization_id,

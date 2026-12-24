@@ -132,18 +132,6 @@ class CampaignRerouteControllerTest extends TestCase
         ];
     }
 
-    public function test_the_load_balancer_pick_is_recorded_for_the_call(): void
-    {
-        $session = $this->callSession(RoutingDestinationType::AI_LOAD_BALANCER, $this->loadBalancer()->id);
-
-        $this->fetch($this->path($session), $session->session_token);
-
-        $this->assertDatabaseHas('ai_call_attempts', [
-            'organization_id' => $this->org->id,
-            'call_id' => $session->session_token,
-        ]);
-    }
-
     private function assistant(): AiAssistant
     {
         return AiAssistant::factory()->create([

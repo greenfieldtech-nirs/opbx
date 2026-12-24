@@ -396,7 +396,7 @@ class CloudonixWebhookController extends Controller
         }
     }
 
-    private function deletedSessionKey(int $organizationId, string $sessionToken): string
+    public static function deletedSessionKey(int $organizationId, string $sessionToken): string
     {
         return "session:deleted:{$organizationId}:{$sessionToken}";
     }

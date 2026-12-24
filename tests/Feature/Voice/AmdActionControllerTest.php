@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Voice;
 
+use App\Http\Controllers\Webhooks\CloudonixWebhookController;
 use App\Models\AutoDialerCallSession;
 use App\Models\AutoDialerCampaign;
 use App\Models\CloudonixSettings;
@@ -12,8 +13,10 @@ use App\Scopes\OrganizationScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AmdActionControllerTest extends TestCase
@@ -183,6 +186,32 @@ class AmdActionControllerTest extends TestCase
 
         $this->assertSame(0, $this->switches());
         Http::assertNotSent(fn (HttpRequest $r) => $this->isDisconnect($r));
+    }
+
+    public static function endedCallActions(): array
+    {
+        return ['hang up' => ['HANGUP'], 're-route' => ['CONTINUE']];
+    }
+
+    #[DataProvider('endedCallActions')]
+    public function test_an_ended_call_is_recorded_and_gets_no_further_updates(string $action): void
+    {
+        $this->campaignAction('action_voicemail', $action);
+        Cache::put(CloudonixWebhookController::deletedSessionKey($this->session->organization_id, 'sess-live-1'), true, 60);
+
+        $this->postAction(['result' => 'voicemail', 'beep' => true])->assertOk()->assertExactJson(['status' => 'ok']);
+
+        Http::assertNothingSent();
+        $this->assertSame('voicemail', OrganizationScope::bypass(fn () => $this->session->fresh()->amd_result));
+    }
+
+    public function test_a_late_no_beep_callback_does_not_overwrite_the_beep_result(): void
+    {
+        $this->postAction(['result' => 'voicemail', 'beep' => true, 'confidence' => 0.9])->assertOk();
+        $this->postAction(['result' => 'voicemail', 'beep' => false, 'confidence' => 0.4])->assertOk();
+
+        $stored = OrganizationScope::bypass(fn () => $this->session->fresh()->amd_confidence);
+        $this->assertEqualsWithDelta(0.9, (float) $stored, 0.001);
     }
 
     public function test_unknown_session_is_rejected(): void

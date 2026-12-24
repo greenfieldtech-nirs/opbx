@@ -250,12 +250,6 @@ class AutoDialerCloudonixService
         return $this->wrapCxmlWithAmdStream($campaign, $this->destinationCxml($campaign, $destination));
     }
 
-    /** The AI assistant picked by the last CXML built, for the AI Real Time Monitor. */
-    public function aiTarget(): ?array
-    {
-        return $this->aiTarget;
-    }
-
     /**
      * Generate CXML for a campaign based on its routing destination type.
      *
@@ -890,7 +884,7 @@ class AutoDialerCloudonixService
     private function wrapCxmlWithAmdStream(AutoDialerCampaign $campaign, string $cxml): string
     {
         // If no AMD actions are configured, return CXML as-is
-        if (empty($campaign->action_voicemail) && empty($campaign->action_human) && empty($campaign->action_unknown)) {
+        if (empty($campaign->action_voicemail) && empty($campaign->action_unknown)) {
             return $cxml;
         }
 

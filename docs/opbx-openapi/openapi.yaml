@@ -100,6 +100,7 @@ info:
       | `/callbacks/voice/queue-*` | Call queue polling, dialing and conference callbacks |
       | `/callbacks/voice/transfer` | Web Phone blind transfer: routes the destination for the moved call (signed URL) |
       | `/callbacks/voice/campaign-route` | Answered auto-dialer call routed to a ring group or call queue (signed URL) |
+      | `/callbacks/voice/campaign-reroute` | Auto-dialer call sent to its destination again after a voicemail beep (signed URL) |
 
     ### Platform Manager
 
@@ -248,6 +249,9 @@ paths:
 
   /callbacks/voice/campaign-route:
     $ref: './paths/voice/campaign-route.yaml#/paths/~1callbacks~1voice~1campaign-route'
+
+  /callbacks/voice/campaign-reroute:
+    $ref: './paths/voice/campaign-reroute.yaml#/paths/~1callbacks~1voice~1campaign-reroute'
 
   /health:
     $ref: './paths/health.yaml#/paths/~1health'
