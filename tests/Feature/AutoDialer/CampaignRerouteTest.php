@@ -6,6 +6,7 @@ namespace Tests\Feature\AutoDialer;
 
 use App\Enums\CallQueueStrategy;
 use App\Enums\ExtensionType;
+use App\Enums\QueueCallDisposition;
 use App\Enums\RingGroupFallbackAction;
 use App\Enums\RingGroupStrategy;
 use App\Enums\RoutingDestinationType;
@@ -343,6 +344,23 @@ final class CampaignRerouteTest extends TestCase
         $this->assertStringContainsString('<Dial', $xml);
         $this->assertNull($this->queueCall()->answered_at);
         $this->assertNull($this->queueCall()->disposition);
+    }
+
+    /** The first pass's bridge result must not turn an unanswered second wait into an answered call. */
+    public function test_queue_caller_leaving_the_second_wait_counts_as_abandoned(): void
+    {
+        $queue = $this->queue(conference: true);
+        $this->campaignPass(RoutingDestinationType::CALL_QUEUE, $queue->id);
+        $this->legAnswers(1);
+        $this->campaignPass(RoutingDestinationType::CALL_QUEUE, $queue->id, rerouted: true);
+
+        app(QueueCallLifecycleService::class)->handleCdr($this->org->id, ['session' => [
+            'token' => $this->session,
+            'callAnswerTime' => now()->subMinute()->getTimestampMs(),
+            'callEndTime' => now()->addSeconds(5)->getTimestampMs(),
+        ]]);
+
+        $this->assertSame(QueueCallDisposition::ABANDONED, $this->queueCall()->disposition);
     }
 
     public function test_webhook_retry_of_the_first_pass_does_not_restart_the_wait(): void
