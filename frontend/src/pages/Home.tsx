@@ -6,7 +6,6 @@ import { AnnouncementBanner } from './Home/AnnouncementBanner';
 import { Hero } from './Home/Hero';
 import { WhatIsOPBX } from './Home/WhatIsOPBX';
 import { BuiltDifferent } from './Home/BuiltDifferent';
-import { DograhSpotlight } from './Home/DograhSpotlight';
 import { HowItWorks } from './Home/HowItWorks';
 import { AIHandoff } from './Home/AIHandoff';
 import { FeaturesGrid } from './Home/FeaturesGrid';
@@ -43,7 +42,6 @@ export default function Home() {
         <Hero />
         <WhatIsOPBX />
         <BuiltDifferent />
-        <DograhSpotlight />
         <FeaturesGrid />
         {/* <ProjectStats /> — hidden until real statistics content is provided */}
         <HowItWorks />

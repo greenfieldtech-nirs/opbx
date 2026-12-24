@@ -2,13 +2,14 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ArrowRight, Bot, BrainCircuit, Check, Users } from 'lucide-react';
+import { PlatformRing } from './PlatformRing';
 
 const highlights = [
   {
     icon: Bot,
     title: 'AI Answers the Calls',
     description:
-      'Connect voice agents from 20+ AI platforms and route calls to them like any extension. Share the load between several agents, with your team as the fallback.',
+      'Connect voice agents from 70+ AI platforms and route calls to them like any extension. Share the load between several agents, with your team as the fallback.',
     points: ['AI voice agents', 'AI load balancers', 'AI outbound campaigns'],
   },
   {
@@ -69,6 +70,10 @@ export function WhatIsOPBX() {
               </CardContent>
             </Card>
           ))}
+        </div>
+
+        <div className="max-w-4xl mx-auto mb-12">
+          <PlatformRing />
         </div>
 
         <div className="text-center">

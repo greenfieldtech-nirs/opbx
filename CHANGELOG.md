@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed - 2026-12-24 (Home page: AI-first "What is OPBX?")
+
+The "What is OPBX?" section now presents OPBX as an AI-first phone system for AI agents and people, and shows an animation of voice agent platforms docking into OPBX. It replaces the separate "AI Voice Agents" section. The number of available platforms is now 70+, and the MCP server is marked production ready.
+
 ### Changed - 2026-12-24 (Home page: new hero animation)
 
 The home page hero now shows one call travelling through OPBX, from the SIP trunk to an AI agent to a person, in place of the logo network. It also appears on phones and tablets, pauses when off screen, and is a still picture for visitors who prefer reduced motion.

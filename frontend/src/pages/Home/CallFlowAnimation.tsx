@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { Timeline } from 'animejs';
+import { useId, type ReactNode } from 'react';
 import { BEATS, STEP_DONE, STEP_TODO } from './callFlowBeats';
+import { useSceneTimeline } from './useSceneTimeline';
 import styles from './CallFlowAnimation.module.css';
 
 type Point = [number, number];
@@ -408,53 +408,11 @@ function Scene({ svgRef, still }: SceneProps) {
   );
 }
 
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+const loadTimeline = () => import('./callFlowTimeline').then((module) => module.createCallFlowTimeline);
 
 /** One call travelling through OPBX: trunk, business hours, IVR, AI agent, then a person. */
 export function CallFlowAnimation() {
-  const svgRef = useRef<SVGSVGElement>(null);
-  const [still, setStill] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
-
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (still || !svg) return;
-
-    let timeline: Timeline | undefined;
-    let visible = false;
-    let requested = false;
-    let unmounted = false;
-
-    const start = async () => {
-      try {
-        const { createCallFlowTimeline } = await import('./callFlowTimeline');
-        if (unmounted) return;
-        timeline = createCallFlowTimeline(svg);
-        if (!visible) timeline.pause();
-      } catch (error) {
-        console.warn('Call flow animation could not start; showing the static view.', error);
-        if (!unmounted) setStill(true);
-      }
-    };
-
-    // Plays only while on screen. A hidden browser tab needs nothing here: anime.js and CSS both pause in it.
-    const observer = new IntersectionObserver((entries) => {
-      visible = entries[entries.length - 1].isIntersecting;
-      svg.toggleAttribute('data-paused', !visible);
-      if (visible) timeline?.resume();
-      else timeline?.pause();
-      if (visible && !requested) {
-        requested = true;
-        void start();
-      }
-    });
-    observer.observe(svg);
-
-    return () => {
-      unmounted = true;
-      observer.disconnect();
-      timeline?.revert();
-    };
-  }, [still]);
+  const { svgRef, still } = useSceneTimeline(loadTimeline);
 
   // The key gives the static view fresh elements, free of anything a timeline left on the old ones.
   return <Scene key={String(still)} svgRef={svgRef} still={still} />;
