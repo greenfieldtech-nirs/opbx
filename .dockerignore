@@ -14,8 +14,11 @@ Dockerfile*
 volumes/
 backups/
 
-# Agent workspace
+# Agent workspaces (worktrees hold whole repo copies, including their .env files)
 .my_agent/
+**/.claude
+**/.worktrees
+**/.software-factory-tmp
 
 # Documentation
 *.md
@@ -31,15 +34,12 @@ docs/
 # Node modules (frontend)
 frontend/node_modules
 frontend/dist
-frontend/.env
-frontend/.env.local
 
 # Laravel
-.env
-.env.backup
-.env.production
-.env.*
-!.env.example
+# Env files at every depth; only the examples go in
+**/.env
+**/.env.*
+!**/.env.example
 bootstrap/cache/*.php
 .phpunit.result.cache
 Homestead.json

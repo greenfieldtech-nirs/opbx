@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed - 2026-12-25 (Smaller app image)
+
+Worktree and agent scratch folders (`.claude/`, `.worktrees/`, `.software-factory-tmp/`) and nested env files are now left out of the Docker build context, so an image built from a working checkout is much smaller. `.env.example` files are still included.
+
 ### Changed - 2026-12-24 (20 PHP workers instead of 5)
 
 The app now runs 20 PHP workers instead of 5, so a burst of webhooks no longer waits in a queue: on a 6-CPU test machine, 30 requests at once finished in about 1 second instead of 3. The app image must be rebuilt to get this; `./opbx.sh upgrade` rebuilds it.
