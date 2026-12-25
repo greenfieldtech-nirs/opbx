@@ -193,6 +193,39 @@ class ForwardTargetPolicyTest extends TestCase
         $this->assertSame($expected, $this->policy()->isDialableE164($target));
     }
 
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function dialTargets(): array
+    {
+        return [
+            'bare 7 digits' => ['1234567', '+1234567'],
+            'bare 15 digits' => ['123456789012345', '+123456789012345'],
+            'already plus' => [self::US_NUMBER, self::US_NUMBER],
+            'extension number' => ['1001', '1001'],
+            'six digits' => ['123456', '123456'],
+            'sixteen digits' => ['1234567890123456', '1234567890123456'],
+            'leading zero' => ['02025550123', '02025550123'],
+            'double zero prefix' => ['0012025550123', '0012025550123'],
+            'sip' => ['sip:12025550123@x', 'sip:12025550123@x'],
+            'spaced' => ['1 202 555 0123', '1 202 555 0123'],
+            'trailing newline' => ["12025550123\n", "12025550123\n"],
+        ];
+    }
+
+    #[DataProvider('dialTargets')]
+    public function test_only_a_bare_outside_number_gets_a_plus(string $target, string $expected): void
+    {
+        $this->assertSame($expected, $this->policy()->dialTarget($target));
+    }
+
+    public function test_a_bare_number_matches_a_plus_prefix_rule_like_its_plus_form(): void
+    {
+        $this->rule('US')->update(['destination_prefix' => '+1202']);
+
+        $this->assertTrue($this->policy()->isAllowed($this->organization->id, self::US_NUMBER));
+        $this->assertTrue($this->policy()->isAllowed($this->organization->id, '12025550123'));
+        $this->assertFalse($this->policy()->isAllowed($this->organization->id, '13055550123'));
+    }
+
     public function test_a_raw_dial_needs_both_a_dialable_form_and_a_matching_rule(): void
     {
         $this->rule('US');

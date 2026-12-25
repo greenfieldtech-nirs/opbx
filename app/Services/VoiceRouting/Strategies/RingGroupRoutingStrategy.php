@@ -154,7 +154,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
         $destinations = [];
         foreach ($ringGroup->getMembers() as $member) {
             $destination = $member->type === ExtensionType::FORWARD
-                ? ($member->configuration['forward_to'] ?? null)
+                ? $this->forwardPolicy->dialTarget((string) ($member->configuration['forward_to'] ?? ''))
                 : $member->extension_number;
 
             if (! $destination) {
@@ -166,7 +166,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
                 continue;
             }
 
-            // The offer hands the stored value to the provider as is, so only a strict E.164 number may pass.
+            // The offer hands this value to the provider as is, so only a strict E.164 number may pass.
             if ($member->type === ExtensionType::FORWARD && ! $this->forwardPolicy->allowsRawDialAtDial(
                 (int) $ringGroup->organization_id,
                 (string) $destination,
@@ -330,7 +330,7 @@ class RingGroupRoutingStrategy implements RoutingStrategy
     private function handleMemberForwardExtension(RingGroup $ringGroup, Extension $member, Request $request, int $attempt): Response
     {
         $config = $member->configuration ?? [];
-        $forwardTo = $config['forward_to'] ?? null;
+        $forwardTo = $this->forwardPolicy->dialTarget((string) ($config['forward_to'] ?? ''));
 
         Log::info('RingGroupRoutingStrategy: Handling forward extension member', [
             'ring_group_id' => $ringGroup->id,

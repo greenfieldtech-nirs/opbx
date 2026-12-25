@@ -133,6 +133,58 @@ class ForwardWhitelistTest extends TestCase
         $this->assertStringNotContainsString('<Number>2001</Number>', $xml);
     }
 
+    /** @return array<string, array{0: ExtensionType, 1: string}> */
+    public static function forwardingTypes(): array
+    {
+        return ['forward extension' => [ExtensionType::FORWARD, '2100'], 'user forward' => [ExtensionType::USER, '2001']];
+    }
+
+    #[DataProvider('forwardingTypes')]
+    public function test_a_bare_number_with_a_rule_is_dialed_with_a_plus(ExtensionType $type, string $number): void
+    {
+        $this->whitelistUs();
+        OutboundWhitelist::query()->withoutGlobalScopes()->update(['destination_prefix' => '+1202']);
+        $this->routeDidTo($this->extensionOf($type, $number, '12025550123'));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('<Number>'.self::NUMBER.'</Number>', $xml);
+        $this->assertSame('12025550123', Extension::query()->withoutGlobalScopes()->where('extension_number', $number)->sole()->configuration['forward_to']);
+    }
+
+    /** Extension numbers are 3 to 5 digits, so the longest one never becomes an outside number. */
+    #[DataProvider('forwardingTypes')]
+    public function test_a_five_digit_internal_extension_target_gets_no_plus(ExtensionType $type, string $number): void
+    {
+        $this->whitelistUs();
+        $this->extensionOf(ExtensionType::USER, '99999', '');
+        $this->routeDidTo($this->extensionOf($type, $number, '99999'));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('99999', $xml);
+        $this->assertStringNotContainsString('+99999', $xml);
+    }
+
+    #[DataProvider('forwardingTypes')]
+    public function test_a_bare_number_with_no_rule_is_not_dialed(ExtensionType $type, string $number): void
+    {
+        $this->routeDidTo($this->extensionOf($type, $number, '12025550123'));
+
+        $this->assertStringNotContainsString('12025550123', $this->inboundCall());
+    }
+
+    public function test_a_forward_extension_to_an_internal_extension_dials_it_unchanged(): void
+    {
+        $this->extensionOf(ExtensionType::USER, '2999', '');
+        $this->routeDidTo($this->extensionOf(ExtensionType::FORWARD, '2100', '2999'));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('2999', $xml);
+        $this->assertStringNotContainsString('+2999', $xml);
+    }
+
     /** @return array<string, array{0: string}> */
     public static function sipForwards(): array
     {

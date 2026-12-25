@@ -69,6 +69,21 @@ class ForwardWhitelistTest extends TestCase
         $this->assertStringContainsString('<Dial', $xml);
     }
 
+    public function test_a_bare_number_with_a_rule_is_dialed_with_a_plus(): void
+    {
+        $this->whitelistUs();
+        $this->campaignForwardingTo('12025550123');
+
+        $this->assertStringContainsString('<Number>+12025550123</Number>', $this->inboundCall());
+    }
+
+    public function test_a_bare_number_with_no_rule_answers_unavailable(): void
+    {
+        $this->campaignForwardingTo('12025550123');
+
+        $this->assertUnavailableWithoutDial($this->inboundCall());
+    }
+
     public function test_a_forward_to_an_active_user_extension_is_dialed_without_a_rule(): void
     {
         $this->extension('1001');
@@ -162,7 +177,7 @@ class ForwardWhitelistTest extends TestCase
     /** @return array<string, array{0: string}> */
     public static function undialableTargets(): array
     {
-        return ['digits only' => ['2025550123'], 'sip' => ['sip:1001@x'], 'sips' => ['sips:1001@x'], 'short plus' => ['+123456']];
+        return ['leading zero' => ['02025550123'], 'sip' => ['sip:1001@x'], 'sips' => ['sips:1001@x'], 'short plus' => ['+123456'], 'rule matched but spaced' => ['20 2555 0123']];
     }
 
     #[DataProvider('undialableTargets')]
