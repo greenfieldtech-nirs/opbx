@@ -17,7 +17,7 @@ return new class extends Migration
     {
         $leftovers = DB::table('extensions')->where('type', 'custom_logic')->get(['id', 'organization_id', 'extension_number']);
 
-        DB::table('extensions')->whereIn('id', $leftovers->pluck('id'))
+        DB::table('extensions')->whereIn('id', $leftovers->pluck('id'))->where('type', 'custom_logic')
             ->update(['type' => 'user', 'status' => 'inactive', 'updated_at' => now()]);
 
         // The query builder fires no observers, and a cached copy of the old type cannot be read either.

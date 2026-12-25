@@ -90,4 +90,23 @@ final class CloudonixSubscriberServiceTest extends TestCase
         // The subscriber id is unchanged when the update succeeds.
         $this->assertSame('248847', $extension->cloudonix_subscriber_id);
     }
+
+    public function test_bulk_sync_fails_an_extension_without_password_and_still_syncs_the_others(): void
+    {
+        foreach (['1006' => null, '1007' => 'some-password'] as $number => $password) {
+            Extension::create([
+                'organization_id' => $this->organization->id,
+                'extension_number' => (string) $number,
+                'password' => $password,
+                'type' => ExtensionType::USER,
+                'status' => 'inactive',
+            ]);
+        }
+        Http::fake(['*/subscribers' => Http::response(['id' => 249058, 'uuid' => 'new-uuid'], 201)]);
+
+        $stats = app(CloudonixSubscriberService::class)->bulkSync($this->organization);
+
+        $this->assertSame(['success' => 1, 'failed' => 1, 'skipped' => 0], $stats);
+        Http::assertSentCount(1);
+    }
 }

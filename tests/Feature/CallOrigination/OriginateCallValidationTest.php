@@ -215,7 +215,8 @@ final class OriginateCallValidationTest extends TestCase
     public static function outwardDestinationTypes(): array
     {
         return [
-            'forward' => [ExtensionType::FORWARD],        ];
+            'forward' => [ExtensionType::FORWARD],
+        ];
     }
 
     #[DataProvider('outwardDestinationTypes')]
