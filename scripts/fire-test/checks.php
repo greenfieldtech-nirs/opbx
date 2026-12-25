@@ -642,24 +642,35 @@ $tests['J5'] = function () {
     $good = 0;
     $cases = ['user' => ['extension', null], 'conference' => ['conference_room', null], 'ring_group' => ['ring_group', null], 'ivr' => ['ivr_menu', null],
         'ai_assistant' => ['ai_assistant', null], 'queue' => ['call_queue', null], 'ai_load_balancer' => ['ai_load_balancer', null]];
+    // A phone number and business hours that point to the extension must answer like dialing it.
+    $reached = function (string $type, int $id, string $direct) use (&$bad, &$good): void {
+        $schedule = hours(['extension', $id], ['extension', $id]);
+        foreach (['phone number' => did('extension', ['extension_id' => $id]),
+            'business hours' => did('business_hours', ['business_hours_schedule_id' => $schedule])] as $how => $number) {
+            $xml = incoming($number, '1004');
+            shape($xml) === shape($direct) ? $good++ : $bad[] = "$type by $how: went somewhere else: ".substr(shape($xml), 0, 100);
+        }
+    };
     foreach ($cases as $type => [$place]) {
-        $cfg = ['conference' => ['conference_room_id' => $p['conference_room'][0]], 'ring_group' => ['ring_group_id' => $p['ring_group'][0]], 'ivr' => ['ivr_menu_id' => $p['ivr_menu'][0]],
-            'queue' => ['call_queue_id' => $p['call_queue'][0]], 'ai_load_balancer' => ['ai_load_balancer_id' => $p['ai_load_balancer'][0]]][$type] ?? [];
-        $more = $type === 'ai_assistant' ? ['ai_assistant_id' => $p['ai_assistant'][0]] : [];
-        $number = extNumber(ext($type, $cfg, 'active', $more));
         if ($type === 'user') {
             $good++;
 
             continue;
         } // the user extension is the reference everything else is compared to
-        ($reason = wrongPlace($place, call($number, '1004'), $p)) ? $bad[] = "$type: $reason" : $good++;
+        $cfg = ['conference' => ['conference_room_id' => $p['conference_room'][0]], 'ring_group' => ['ring_group_id' => $p['ring_group'][0]], 'ivr' => ['ivr_menu_id' => $p['ivr_menu'][0]],
+            'queue' => ['call_queue_id' => $p['call_queue'][0]], 'ai_load_balancer' => ['ai_load_balancer_id' => $p['ai_load_balancer'][0]]][$type] ?? [];
+        $more = $type === 'ai_assistant' ? ['ai_assistant_id' => $p['ai_assistant'][0]] : [];
+        $id = ext($type, $cfg, 'active', $more);
+        $direct = call(extNumber($id), '1004', 'subscriber', 'fire-ref');
+        ($reason = wrongPlace($place, $direct, $p)) ? $bad[] = "$type: $reason" : $good++;
+        $reached($type, $id, $direct);
     }
-    $xml = call(extNumber(ext('forward', ['forward_to' => '1005'])), '1004');
-    str_contains($xml, '<Number>1005</Number>') ? $good++ : $bad[] = 'forward: not sent to 1005';
-    $xml = call(extNumber(ext('custom_logic', [])), '1004');
-    ! dials($xml) && ! str_contains($xml, '<Gather') ? $bad[] = 'custom logic: the extension type is not routed, answer: '.substr(shape($xml), 0, 100) : $good++;
+    $id = ext('forward', ['forward_to' => '1005']);
+    $direct = call(extNumber($id), '1004', 'subscriber', 'fire-ref');
+    str_contains($direct, '<Number>1005</Number>') ? $good++ : $bad[] = 'forward: not sent to 1005';
+    $reached('forward', $id, $direct);
 
-    return verdict($bad, "$good of 9 right");
+    return verdict($bad, "$good of 22 right");
 };
 
 // K. AI assistants (the dummy provider, so no AI is ever reached)

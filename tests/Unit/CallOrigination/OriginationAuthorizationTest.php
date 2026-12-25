@@ -91,10 +91,9 @@ final class OriginationAuthorizationTest extends TestCase
         $this->assertFalse($this->authorization->hasExternalGrant($this->key([['resource' => 'call-originations', 'level' => 'write']])));
     }
 
-    public function test_forward_and_custom_logic_destinations_dial_outward_and_a_user_does_not(): void
+    public function test_a_forward_destination_dials_outward_and_a_user_does_not(): void
     {
         $this->assertTrue($this->authorization->destinationDialsOutward(new Extension(['type' => ExtensionType::FORWARD])));
-        $this->assertTrue($this->authorization->destinationDialsOutward(new Extension(['type' => ExtensionType::CUSTOM_LOGIC])));
         $this->assertFalse($this->authorization->destinationDialsOutward(new Extension(['type' => ExtensionType::USER])));
     }
 
@@ -205,7 +204,7 @@ final class OriginationAuthorizationTest extends TestCase
     /** @return array<string, array{ExtensionType}> */
     public static function outwardTypes(): array
     {
-        return ['forward' => [ExtensionType::FORWARD], 'custom logic' => [ExtensionType::CUSTOM_LOGIC]];
+        return ['forward' => [ExtensionType::FORWARD]];
     }
 
     public function test_a_user_destination_needs_no_external_grant(): void

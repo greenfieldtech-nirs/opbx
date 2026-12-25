@@ -57,8 +57,6 @@ A PBX User may change their own extension through the API but cannot change its 
 | AI Assistant | `ai_assistant` | An AI assistant |
 | AI Load Balancer | `ai_load_balancer` | An AI load balancer |
 
-The API also has a `custom_logic` type (a Cloudonix container application and block name, up to 255 characters each). The page does not offer it.
-
 A **Call Queue** extension lets agents transfer callers into a queue by number. See [Call Queues](/opbx/modules/call-queues).
 
 ## Fields
@@ -247,7 +245,7 @@ Deleting a user does **not** delete their extension. It is kept, unassigned, and
 | `user_id` | The assigned user. PBX User type only, may be empty |
 | `extension_number` | 3 to 5 digits, unique within the organization, fixed |
 | `password` | SIP password, PBX User only. 32 hexadecimal characters when created; a word passphrase after a reset. Never in list responses |
-| `type` | `user`, `forward`, `ring_group`, `queue`, `conference`, `ivr`, `ai_assistant`, `ai_load_balancer` or `custom_logic` |
+| `type` | `user`, `forward`, `ring_group`, `queue`, `conference`, `ivr`, `ai_assistant` or `ai_load_balancer` |
 | `status` | `active` or `inactive` |
 | `voicemail_enabled` | PBX User only |
 | `configuration` | The target id, for example `{"ring_group_id": 4}` or `{"forward_to": "+12025550180"}` |

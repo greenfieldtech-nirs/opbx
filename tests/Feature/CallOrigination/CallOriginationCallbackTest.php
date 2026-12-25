@@ -401,7 +401,7 @@ class CallOriginationCallbackTest extends TestCase
 
     public static function outwardDialingTypes(): array
     {
-        return ['forward' => [ExtensionType::FORWARD], 'custom logic' => [ExtensionType::CUSTOM_LOGIC]];
+        return ['forward' => [ExtensionType::FORWARD]];
     }
 
     #[DataProvider('outwardDialingTypes')]

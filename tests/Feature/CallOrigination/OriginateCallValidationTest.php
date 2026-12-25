@@ -216,7 +216,6 @@ final class OriginateCallValidationTest extends TestCase
     {
         return [
             'forward' => [ExtensionType::FORWARD],
-            'custom_logic' => [ExtensionType::CUSTOM_LOGIC],
         ];
     }
 

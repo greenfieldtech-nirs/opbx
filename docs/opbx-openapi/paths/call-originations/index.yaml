@@ -34,7 +34,7 @@ paths:
 
         Every extension that cannot be used answers the same 422 `unknown_extension`, for the origin and
         for the destination alike: an unknown number, an extension of another organization, an inactive
-        extension, an origin extension type that cannot originate, and a forward or custom-logic
+        extension, an origin extension type that cannot originate, and a forward
         destination named by a key without `call-originations-external`. The answer does not say which end
         is the problem.
 

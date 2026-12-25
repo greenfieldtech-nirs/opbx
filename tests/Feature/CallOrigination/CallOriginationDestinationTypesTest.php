@@ -63,7 +63,6 @@ class CallOriginationDestinationTypesTest extends TestCase
             'conference room' => ['conferenceRoom'],
             'ai assistant' => ['aiAssistant'],
             'ai load balancer' => ['aiLoadBalancer'],
-            'custom logic' => ['customLogic'],
             'forward to an external number' => ['forwardExternal'],
             'inactive ring group' => ['inactiveRingGroup'],
             'queue with no members' => ['queueWithoutMembers'],
@@ -219,12 +218,6 @@ class CallOriginationDestinationTypesTest extends TestCase
             'ai_assistant_id' => AiAssistant::factory()->create(['organization_id' => $this->org->id])->id,
         ]);
         $this->extensionOf(ExtensionType::AI_LOAD_BALANCER, ['ai_load_balancer_id' => $balancer->id]);
-    }
-
-    private function customLogic(): void
-    {
-        // Custom logic has no model or routing strategy: this case only proves connect and route agree on the missing-record fallback.
-        $this->extensionOf(ExtensionType::CUSTOM_LOGIC, ['custom_logic_id' => 1]);
     }
 
     private function forwardExternal(): void

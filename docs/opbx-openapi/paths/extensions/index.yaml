@@ -37,7 +37,6 @@ paths:
           - ring_group
           - ivr
           - ai_assistant
-          - custom_logic
           - forward
           - queue
           - ai_load_balancer
@@ -115,7 +114,6 @@ paths:
                   - ring_group
                   - ivr
                   - ai_assistant
-                  - custom_logic
                   - forward
                   - queue
                   - ai_load_balancer
@@ -166,18 +164,6 @@ paths:
                       - integer
                       - 'null'
                       description: Required for `ai_load_balancer`. Must be an AI load balancer of the organization.
-                    container_application_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
-                    container_block_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
                     forward_to:
                       type:
                       - string
@@ -291,7 +277,6 @@ paths:
                   - ring_group
                   - ivr
                   - ai_assistant
-                  - custom_logic
                   - forward
                   - queue
                   - ai_load_balancer
@@ -342,18 +327,6 @@ paths:
                       - integer
                       - 'null'
                       description: Required for `ai_load_balancer`. Must be an AI load balancer of the organization.
-                    container_application_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
-                    container_block_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
                     forward_to:
                       type:
                       - string
@@ -430,7 +403,6 @@ paths:
                   - ring_group
                   - ivr
                   - ai_assistant
-                  - custom_logic
                   - forward
                   - queue
                   - ai_load_balancer
@@ -481,18 +453,6 @@ paths:
                       - integer
                       - 'null'
                       description: Required for `ai_load_balancer`. Must be an AI load balancer of the organization.
-                    container_application_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
-                    container_block_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
                     forward_to:
                       type:
                       - string

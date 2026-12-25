@@ -2889,7 +2889,7 @@ export type paths = {
          *
          *     Every extension that cannot be used answers the same 422 `unknown_extension`, for the origin and
          *     for the destination alike: an unknown number, an extension of another organization, an inactive
-         *     extension, an origin extension type that cannot originate, and a forward or custom-logic
+         *     extension, an origin extension type that cannot originate, and a forward
          *     destination named by a key without `call-originations-external`. The answer does not say which end
          *     is the problem.
          *
@@ -8500,7 +8500,7 @@ export type components = {
              * @example user
              * @enum {string}
              */
-            type: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+            type: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
             /** Format: date-time */
             readonly updated_at?: string;
             /** @description Assigned user (present when loaded) */
@@ -19308,7 +19308,7 @@ export interface operations {
                  */
                 sort_order?: components["parameters"]["SortOrder"];
                 status?: "active" | "inactive" | "pending";
-                type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+                type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                 /** @description Only extensions assigned to this user */
                 user_id?: number;
             };
@@ -19354,10 +19354,6 @@ export interface operations {
                         call_queue_id?: number | null;
                         /** @description Required for `conference` */
                         conference_room_id?: number | null;
-                        /** @description Required for `custom_logic` */
-                        container_application_name?: string | null;
-                        /** @description Required for `custom_logic` */
-                        container_block_name?: string | null;
                         /** @description Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422. */
                         forward_to?: string | null;
                         /** @description Required for `ivr` */
@@ -19384,7 +19380,7 @@ export interface operations {
                      * @example user
                      * @enum {string}
                      */
-                    type: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+                    type: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
                     /**
@@ -19472,10 +19468,6 @@ export interface operations {
                         call_queue_id?: number | null;
                         /** @description Required for `conference` */
                         conference_room_id?: number | null;
-                        /** @description Required for `custom_logic` */
-                        container_application_name?: string | null;
-                        /** @description Required for `custom_logic` */
-                        container_block_name?: string | null;
                         /** @description Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422. */
                         forward_to?: string | null;
                         /** @description Required for `ivr` */
@@ -19501,7 +19493,7 @@ export interface operations {
                      * @example user
                      * @enum {string}
                      */
-                    type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+                    type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
                     /** @description Can be true only on `user` extensions. */
@@ -19584,10 +19576,6 @@ export interface operations {
                         call_queue_id?: number | null;
                         /** @description Required for `conference` */
                         conference_room_id?: number | null;
-                        /** @description Required for `custom_logic` */
-                        container_application_name?: string | null;
-                        /** @description Required for `custom_logic` */
-                        container_block_name?: string | null;
                         /** @description Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422. */
                         forward_to?: string | null;
                         /** @description Required for `ivr` */
@@ -19613,7 +19601,7 @@ export interface operations {
                      * @example user
                      * @enum {string}
                      */
-                    type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+                    type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
                     /** @description Can be true only on `user` extensions. */
