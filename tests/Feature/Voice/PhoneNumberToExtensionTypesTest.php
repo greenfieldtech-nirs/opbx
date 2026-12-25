@@ -25,6 +25,7 @@ use App\Models\RingGroup;
 use App\Models\RingGroupMember;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -141,6 +142,57 @@ final class PhoneNumberToExtensionTypesTest extends TestCase
         ]);
 
         $this->assertSpokenErrorOnly($number, $this->businessHoursNumber('ivr_menu', 'ivr-'.$menu->id));
+    }
+
+    public function test_an_inactive_menu_is_not_played_when_its_extension_is_dialed_or_a_menu_key_leads_to_it(): void
+    {
+        $inactive = $this->target(IvrMenu::class, ['status' => IvrMenuStatus::INACTIVE]);
+        $extension = $this->extension(ExtensionType::IVR, ['ivr_menu_id' => $inactive->id]);
+        $caller = $this->target(IvrMenu::class, ['status' => IvrMenuStatus::ACTIVE]);
+        $this->menuKey($caller, 'extension', $extension->id);
+        $number = DidNumber::factory()->create([
+            'organization_id' => $this->org->id, 'routing_type' => 'ivr_menu', 'routing_config' => ['ivr_menu_id' => $caller->id],
+        ]);
+
+        $direct = $this->answer('CA-dialed', self::EXTENSION, 'subscriber');
+        $this->assertStringContainsString('<Gather', $this->answer('CA-key', $number->phone_number));
+        $key = $this->press($caller, 'CA-key', '1');
+
+        foreach ([$direct, $key] as $xml) {
+            $this->assertStringContainsString('<Hangup', $xml);
+            foreach (['<Dial', '<Gather', '<Redirect'] as $verb) {
+                $this->assertStringNotContainsString($verb, $xml);
+            }
+        }
+    }
+
+    public function test_an_active_menu_reached_by_a_number_plays_its_second_round(): void
+    {
+        $number = $this->numberFor($this->ivr());
+        $menu = IvrMenu::withoutGlobalScopes()->firstOrFail();
+        $menu->update(['max_turns' => 3]);
+
+        $first = $this->answer('CA-round', $number->phone_number);
+        $this->assertStringContainsString('<Gather', $first);
+        // No input posts back, and the same menu plays again.
+        $this->assertStringContainsString('<Gather', $this->press($menu, 'CA-round', ''));
+    }
+
+    private function menuKey(IvrMenu $menu, string $type, int $id): void
+    {
+        DB::table('ivr_menu_options')->insert([
+            'ivr_menu_id' => $menu->id, 'input_digits' => '1', 'destination_type' => $type,
+            'destination_id' => $id, 'priority' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    /** The key press callback of a menu already presented for this call. */
+    private function press(IvrMenu $menu, string $callSid, string $digits): string
+    {
+        return $this->postJson(route('voice.ivr-input', ['menu_id' => $menu->id], false), [
+            'CallSid' => $callSid, 'From' => '+15550100999', 'To' => '+15550100000',
+            'Domain' => self::DOMAIN, 'Direction' => 'inbound', 'Digits' => $digits,
+        ], ['Authorization' => 'Bearer '.self::KEY])->assertOk()->getContent();
     }
 
     private function assertRefused(Extension $extension): void
