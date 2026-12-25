@@ -41,7 +41,7 @@ const optionSchema = z
     priority: z.number().int().min(1).max(IVR_LIMITS.options.max),
   })
   .superRefine((o, ctx) => {
-    if (!NO_TARGET.includes(o.destination_type) &&(o.destination_id === undefined || o.destination_id === null || o.destination_id === '')) {
+    if (!NO_TARGET.includes(o.destination_type) && (o.destination_id === undefined || o.destination_id === null || o.destination_id === '')) {
       ctx.addIssue({ code: 'custom', path: ['destination_id'], message: `Option ${o.input_digits || ''} needs a destination` });
     }
   });

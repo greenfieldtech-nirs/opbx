@@ -32,6 +32,8 @@ use Illuminate\Support\Facades\Log;
  */
 class IvrRoutingService
 {
+    private const MAX_FAILOVERS_PER_CALL = 3;
+
     public function __construct(
         private readonly IvrStateService $ivrStateService,
         private readonly ExtensionRoutingService $extensionRoutingService,
@@ -744,6 +746,16 @@ class IvrRoutingService
             'menu_id' => $ivrMenu->id,
             'failover_type' => $ivrMenu->failover_destination_type->value,
         ]);
+
+        // A failover can lead back to a menu, and a silent caller would go round for ever.
+        if ($this->ivrStateService->countFailover((string) $request->input('CallSid')) > self::MAX_FAILOVERS_PER_CALL) {
+            Log::warning('IvrRoutingService: Failover loop, ending the call', [
+                'call_sid' => $request->input('CallSid'),
+                'menu_id' => $ivrMenu->id,
+            ]);
+
+            return response(CxmlBuilder::simpleHangup(), 200, ['Content-Type' => 'application/xml']);
+        }
 
         return $this->routeToDestination(
             $request,

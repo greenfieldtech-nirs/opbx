@@ -4,7 +4,8 @@ import { z } from "zod";
 // NOTE: OPBX has NO role authorization on IVR mutations (no policy,
 // FormRequest authorize()=true). MCP enforces owner|pbx_admin via WRITE_POLICY.
 
-const ivrOptionDestination = z.enum([
+/** Keys and failover accept the same destinations. */
+const ivrDestination = z.enum([
   "extension",
   "ring_group",
   "conference_room",
@@ -12,16 +13,7 @@ const ivrOptionDestination = z.enum([
   "ai_assistant",
   "ai_load_balancer",
   "business_hours",
-]);
-
-const ivrFailoverDestination = z.enum([
-  "extension",
-  "ring_group",
-  "conference_room",
-  "ivr_menu",
-  "ai_assistant",
-  "ai_load_balancer",
-  "business_hours",
+  "call_queue",
   "hangup",
 ]);
 
@@ -39,7 +31,7 @@ const ivrFields = {
   max_timeout: z.number().int().min(1).max(30).describe("Seconds waiting for input (1-30)"),
   inter_digit_timeout: z.number().int().min(1).max(30).describe("Seconds between digits (1-30)"),
   max_turns: z.number().int().min(1).max(9).describe("Prompt replays before failover (1-9)"),
-  failover_destination_type: ivrFailoverDestination
+  failover_destination_type: ivrDestination
     .describe("Where the call goes after max_turns without valid input"),
   failover_destination_id: z.number().int().positive().nullable().optional()
     .describe("Target ID for failover (omit only when failover_destination_type=hangup)"),
@@ -49,8 +41,9 @@ const ivrFields = {
       z.object({
         input_digits: z.string().min(1).max(10).describe("DTMF digits, e.g. '1' or '12'"),
         description: z.string().max(255).nullable().optional(),
-        destination_type: ivrOptionDestination,
-        destination_id: z.number().int().positive().describe("ID of the destination resource"),
+        destination_type: ivrDestination,
+        destination_id: z.number().int().positive().nullable().optional()
+          .describe("ID of the destination resource (omit when destination_type=hangup)"),
         priority: z.number().int().min(1).max(20),
       }),
     )
@@ -62,7 +55,7 @@ const ivrFields = {
 const ivrDescriptionSuffix =
   " Provide exactly one prompt source: tts_text (+tts_voice), recording_id, or audio_file_path. " +
   "Options target existing extensions, ring groups, conference rooms, IVR menus, AI assistants, " +
-  "AI load balancers, or business-hours schedules.";
+  "AI load balancers, business-hours schedules or call queues, or hang up.";
 
 defineWriteTool({
   name: "create_ivr_menu",

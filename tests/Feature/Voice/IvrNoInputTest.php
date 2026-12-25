@@ -32,7 +32,7 @@ final class IvrNoInputTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Redis::del('ivr:call:'.self::CALL_SID);
+        Redis::del('ivr:call:'.self::CALL_SID, 'ivr:failovers:'.self::CALL_SID);
         $org = Organization::factory()->create();
         $this->menu = IvrMenu::factory()->active()->create([
             'organization_id' => $org->id,

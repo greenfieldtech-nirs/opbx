@@ -448,7 +448,7 @@ IVR option routing types.
 | `HANGUP` | hangup | End call |
 | `UNAVAILABLE` | unavailable | Say "Destination doesn't exist" and hang up. Set when the target (for example a deleted user's extension) is gone |
 
-`ivr_menus.failover_destination_type` is cast to the same enum. The columns do not allow every case: `ivr_menu_options.destination_type` has no `hangup`, and `ivr_menus.failover_destination_type` has no `business_hours`.
+`ivr_menus.failover_destination_type` is cast to the same enum. Both columns allow every case.
 
 ## Call Queue Enums
 

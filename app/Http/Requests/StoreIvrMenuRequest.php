@@ -83,7 +83,7 @@ class StoreIvrMenuRequest extends FormRequest
                 },
             ],
             'status' => 'required|string|in:active,inactive',
-            'options' => 'required|array|min:1|max:20',
+            'options' => 'required|array|list|min:1|max:20',
             // distinct: the (ivr_menu_id, input_digits) unique index would otherwise fail with a 500
             'options.*.input_digits' => 'required|string|max:10|distinct',
             'options.*.description' => 'nullable|string|max:255',

@@ -26,6 +26,7 @@ use App\Services\VoiceRouting\Strategies\RingGroupRoutingStrategy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -39,6 +40,7 @@ final class UnavailableDestinationCxmlTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Redis::del('ivr:failovers:CA123');
         $this->org = Organization::factory()->create();
     }
 
