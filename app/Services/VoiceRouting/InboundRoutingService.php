@@ -142,6 +142,11 @@ class InboundRoutingService
         }
 
         if (isset($destination['extension'])) {
+            // Dialing and business hours never reach an inactive extension; most strategies do not check it themselves.
+            if (! $destination['extension']->isActive()) {
+                return $this->createErrorResponse('Destination not configured');
+            }
+
             // The strategies need the room, group, menu or queue behind the extension, as when it is dialed directly.
             $destination = $this->extensionRoutingService->resolveExtensionDestination($destination['extension'], (int) $did->organization_id);
 

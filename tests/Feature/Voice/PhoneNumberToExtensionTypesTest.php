@@ -6,6 +6,7 @@ namespace Tests\Feature\Voice;
 
 use App\Enums\ExtensionType;
 use App\Enums\IvrMenuStatus;
+use App\Enums\RingGroupStrategy;
 use App\Enums\UserStatus;
 use App\Models\AiAssistant;
 use App\Models\AiAssistantLoadBalancer;
@@ -119,8 +120,21 @@ final class PhoneNumberToExtensionTypesTest extends TestCase
             'inactive' => $this->target($model, ['status' => $model === IvrMenu::class ? IvrMenuStatus::INACTIVE : 'inactive'])->id,
             'foreign' => $this->target($model, ['organization_id' => Organization::factory()->create()->id])->id,
         };
-        $extension = $this->extension($type, [$key => $id]);
 
+        $this->assertRefused($this->extension($type, [$key => $id]));
+    }
+
+    #[DataProvider('extensionTypes')]
+    public function test_an_inactive_extension_is_not_reached_by_a_number(string $type): void
+    {
+        $extension = $this->{$type}();
+        $extension->update(['status' => UserStatus::INACTIVE]);
+
+        $this->assertRefused($extension);
+    }
+
+    private function assertRefused(Extension $extension): void
+    {
         foreach ([$this->numberFor($extension), $this->businessHoursNumberFor($extension)] as $i => $did) {
             $xml = $this->answer('CA-broken-'.$i, $did->phone_number);
 
@@ -230,7 +244,8 @@ final class PhoneNumberToExtensionTypesTest extends TestCase
 
     private function ringGroup(): Extension
     {
-        $group = $this->target(RingGroup::class);
+        // Sequential: the member is dialed in the CXML, so a reached group is visible there.
+        $group = $this->target(RingGroup::class, ['strategy' => RingGroupStrategy::SEQUENTIAL]);
         RingGroupMember::factory()->create(['ring_group_id' => $group->id, 'extension_id' => $this->member()->id]);
 
         return $this->extension(ExtensionType::RING_GROUP, ['ring_group_id' => $group->id]);
