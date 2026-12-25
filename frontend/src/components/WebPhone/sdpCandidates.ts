@@ -9,7 +9,7 @@ function candidate(line: string): { transport: string; address: string } | null 
 
 /**
  * The SDP without its TCP and IPv6 ICE candidates. Unchanged when no UDP candidate with an IPv4
- * address would be left to connect over.
+ * address would be left to connect over. The default address (c=, m=) stays: browsers pick a UDP one, IPv4 first.
  */
 export function dropTcpAndIpv6Candidates(sdp: string): string {
   const lines = sdp.split('\n'); // any '\r' stays on its line

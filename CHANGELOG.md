@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed - 2026-12-25 (Web Phone: answered calls that did not connect)
 
-Some calls answered or placed in the Web Phone were cut off without connecting. The Web Phone now sends a shorter call description: it leaves out TCP and IPv6 network addresses when a UDP IPv4 address is available. Without one, nothing is left out.
+Some calls answered in the Web Phone were cut off without connecting. The Web Phone now sends a shorter call description: it leaves out TCP and IPv6 network addresses when a UDP IPv4 address is available. Without one, nothing is left out.
 
 ### Fixed - 2026-12-25 (Menus: every destination works from a key and from the failover)
 
@@ -24,7 +24,7 @@ All destination types now work both from a menu key and from the failover. A key
 
 ### Fixed - 2026-12-25 (Forwarding to an allowed outside number written without "+")
 
-A forward to a number of 7 to 15 digits written without "+" is now dialed with "+" when an outbound rule allows it. This covers forward extensions, ring group members and call tracking. The stored number does not change.
+A forward to a number of 7 to 15 digits that does not start with 0, written without "+", is now dialed with "+" when an outbound rule allows it. This covers forward extensions, ring group members and call tracking. The stored number does not change.
 
 ### Fixed - 2026-12-25 (Whisper coaching, blacklist torment mode and conference PIN wait)
 
