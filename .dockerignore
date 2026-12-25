@@ -3,6 +3,12 @@
 .gitignore
 .gitattributes
 
+# Env files at every depth; only the examples go in.
+# Keep above the folder excludes: the last match wins, so below them "!" would re-include examples.
+**/.env
+**/.env.*
+!**/.env.example
+
 # Docker
 .dockerignore
 docker-compose.yml
@@ -14,8 +20,11 @@ Dockerfile*
 volumes/
 backups/
 
-# Agent workspace
+# Agent workspaces (worktrees hold whole repo copies, including their .env files)
 .my_agent/
+**/.claude
+**/.worktrees
+**/.software-factory-tmp
 
 # Documentation
 *.md
@@ -31,15 +40,8 @@ docs/
 # Node modules (frontend)
 frontend/node_modules
 frontend/dist
-frontend/.env
-frontend/.env.local
 
 # Laravel
-.env
-.env.backup
-.env.production
-.env.*
-!.env.example
 bootstrap/cache/*.php
 .phpunit.result.cache
 Homestead.json
