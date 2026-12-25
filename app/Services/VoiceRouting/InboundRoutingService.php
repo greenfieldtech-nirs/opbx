@@ -141,6 +141,16 @@ class InboundRoutingService
             return $this->createErrorResponse('Unsupported routing configuration');
         }
 
+        if (isset($destination['extension'])) {
+            // The strategies need the room, group, menu or queue behind the extension, as when it is dialed directly.
+            $destination = $this->extensionRoutingService->resolveExtensionDestination($destination['extension'], (int) $did->organization_id);
+
+            $validationError = $this->extensionRoutingService->validateDestinationEntities($extensionType, $destination);
+            if ($validationError) {
+                return $this->createErrorResponse($validationError);
+            }
+        }
+
         return $this->strategyExecutor->executeStrategy($extensionType, $request, $did, $destination);
     }
 

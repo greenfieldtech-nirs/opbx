@@ -137,7 +137,6 @@ graph TB
         VRM[VoiceRoutingManager]
         IRS[InboundRoutingService]
         ORS[OutboundRoutingService]
-        BHRS[BusinessHoursRoutingService]
         STRAT[Routing strategies]
     end
 
@@ -178,7 +177,6 @@ graph TB
     APP --> VRM
     VRM --> IRS
     VRM --> ORS
-    IRS --> BHRS
     IRS --> STRAT
     APP --> MYSQL
     APP --> REDIS
