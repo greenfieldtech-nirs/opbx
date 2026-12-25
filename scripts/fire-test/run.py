@@ -101,6 +101,7 @@ def logged(disposition, **fields):
         wait(found, 20, '')
     except Failed:
         seen = '; '.join(f'{c["from"]}→{c["to"]} {c["direction"]} {c["disposition"]}' for c in calls).replace(OUTSIDE, 'Outside') or 'nothing'
+        seen = re.sub(r'\+?\d{7,}', '[number]', seen)    # the notes are copied to the public board
         raise Failed(f'call log has no {disposition} call {fields or ""}; it has: {seen}')
 
 
@@ -791,6 +792,7 @@ def forward_outside():
     dial('1004', '9102')
     answered('1004', 40)
     talk_outside('1004')
+    logged('ANSWER', direction='outgoing')    # a spoken error also sounds like a voice
 
 
 # --- L. During a call -----------------------------------------------------------------------------------------------
@@ -1017,7 +1019,14 @@ def campaign(detect_voicemail):
     outside_calls += 1
     opbx('campaign', 'only 1005', detect_voicemail)
     rang('1005', 90), answered('1005')
-    talk_outside('1005')
+    began = time.time()
+    if detect_voicemail == '1':
+        # The result can take 30 s and needs the call to be up.
+        try:
+            wait(lambda: any(call['amd_result'] for call in opbx('campaign-result', utc(started - 1))['calls']), 40, '')
+        except Failed:
+            pass    # O2 reports the missing result
+    talk_outside('1005', max(0, began + 10 - time.time()))
     done = {}
 
     def completed():
