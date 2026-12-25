@@ -87,9 +87,10 @@ class StoreIvrMenuRequest extends FormRequest
             // distinct: the (ivr_menu_id, input_digits) unique index would otherwise fail with a 500
             'options.*.input_digits' => 'required|string|max:10|distinct',
             'options.*.description' => 'nullable|string|max:255',
-            'options.*.destination_type' => ['required', 'string', 'in:extension,ring_group,conference_room,ivr_menu,ai_assistant,ai_load_balancer,business_hours,call_queue,unavailable', new RejectUnavailableOnCreate],
+            'options.*.destination_type' => ['required', 'string', 'in:extension,ring_group,conference_room,ivr_menu,ai_assistant,ai_load_balancer,business_hours,call_queue,hangup,unavailable', new RejectUnavailableOnCreate],
             'options.*.destination_id' => [
-                'required',
+                'required_unless:options.*.destination_type,hangup',
+                'nullable',
                 function ($attribute, $value, $fail) {
                     // Extract the index from the attribute (e.g., "options.0.destination_id" -> 0)
                     preg_match('/options\.(\d+)\.destination_id/', $attribute, $matches);
@@ -123,7 +124,7 @@ class StoreIvrMenuRequest extends FormRequest
         ];
     }
 
-    /** An 'unavailable' option has no target; the NOT NULL destination_id column gets 0. */
+    /** A hang up option has no target (null); an 'unavailable' one without a target stores 0. */
     protected function prepareForValidation(): void
     {
         $options = $this->input('options');
@@ -131,7 +132,13 @@ class StoreIvrMenuRequest extends FormRequest
             return;
         }
         foreach ($options as $i => $option) {
-            if (is_array($option) && ($option['destination_type'] ?? null) === 'unavailable' && empty($option['destination_id'])) {
+            if (! is_array($option)) {
+                continue;
+            }
+            $type = $option['destination_type'] ?? null;
+            if ($type === 'hangup') {
+                $options[$i]['destination_id'] = null;
+            } elseif ($type === 'unavailable' && empty($option['destination_id'])) {
                 $options[$i]['destination_id'] = 0;
             }
         }
@@ -222,7 +229,7 @@ class StoreIvrMenuRequest extends FormRequest
             'options.*.input_digits.required' => 'Input digits are required for each option.',
             'options.*.input_digits.distinct' => 'Each menu option must use a different key.',
             'options.*.destination_type.required' => 'Destination type is required for each option.',
-            'options.*.destination_id.required' => 'Destination is required for each option.',
+            'options.*.destination_id.required_unless' => 'Destination is required for each option.',
             'options.*.priority.required' => 'Priority is required for each option.',
         ];
     }

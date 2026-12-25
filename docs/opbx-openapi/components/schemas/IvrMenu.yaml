@@ -81,8 +81,10 @@ properties:
           type: string
           enum: [extension, ring_group, conference_room, ivr_menu, ai_assistant, ai_load_balancer, business_hours, call_queue, hangup, unavailable]
         destination_id:
-          type: integer
-          description: Target ID (0 for `unavailable`)
+          type:
+            - integer
+            - 'null'
+          description: Target ID (null for `hangup`, 0 for `unavailable`)
         priority:
           type: integer
   created_at:

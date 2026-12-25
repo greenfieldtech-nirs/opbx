@@ -126,8 +126,8 @@ class IvrMenuOption extends Model
      */
     public function getDestinationName(): string
     {
-        if ($this->destination_type === IvrDestinationType::UNAVAILABLE) {
-            return 'Destination unavailable';
+        if (in_array($this->destination_type, [IvrDestinationType::HANGUP, IvrDestinationType::UNAVAILABLE], true)) {
+            return $this->destination_type->label();
         }
 
         $destination = $this->destination()->first();
