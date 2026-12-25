@@ -38,7 +38,6 @@ properties:
     - ring_group
     - ivr
     - ai_assistant
-    - custom_logic
     - forward
     - queue
     - ai_load_balancer

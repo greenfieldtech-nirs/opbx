@@ -95,7 +95,7 @@ final class OriginateCallUniformUnknownExtensionTest extends TestCase
     public function test_every_unusable_destination_answers_the_bytes_of_an_unknown_number(): void
     {
         $this->extension('403', ['type' => ExtensionType::FORWARD->value, 'status' => 'inactive']);
-        $this->extension('404', ['type' => ExtensionType::CUSTOM_LOGIC->value]);
+        $this->extension('404', ['type' => ExtensionType::FORWARD->value]);
         $this->extension('777', ['status' => 'inactive'], Organization::factory()->create());
         $this->extension('778', ['type' => ExtensionType::FORWARD->value], Organization::factory()->create());
         $requests = array_map(fn (string $d) => ['origin' => '101', 'destination' => $d], ['999', '201', '401', '403', '404', '777', '778']);
@@ -110,7 +110,7 @@ final class OriginateCallUniformUnknownExtensionTest extends TestCase
     public function test_every_unusable_origin_answers_the_bytes_of_an_unknown_number(): void
     {
         $this->extension('302', ['type' => ExtensionType::FORWARD->value]);
-        $this->extension('303', ['type' => ExtensionType::CUSTOM_LOGIC->value, 'status' => 'inactive']);
+        $this->extension('303', ['type' => ExtensionType::FORWARD->value, 'status' => 'inactive']);
         $this->extension('777', ['type' => ExtensionType::QUEUE->value], Organization::factory()->create());
         $requests = array_map(fn (string $o) => ['origin' => $o, 'destination' => '102'], ['999', '201', '301', '302', '303', '777']);
 

@@ -269,7 +269,7 @@
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `extension_number` | string | yes | Extension number, 3-5 digits, unique in the organization |
-| `type` | enum(user\|conference\|ring_group\|ivr\|ai_assistant\|custom_logic\|forward\|ai_load_balancer) | yes | Extension type. Conditional configuration key required per type: user (user_id), conference (conference_room_id), ring_group (ring_group_id), ivr (ivr_id), ai_assistant (ai_assistant_id), ai_load_balancer (ai_load_balancer_id), custom_logic (container_application_name + container_block_name), forward (forward_to). |
+| `type` | enum(user\|conference\|ring_group\|ivr\|ai_assistant\|forward\|ai_load_balancer) | yes | Extension type. Conditional configuration key required per type: user (user_id), conference (conference_room_id), ring_group (ring_group_id), ivr (ivr_id), ai_assistant (ai_assistant_id), ai_load_balancer (ai_load_balancer_id), forward (forward_to). |
 | `status` | enum(active\|inactive) | yes |  |
 | `user_id` | any | no | Assigned user ID (required for type=user) |
 | `voicemail_enabled` | boolean | no | Enable voicemail (default: true) |
@@ -278,7 +278,7 @@
 
 ## `create_ivr_menu`
 
-**Create IVR menu** — Create an IVR (interactive voice response) menu with a prompt and 1-20 keypad options. Provide exactly one prompt source: tts_text (+tts_voice), recording_id, or audio_file_path. Options target existing extensions, ring groups, conference rooms, IVR menus, AI assistants, AI load balancers, or business-hours schedules.
+**Create IVR menu** — Create an IVR (interactive voice response) menu with a prompt and 1-20 keypad options. Provide exactly one prompt source: tts_text (+tts_voice), recording_id, or audio_file_path. Options target existing extensions, ring groups, conference rooms, IVR menus, AI assistants, AI load balancers, business-hours schedules or call queues, or hang up.
 
 **Permission:** `ivr.create` | **Roles:** owner, pbx_admin | **Risk:** medium  
 **Destructive:** no | **Idempotent:** no | **Confirmation:** none | **Rate class:** write
@@ -298,7 +298,7 @@
 | `max_timeout` | integer | yes | Seconds waiting for input (1-30) |
 | `inter_digit_timeout` | integer | yes | Seconds between digits (1-30) |
 | `max_turns` | integer | yes | Prompt replays before failover (1-9) |
-| `failover_destination_type` | enum(extension\|ring_group\|conference_room\|ivr_menu\|ai_assistant\|ai_load_balancer\|business_hours\|hangup) | yes | Where the call goes after max_turns without valid input |
+| `failover_destination_type` | enum(extension\|ring_group\|conference_room\|ivr_menu\|ai_assistant\|ai_load_balancer\|business_hours\|call_queue\|hangup) | yes | Where the call goes after max_turns without valid input |
 | `failover_destination_id` | any | no | Target ID for failover (omit only when failover_destination_type=hangup) |
 | `status` | enum(active\|inactive) | yes |  |
 | `options` | array | yes | Keypad options (1-20) |
@@ -1817,7 +1817,7 @@ _No arguments._
 |---|---|---|---|
 | `id` | integer | yes | Extension ID |
 | `extension_number` | string | no | Extension number, 3-5 digits, unique in the organization |
-| `type` | enum(user\|conference\|ring_group\|ivr\|ai_assistant\|custom_logic\|forward\|ai_load_balancer) | no |  |
+| `type` | enum(user\|conference\|ring_group\|ivr\|ai_assistant\|forward\|ai_load_balancer) | no |  |
 | `status` | enum(active\|inactive) | no |  |
 | `user_id` | any | no | Assigned user ID (required for type=user) |
 | `voicemail_enabled` | boolean | no | Enable voicemail (default: true) |
@@ -1826,7 +1826,7 @@ _No arguments._
 
 ## `update_ivr_menu`
 
-**Update IVR menu** — Update an existing IVR menu (full replacement of options). Fetch with get_ivr_menu first and send the complete desired state. Provide exactly one prompt source: tts_text (+tts_voice), recording_id, or audio_file_path. Options target existing extensions, ring groups, conference rooms, IVR menus, AI assistants, AI load balancers, or business-hours schedules.
+**Update IVR menu** — Update an existing IVR menu (full replacement of options). Fetch with get_ivr_menu first and send the complete desired state. Provide exactly one prompt source: tts_text (+tts_voice), recording_id, or audio_file_path. Options target existing extensions, ring groups, conference rooms, IVR menus, AI assistants, AI load balancers, business-hours schedules or call queues, or hang up.
 
 **Permission:** `ivr.update` | **Roles:** owner, pbx_admin | **Risk:** medium  
 **Destructive:** no | **Idempotent:** no | **Confirmation:** none | **Rate class:** write
@@ -1847,7 +1847,7 @@ _No arguments._
 | `max_timeout` | integer | yes | Seconds waiting for input (1-30) |
 | `inter_digit_timeout` | integer | yes | Seconds between digits (1-30) |
 | `max_turns` | integer | yes | Prompt replays before failover (1-9) |
-| `failover_destination_type` | enum(extension\|ring_group\|conference_room\|ivr_menu\|ai_assistant\|ai_load_balancer\|business_hours\|hangup) | yes | Where the call goes after max_turns without valid input |
+| `failover_destination_type` | enum(extension\|ring_group\|conference_room\|ivr_menu\|ai_assistant\|ai_load_balancer\|business_hours\|call_queue\|hangup) | yes | Where the call goes after max_turns without valid input |
 | `failover_destination_id` | any | no | Target ID for failover (omit only when failover_destination_type=hangup) |
 | `status` | enum(active\|inactive) | yes |  |
 | `options` | array | yes | Keypad options (1-20) |

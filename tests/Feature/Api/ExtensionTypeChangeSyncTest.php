@@ -56,6 +56,23 @@ class ExtensionTypeChangeSyncTest extends TestCase
         ])->assertStatus(200);
     }
 
+    public function test_the_removed_custom_logic_type_is_refused_on_create_and_update(): void
+    {
+        $ext = $this->makeExtension(ExtensionType::USER);
+        $payload = [
+            'type' => 'custom_logic',
+            'configuration' => ['container_application_name' => 'app', 'container_block_name' => 'block'],
+        ];
+
+        $this->postJson('/api/v1/extensions', ['extension_number' => '1002'] + $payload)
+            ->assertStatus(422)->assertJsonValidationErrors('type');
+        $this->putJson("/api/v1/extensions/{$ext->id}", $payload)->assertStatus(422)->assertJsonValidationErrors('type');
+        $this->patchJson("/api/v1/extensions/{$ext->id}", $payload)->assertStatus(422)->assertJsonValidationErrors('type');
+
+        $this->assertDatabaseCount('extensions', 1);
+        $this->assertSame(ExtensionType::USER, $ext->fresh()->type);
+    }
+
     public function test_forward_to_user_syncs_to_cloudonix(): void
     {
         $ext = $this->makeExtension(ExtensionType::FORWARD);

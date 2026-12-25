@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run `docker compose exec app php artisan schedule:clear-cache` once after installing. Old 24-hour job locks are not shortened.
 - A call now hangs up at its fourth menu failover.
 - A menu failover no longer forwards a call through an inactive forward extension.
+- The "custom logic" extension type is gone. The migration keeps any such extension as an inactive user extension; the application log records how many.
+
+### Removed - 2026-12-25 (Custom logic extension type)
+
+The `custom_logic` extension type was never built: calls to it were not routed. The API now refuses it with 422, along with its `container_application_name` and `container_block_name` settings. On upgrade, existing extensions of this type become inactive user extensions. Their numbers and configuration are kept, and nothing is deleted. Rolling back the migration allows the value again but does not change the converted extensions back.
 
 ### Fixed - 2026-12-25 (Web Phone: answered calls that did not connect)
 

@@ -22,7 +22,7 @@ use App\Scopes\OrganizationScope;
 class OriginationAuthorization
 {
     /** These extension types dial outward by configuration, so reaching them needs the external grant (T-013 F-1). */
-    private const OUTWARD_DESTINATION_TYPES = [ExtensionType::FORWARD, ExtensionType::CUSTOM_LOGIC];
+    private const OUTWARD_DESTINATION_TYPES = [ExtensionType::FORWARD];
 
     public function keyIsLive(?ApiKey $key): bool
     {
