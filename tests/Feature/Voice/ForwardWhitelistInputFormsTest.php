@@ -53,6 +53,7 @@ class ForwardWhitelistInputFormsTest extends TestCase
     {
         return [
             'no plus, 10 digits' => ['2025550123'],
+            'leading zero' => ['02025550123'],
             'spaces' => ['+1 202 555 0123'],
             'dashes' => ['+1-202-555-0123'],
             'leading space' => [' +12025550123'],

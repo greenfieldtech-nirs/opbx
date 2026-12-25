@@ -167,8 +167,12 @@ class ForwardGateBreakAttemptsTest extends TestCase
             ->getContent();
 
         $this->assertStringContainsString('<Number>1002</Number>', $xml);
+        // The rule matched (no refusal): the member was skipped because no extension has this value.
+        $this->assertContains('RingGroupRoutingStrategy: Forward destination extension not found', array_column($logged->getArrayCopy(), 1));
         foreach ($logged as $line) {
-            $this->assertStringNotContainsString('20 2555 0123', json_encode($line));
+            foreach (['20 2555 0123', '2025550123', '25550123'] as $secret) {
+                $this->assertStringNotContainsString($secret, json_encode($line));
+            }
         }
     }
 

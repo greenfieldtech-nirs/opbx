@@ -149,6 +149,21 @@ class ForwardWhitelistTest extends TestCase
         $xml = $this->inboundCall();
 
         $this->assertStringContainsString('<Number>'.self::NUMBER.'</Number>', $xml);
+        $this->assertSame('12025550123', Extension::query()->withoutGlobalScopes()->where('extension_number', $number)->sole()->configuration['forward_to']);
+    }
+
+    /** Extension numbers are 3 to 5 digits, so the longest one never becomes an outside number. */
+    #[DataProvider('forwardingTypes')]
+    public function test_a_five_digit_internal_extension_target_gets_no_plus(ExtensionType $type, string $number): void
+    {
+        $this->whitelistUs();
+        $this->extensionOf(ExtensionType::USER, '99999', '');
+        $this->routeDidTo($this->extensionOf($type, $number, '99999'));
+
+        $xml = $this->inboundCall();
+
+        $this->assertStringContainsString('99999', $xml);
+        $this->assertStringNotContainsString('+99999', $xml);
     }
 
     #[DataProvider('forwardingTypes')]
