@@ -115,7 +115,8 @@ class ConferenceRoutingStrategy implements RoutingStrategy
             : 'If you are the host, enter your PIN followed by the pound key. Otherwise, please hold.';
 
         $builder = new CxmlBuilder;
-        $builder->addGather(CxmlBuilder::sayXml($prompt), $action, timeout: 8, finishOnKey: '#', minDigits: 1, maxDigits: 20);
+        // Cloudonix applies timeout only between digits; maxTimeout bounds the wait for the first (default 30 s).
+        $builder->addGather(CxmlBuilder::sayXml($prompt), $action, timeout: 8, finishOnKey: '#', minDigits: 1, maxDigits: 20, maxTimeout: 8);
 
         if ($room->pin_required) {
             $builder->say('We did not receive a PIN. Goodbye.')->hangup();
