@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\VoiceRouting;
 
-use App\Models\CallDetailRecord;
 use App\Models\CloudonixSettings;
 use App\Models\Extension;
 use App\Models\SessionUpdate;
@@ -253,10 +252,10 @@ final class CallTransferService
      *
      * @param  array{organization_id: int, from: string, returned: bool}  $context
      */
-    public function dialResult(array $context, string $status, ?int $mediaSeconds, ?string $sessionToken): string
+    public function dialResult(array $context, string $status, ?int $mediaSeconds): string
     {
         // Media proves a bridge; the status alone can read "completed" for a dial nobody took.
-        $answered = $mediaSeconds !== null ? $mediaSeconds > 0 : in_array($status, ['answered', 'completed'], true);
+        $answered = $mediaSeconds !== null ? $mediaSeconds > 0 : in_array($status, ['answered', 'completed', 'in-progress'], true);
 
         if ($answered) {
             return CxmlBuilder::simpleHangup();
@@ -273,7 +272,6 @@ final class CallTransferService
         }
 
         $number = (string) $extension->extension_number;
-        CallDetailRecord::recordAnsweringExtension($organizationId, $sessionToken, $number);
         $recording = app(CallRecordingDecisionService::class)->resolve($organizationId, 'internal');
 
         return (new CxmlBuilder)

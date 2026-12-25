@@ -66,7 +66,6 @@ final class CallTransferController extends Controller
             $context,
             (string) ($request->input('DialCallStatus') ?? $request->input('CallStatus')),
             $mediaSeconds === null ? null : (int) $mediaSeconds,
-            $request->input('Session') ?: $request->input('CallSid'),
         ));
     }
 

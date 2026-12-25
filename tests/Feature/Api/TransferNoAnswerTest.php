@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Feature\Api;
 
 use App\Enums\ExtensionType;
-use App\Models\CallDetailRecord;
 use App\Models\CallQueue;
 use App\Models\CloudonixSettings;
 use App\Models\ConferenceRoom;
@@ -21,7 +20,6 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Facades\Redis;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SimpleXMLElement;
 use Tests\TestCase;
@@ -132,17 +130,14 @@ final class TransferNoAnswerTest extends TestCase
         $this->assertSame('30', (string) $cxml->Dial['timeout']);
     }
 
-    public function test_the_return_leg_is_recorded_and_credited_like_an_internal_call(): void
+    public function test_the_return_leg_is_recorded_like_an_internal_call(): void
     {
         CloudonixSettings::withoutGlobalScopes()->where('organization_id', $this->org->id)->firstOrFail()
             ->update(['call_recording_mode' => 'internal']);
-        $action = $this->actionOf($this->transferTo('1007'));
-        Redis::del("cdr:answerer:{$this->org->id}:sess-tok");
 
-        $cxml = $this->fetch($action, ['DialCallStatus' => 'no-answer']);
+        $cxml = $this->fetch($this->actionOf($this->transferTo('1007')), ['DialCallStatus' => 'no-answer']);
 
         $this->assertSame('record-from-answer', (string) $cxml->Dial['record']);
-        $this->assertSame('1006', Redis::get("cdr:answerer:{$this->org->id}:sess-tok"));
     }
 
     public function test_no_answer_on_the_way_back_ends_the_call_with_a_message(): void
@@ -286,7 +281,7 @@ final class TransferNoAnswerTest extends TestCase
     /** @return array<string, array{string}> */
     public static function answeredStatuses(): array
     {
-        return ['completed' => ['completed'], 'answered' => ['answered']];
+        return ['completed' => ['completed'], 'answered' => ['answered'], 'in progress' => ['in-progress']];
     }
 
     #[DataProvider('answeredStatuses')]
@@ -295,16 +290,6 @@ final class TransferNoAnswerTest extends TestCase
         $cxml = $this->fetch($this->actionOf($this->transferTo('1007')), ['DialCallStatus' => $status]);
 
         $this->assertSame(['Hangup'], $this->verbs($cxml));
-    }
-
-    public function test_the_extension_that_answered_first_keeps_the_credit_after_the_return(): void
-    {
-        Redis::del("cdr:answerer:{$this->org->id}:sess-tok");
-        CallDetailRecord::recordAnsweringExtension($this->org->id, 'sess-tok', '1006');
-
-        $this->fetch($this->actionOf($this->transferTo('1007')), ['DialCallStatus' => 'no-answer']);
-
-        $this->assertSame('1006', Redis::get("cdr:answerer:{$this->org->id}:sess-tok"));
     }
 
     /** @return array<string, array{string}> */
