@@ -23,6 +23,9 @@ class ForwardTargetPolicy
     // D: no trailing newline slips past `$`.
     private const DIALABLE_E164 = '/^\+[1-9]\d{6,14}$/D';
 
+    // An outside number written without its "+" (MIN_OUTSIDE_DIGITS or more).
+    private const BARE_OUTSIDE_NUMBER = '/^[1-9]\d{6,14}$/D';
+
     public function __construct(private readonly OutboundRoutingService $outboundRouting) {}
 
     /** Pure check, no log: used when a forward is saved. */
@@ -37,7 +40,7 @@ class ForwardTargetPolicy
             return true;
         }
 
-        return $this->outboundRouting->findOutboundWhitelistEntry($organizationId, $target) !== null;
+        return $this->outboundRouting->findOutboundWhitelistEntry($organizationId, $this->dialTarget($target)) !== null;
     }
 
     /**
@@ -69,9 +72,9 @@ class ForwardTargetPolicy
     }
 
     /**
-     * The same check for paths that hand the stored value to the provider unchanged (simultaneous ring group,
-     * call tracking): the value must be strict E.164 with a matching rule, or the number of an active USER
-     * extension of the organization. Nothing else is dialed.
+     * The same check for paths that do not look up an extension before dialing (simultaneous ring group,
+     * call tracking). Pass the dialTarget() form, the value handed to the provider: it must be strict E.164
+     * with a matching rule, or the number of an active USER extension of the organization. Nothing else is dialed.
      *
      * @param  array<string, mixed>  $context
      */
@@ -82,6 +85,15 @@ class ForwardTargetPolicy
             : $this->isActiveUserExtensionNumber($organizationId, $target);
 
         return $this->logUnlessAllowed($allowed, $organizationId, $target, $context);
+    }
+
+    /**
+     * The value to dial for a stored target: a bare outside number gets its "+", anything else is unchanged.
+     * The whitelist is checked against this same value (a rule prefix written with "+" never matches the bare form).
+     */
+    public function dialTarget(string $target): string
+    {
+        return preg_match(self::BARE_OUTSIDE_NUMBER, $target) === 1 ? '+'.$target : $target;
     }
 
     /** The only number form a forward dial accepts: `+`, then 7 to 15 digits. */

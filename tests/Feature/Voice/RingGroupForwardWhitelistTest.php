@@ -77,10 +77,51 @@ class RingGroupForwardWhitelistTest extends TestCase
         $this->assertStringEndsWith('</Dial><Pause length="3"/><Hangup/></Response>', trim(preg_replace('/>\s+</', '><', $xml)));
     }
 
+    public function test_sequential_forward_member_with_a_bare_number_and_a_rule_is_dialed_with_a_plus(): void
+    {
+        $this->whitelistUs();
+        $group = $this->group(RingGroupStrategy::SEQUENTIAL, '12025550123');
+
+        $xml = $this->sequentialAttempt($group);
+
+        $this->assertStringContainsString('<Number>'.self::NUMBER.'</Number>', $xml);
+    }
+
+    public function test_simultaneous_forward_member_with_a_bare_number_and_a_rule_is_offered_with_a_plus(): void
+    {
+        $this->whitelistUs();
+        $this->group(RingGroupStrategy::SIMULTANEOUS, '12025550123');
+        $this->fakeCloudonix();
+
+        $this->callArrives();
+
+        $this->assertEqualsCanonicalizing(['1002', self::NUMBER], $this->offeredDestinations());
+    }
+
+    public function test_sequential_forward_member_with_a_bare_number_and_no_rule_is_skipped(): void
+    {
+        $group = $this->group(RingGroupStrategy::SEQUENTIAL, '12025550123');
+
+        $xml = $this->sequentialAttempt($group);
+
+        $this->assertStringContainsString('<Number>1002</Number>', $xml);
+        $this->assertStringNotContainsString('12025550123', $xml);
+    }
+
+    public function test_simultaneous_forward_member_with_a_bare_number_and_no_rule_is_left_out(): void
+    {
+        $this->group(RingGroupStrategy::SIMULTANEOUS, '12025550123');
+        $this->fakeCloudonix();
+
+        $this->callArrives();
+
+        $this->assertSame(['1002'], $this->offeredDestinations());
+    }
+
     /** @return array<string, array{0: string}> */
     public static function undialableTargets(): array
     {
-        return ['sip uri' => ['sip:1001@gateway.example.com'], 'sips uri' => ['sips:1001@gateway.example.com'], 'national digits' => ['2025550123'], 'short plus' => ['+123456']];
+        return ['sip uri' => ['sip:1001@gateway.example.com'], 'sips uri' => ['sips:1001@gateway.example.com'], 'leading zero' => ['02025550123'], 'short plus' => ['+123456']];
     }
 
     #[DataProvider('undialableTargets')]

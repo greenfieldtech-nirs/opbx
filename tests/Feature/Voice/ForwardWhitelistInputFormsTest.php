@@ -53,7 +53,6 @@ class ForwardWhitelistInputFormsTest extends TestCase
     {
         return [
             'no plus, 10 digits' => ['2025550123'],
-            'no plus, 11 digits' => ['12025550123'],
             'spaces' => ['+1 202 555 0123'],
             'dashes' => ['+1-202-555-0123'],
             'leading space' => [' +12025550123'],
@@ -176,7 +175,7 @@ class ForwardWhitelistInputFormsTest extends TestCase
     private function assertNoOutsideDial(string $xml, array $allowedNumbers): void
     {
         $this->assertStringNotContainsString('<Sip', $xml);
-        // A value the gate passes but the dial regex rejects (e.g. `12025550123` under a US rule) answers "unavailable" (old behavior), not the own phones.
+        // A value the gate passes but the dial regex rejects (e.g. a spaced number under a US rule) answers "unavailable", not the own phones.
         $this->assertSame([], array_values(array_diff($this->numbersIn($xml, false), $allowedNumbers)), 'unexpected <Number> in: '.$xml);
     }
 
