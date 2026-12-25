@@ -436,8 +436,7 @@ class ExtensionRoutingService
             ExtensionType::CONFERENCE => isset($destination['conference_room']) && $destination['conference_room'] !== null
                 ? null
                 : 'Conference room not found',
-            // The IVR strategy does not check the status, unlike the room, group and queue strategies.
-            ExtensionType::IVR => ($destination['ivr_menu'] ?? null)?->isActive()
+            ExtensionType::IVR => isset($destination['ivr_menu']) && $destination['ivr_menu'] !== null
                 ? null
                 : 'IVR menu not found',
             default => null,

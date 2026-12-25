@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed - 2026-12-25 (Phone numbers that point to an extension)
 
-A phone number that points to a ring group, conference room, menu or queue extension, directly or through business hours, said "... not found" and hung up. It now answers like dialing the extension. An extension with an inactive menu is now refused instead of playing the menu. A number that points to an inactive extension is also refused.
+A phone number that points to a ring group, conference room, menu or queue extension, directly or through business hours, said "... not found" and hung up. It now answers like dialing the extension. A number that points to an inactive extension is refused. An inactive menu is no longer played: dialing its extension, or calling a number that points to it, says the menu is not available.
 
 ### Fixed - 2026-12-25 (Web Phone: answered calls that did not connect)
 

@@ -133,9 +133,24 @@ final class PhoneNumberToExtensionTypesTest extends TestCase
         $this->assertRefused($extension);
     }
 
+    public function test_a_number_and_business_hours_do_not_play_an_inactive_menu(): void
+    {
+        $menu = $this->target(IvrMenu::class, ['status' => IvrMenuStatus::INACTIVE]);
+        $number = DidNumber::factory()->create([
+            'organization_id' => $this->org->id, 'routing_type' => 'ivr_menu', 'routing_config' => ['ivr_menu_id' => $menu->id],
+        ]);
+
+        $this->assertSpokenErrorOnly($number, $this->businessHoursNumber('ivr_menu', 'ivr-'.$menu->id));
+    }
+
     private function assertRefused(Extension $extension): void
     {
-        foreach ([$this->numberFor($extension), $this->businessHoursNumberFor($extension)] as $i => $did) {
+        $this->assertSpokenErrorOnly($this->numberFor($extension), $this->businessHoursNumberFor($extension));
+    }
+
+    private function assertSpokenErrorOnly(DidNumber ...$numbers): void
+    {
+        foreach ($numbers as $i => $did) {
             $xml = $this->answer('CA-broken-'.$i, $did->phone_number);
 
             $this->assertStringContainsString('<Say', $xml);
@@ -170,9 +185,16 @@ final class PhoneNumberToExtensionTypesTest extends TestCase
 
     private function businessHoursNumberFor(Extension $extension): DidNumber
     {
-        $action = ['target_id' => 'ext-'.$extension->id];
+        return $this->businessHoursNumber('extension', 'ext-'.$extension->id);
+    }
+
+    private function businessHoursNumber(string $actionType, string $targetId): DidNumber
+    {
+        $action = ['target_id' => $targetId];
         $schedule = BusinessHoursSchedule::factory()->create([
-            'organization_id' => $this->org->id, 'open_hours_action' => $action, 'closed_hours_action' => $action,
+            'organization_id' => $this->org->id,
+            'open_hours_action' => $action, 'open_hours_action_type' => $actionType,
+            'closed_hours_action' => $action, 'closed_hours_action_type' => $actionType,
         ]);
 
         return DidNumber::factory()->routeToBusinessHours($schedule)->create(['organization_id' => $this->org->id]);
