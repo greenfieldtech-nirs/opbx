@@ -87,6 +87,14 @@ class RingGroupForwardWhitelistTest extends TestCase
         $this->assertStringContainsString('<Number>'.self::NUMBER.'</Number>', $xml);
     }
 
+    public function test_an_inbound_call_to_a_sequential_group_dials_a_bare_member_number_with_a_plus(): void
+    {
+        $this->whitelistUs();
+        $this->group(RingGroupStrategy::SEQUENTIAL, '12025550123');
+
+        $this->assertStringContainsString('<Number>'.self::NUMBER.'</Number>', $this->callArrives());
+    }
+
     public function test_simultaneous_forward_member_with_a_bare_number_and_a_rule_is_offered_with_a_plus(): void
     {
         $this->whitelistUs();
@@ -121,7 +129,7 @@ class RingGroupForwardWhitelistTest extends TestCase
     /** @return array<string, array{0: string}> */
     public static function undialableTargets(): array
     {
-        return ['sip uri' => ['sip:1001@gateway.example.com'], 'sips uri' => ['sips:1001@gateway.example.com'], 'leading zero' => ['02025550123'], 'short plus' => ['+123456']];
+        return ['sip uri' => ['sip:1001@gateway.example.com'], 'sips uri' => ['sips:1001@gateway.example.com'], 'leading zero' => ['02025550123'], 'short plus' => ['+123456'], 'rule matched but spaced' => ['20 2555 0123']];
     }
 
     #[DataProvider('undialableTargets')]

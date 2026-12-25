@@ -177,7 +177,7 @@ class ForwardWhitelistTest extends TestCase
     /** @return array<string, array{0: string}> */
     public static function undialableTargets(): array
     {
-        return ['leading zero' => ['02025550123'], 'sip' => ['sip:1001@x'], 'sips' => ['sips:1001@x'], 'short plus' => ['+123456']];
+        return ['leading zero' => ['02025550123'], 'sip' => ['sip:1001@x'], 'sips' => ['sips:1001@x'], 'short plus' => ['+123456'], 'rule matched but spaced' => ['20 2555 0123']];
     }
 
     #[DataProvider('undialableTargets')]
