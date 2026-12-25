@@ -47,6 +47,10 @@ class IvrRoutingStrategy implements RoutingStrategy
             );
         }
 
+        if (! $ivrMenu->isActive()) {
+            return response(CxmlBuilder::unavailable('IVR menu is not available'), 200, ['Content-Type' => 'application/xml']);
+        }
+
         $baseUrl = app(CloudonixSettingsResolver::class)->webhookBaseUrl($orgId);
 
         // Initialize or get current call state

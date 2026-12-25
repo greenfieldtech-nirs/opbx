@@ -187,7 +187,7 @@ For AI load balancers, `/api/callbacks/voice/albs-follow-through` handles failov
 
 Every hand-off of a call to an AI assistant (direct routing, a load balancer member, a follow-through failover or an auto-dialer campaign call) is recorded in `ai_call_attempts` for the AI Real Time Monitor. The CDR settles it.
 
-A ring group is always routed through `RingGroupRoutingStrategy` (`VoiceRoutingManager::executeStrategy(RING_GROUP, ...)`), whatever reaches it: a DID, an extension, an IVR option or failover, a business-hours action (`BusinessHoursRoutingService` and the IVR business-hours path), or a ring group, call queue or AI load balancer fallback. So its strategy, fallback and answering-member attribution are the same on every path.
+A ring group is always routed through `RingGroupRoutingStrategy` (`VoiceRoutingManager::executeStrategy(RING_GROUP, ...)`), whatever reaches it: a DID, an extension, an IVR option or failover, a business-hours action (from a phone number or an IVR option), or a ring group, call queue or AI load balancer fallback. So its strategy, fallback and answering-member attribution are the same on every path.
 
 ---
 

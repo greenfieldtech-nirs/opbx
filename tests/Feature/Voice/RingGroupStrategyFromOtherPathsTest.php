@@ -9,12 +9,14 @@ use App\Enums\RingGroupFallbackAction;
 use App\Enums\UserStatus;
 use App\Http\Controllers\Voice\AlbsFollowThroughController;
 use App\Models\AiAssistantLoadBalancer;
+use App\Models\BusinessHoursSchedule;
 use App\Models\CloudonixSettings;
+use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
-use App\Services\VoiceRouting\BusinessHoursRoutingService;
+use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Tests\TestCase;
@@ -47,9 +49,17 @@ final class RingGroupStrategyFromOtherPathsTest extends TestCase
 
     private function viaBusinessHours(): string
     {
-        $method = new \ReflectionMethod(BusinessHoursRoutingService::class, 'routeArrayAction');
+        $action = ['target_id' => 'rg-'.$this->group->id];
+        $schedule = BusinessHoursSchedule::factory()->create([
+            'organization_id' => $this->org->id,
+            'open_hours_action' => $action, 'open_hours_action_type' => 'ring_group',
+            'closed_hours_action' => $action, 'closed_hours_action_type' => 'ring_group',
+        ]);
+        $did = DidNumber::factory()->routeToBusinessHours($schedule)->create(['organization_id' => $this->org->id]);
 
-        return (string) $method->invoke(app(BusinessHoursRoutingService::class), ['type' => 'ring_group', 'config' => ['ring_group_id' => $this->group->id]], $this->org->id, 'CA1', $this->request())->getContent();
+        $request = $this->request()->merge(['To' => $did->phone_number, 'Direction' => 'inbound']);
+
+        return (string) app(VoiceRoutingManager::class)->handleInbound($request)->getContent();
     }
 
     private function viaLoadBalancerFallback(): string

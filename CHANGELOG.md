@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The `custom_logic` extension type was never built: calls to it were not routed. The API now refuses it with 422, along with its `container_application_name` and `container_block_name` settings. On upgrade, existing extensions of this type become inactive user extensions. Their numbers and configuration are kept, and nothing is deleted. Rolling back the migration allows the value again but does not change the converted extensions back.
 
+### Fixed - 2026-12-25 (Phone numbers that point to an extension)
+
+A phone number that points to a ring group, conference room, menu or queue extension, directly or through business hours, said "... not found" and hung up. It now answers like dialing the extension. A number that points to an inactive extension is refused. An inactive menu is no longer played: dialing its extension, or calling a number that points to it, says the menu is not available.
+
 ### Fixed - 2026-12-25 (Web Phone: answered calls that did not connect)
 
 Some calls answered in the Web Phone were cut off without connecting. The Web Phone now sends a shorter call description: it leaves out TCP and IPv6 network addresses when a UDP IPv4 address is available. Without one, nothing is left out.
