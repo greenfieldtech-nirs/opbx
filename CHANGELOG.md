@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A call now hangs up at its fourth menu failover.
 - A menu failover no longer forwards a call through an inactive forward extension.
 
+### Fixed - 2026-12-25 (Phone numbers that point to an extension)
+
+A phone number that points to a ring group, conference room, menu or queue extension, directly or through business hours, said "... not found" and hung up. It now answers like dialing the extension. A number that points to an inactive extension is refused. An inactive menu is no longer played: dialing its extension, or calling a number that points to it, says the menu is not available.
+
 ### Fixed - 2026-12-25 (Web Phone: answered calls that did not connect)
 
 Some calls answered in the Web Phone were cut off without connecting. The Web Phone now sends a shorter call description: it leaves out TCP and IPv6 network addresses when a UDP IPv4 address is available. Without one, nothing is left out.

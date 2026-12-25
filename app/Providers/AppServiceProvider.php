@@ -71,7 +71,6 @@ use App\Services\InboundBlacklist\InboundBlacklistService;
 use App\Services\IvrStateService;
 use App\Services\PasswordGenerator;
 use App\Services\RoutingSentryService;
-use App\Services\VoiceRouting\BusinessHoursRoutingService;
 use App\Services\VoiceRouting\CoachRoutingService;
 use App\Services\VoiceRouting\ExtensionRoutingService;
 use App\Services\VoiceRouting\ForwardTargetPolicy;
@@ -220,7 +219,6 @@ class AppServiceProvider extends ServiceProvider
                     $app->make(VoiceRoutingCacheService::class),
                     $app->make(InboundBlacklistService::class),
                     $app->make(OutboundRoutingService::class),
-                    $app->make(BusinessHoursRoutingService::class),
                     $inboundRouting,
                     $extensionRouting,
                     $ivrRouting,

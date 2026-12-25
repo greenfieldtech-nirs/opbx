@@ -43,7 +43,6 @@ class VoiceRoutingManager
         private readonly VoiceRoutingCacheService $cache,
         private readonly InboundBlacklistService $inboundBlacklistService,
         private readonly OutboundRoutingService $outboundRouting,
-        private readonly BusinessHoursRoutingService $businessHoursRouting,
         private readonly InboundRoutingService $inboundRouting,
         private readonly ExtensionRoutingService $extensionRouting,
         private readonly IvrRoutingService $ivrRouting,
