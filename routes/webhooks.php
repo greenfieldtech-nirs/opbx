@@ -145,6 +145,8 @@ Route::prefix('callbacks')->middleware(['log.callflow', 'log.voice'])->group(fun
     // Blind transfer from the Web Phone: the moved session routes the destination (signed URL, no Bearer auth).
     Route::any('/voice/transfer', CallTransferController::class)
         ->name('voice.transfer');
+    Route::any('/voice/transfer-result', [CallTransferController::class, 'result'])
+        ->name('voice.transfer-result');
 
     // Attended transfer from the Web Phone (signed URLs, no Bearer auth).
     Route::any('/voice/attended-transfer-consult', [AttendedTransferController::class, 'consult'])
