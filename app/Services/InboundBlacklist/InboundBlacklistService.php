@@ -151,22 +151,15 @@ class InboundBlacklistService
 
         $this->logBlockedCall($blacklist, $request, $roomId, null);
 
-        // Use Dial + Conference for torment mode with a long timeout
-        // This puts the caller in a conference room with hold music
-        return response(
-            CxmlBuilder::dialConference(
-                $roomId,
-                true, // startOnEnter
-                false, // endOnExit
-                100, // maxParticipants (high to allow multiple spammers in same trap)
-                null, // waitUrl - use default hold music
-                false, // muteOnEntry
-                false, // announceJoinLeave
-                $blacklist->torment_music_timeout
-            ),
-            200,
-            ['Content-Type' => 'application/xml']
-        );
+        // The column is NOT NULL (default 300); a value of 0 or less sets no time limit.
+        $timeLimit = $blacklist->torment_music_timeout > 0 ? $blacklist->torment_music_timeout : null;
+
+        $cxml = (new CxmlBuilder)
+            ->dialConferenceRoom($roomId, maxParticipants: 100, timeLimit: $timeLimit)
+            ->endCallAfterDial()
+            ->build();
+
+        return response($cxml, 200, ['Content-Type' => 'application/xml']);
     }
 
     /**
@@ -177,7 +170,7 @@ class InboundBlacklistService
         $prefix = $blacklist->torment_room_prefix ?? 'blacklist';
         $hash = substr(md5(uniqid((string) rand(), true)), 0, 12);
 
-        return "{$prefix}-{$hash}";
+        return "{$prefix}_{$hash}";
     }
 
     /**
