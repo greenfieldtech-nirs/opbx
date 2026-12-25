@@ -26,6 +26,7 @@ use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -48,6 +49,7 @@ final class InactiveAiLoadBalancerRoutingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Redis::del('ivr:failovers:CA123');
         $this->org = Organization::factory()->create();
         // The fallback a wrong implementation would use: ringing a ring group.
         $this->fallbackGroup = RingGroup::factory()->create(['organization_id' => $this->org->id]);

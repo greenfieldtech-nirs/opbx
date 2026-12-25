@@ -78,11 +78,10 @@ export type RingGroupStatus = Status;
 // Routing Type
 export type RoutingType = 'extension' | 'ai_assistant' | 'ring_group' | 'business_hours' | 'conference_room' | 'ivr_menu' | 'voicemail' | 'ai_load_balancer' | 'call_queue' | 'unavailable';
 
-// IVR Destination Type (for menu options; hangup is allowed only on failover)
-export type IvrDestinationType = 'extension' | 'ring_group' | 'conference_room' | 'ivr_menu' | 'ai_assistant' | 'ai_load_balancer' | 'business_hours' | 'unavailable';
+// IVR Destination Type (menu options and failover accept the same set)
+export type IvrDestinationType = 'extension' | 'ring_group' | 'conference_room' | 'ivr_menu' | 'ai_assistant' | 'ai_load_balancer' | 'business_hours' | 'call_queue' | 'hangup' | 'unavailable';
 
-// IVR Failover Destination Type (options + hangup)
-export type IvrFailoverDestinationType = IvrDestinationType | 'hangup';
+export type IvrFailoverDestinationType = IvrDestinationType;
 
 // IVR Menu Status
 export type IvrMenuStatus = 'active' | 'inactive';

@@ -29,6 +29,7 @@ use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -46,6 +47,7 @@ final class InactiveAiAssistantRoutingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Redis::del('ivr:failovers:CA123');
         $this->org = Organization::factory()->create();
         $this->assistant = AiAssistant::factory()->inactive()->create(['organization_id' => $this->org->id]);
     }

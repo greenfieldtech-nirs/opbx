@@ -214,7 +214,7 @@ class IvrMenuController extends AbstractApiCrudController
                 'input_digits' => $optionData['input_digits'],
                 'description' => $optionData['description'] ?? null,
                 'destination_type' => $optionData['destination_type'],
-                'destination_id' => $optionData['destination_id'] ?? 0,
+                'destination_id' => $optionData['destination_id'] ?? null,
                 'priority' => $optionData['priority'],
             ]);
         }
@@ -264,7 +264,7 @@ class IvrMenuController extends AbstractApiCrudController
                 'input_digits' => $optionData['input_digits'],
                 'description' => $optionData['description'] ?? null,
                 'destination_type' => $optionData['destination_type'],
-                'destination_id' => $optionData['destination_id'] ?? 0,
+                'destination_id' => $optionData['destination_id'] ?? null,
                 'priority' => $optionData['priority'],
             ]);
         }

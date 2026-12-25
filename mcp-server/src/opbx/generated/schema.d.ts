@@ -8583,8 +8583,8 @@ export type components = {
             /** @description Menu options (ordered by priority in list responses). Omitted from list responses requested with per_page=100 (dropdown mode). */
             options?: {
                 description?: string | null;
-                /** @description Target ID (0 for `unavailable`) */
-                destination_id?: number;
+                /** @description Target ID (null for `hangup`, 0 for `unavailable`) */
+                destination_id?: number | null;
                 /** @enum {string} */
                 destination_type?: "extension" | "ring_group" | "conference_room" | "ivr_menu" | "ai_assistant" | "ai_load_balancer" | "business_hours" | "call_queue" | "hangup" | "unavailable";
                 id?: number;
@@ -8631,13 +8631,13 @@ export type components = {
             name: string;
             options: {
                 description?: string | null;
-                /** @description Required. ID of a destination of that type in this organization; for `unavailable` it may be omitted and is stored as 0 */
+                /** @description ID of a destination of that type in this organization. Required except for `hangup` (omit it; stored as null) and `unavailable` (stored as 0) */
                 destination_id?: number | string | null;
                 /**
                  * @description `unavailable` is rejected on create (422) and accepted on update
                  * @enum {string}
                  */
-                destination_type: "extension" | "ring_group" | "conference_room" | "ivr_menu" | "ai_assistant" | "ai_load_balancer" | "business_hours" | "call_queue" | "unavailable";
+                destination_type: "extension" | "ring_group" | "conference_room" | "ivr_menu" | "ai_assistant" | "ai_load_balancer" | "business_hours" | "call_queue" | "hangup" | "unavailable";
                 /** @description Digits the caller presses. Must differ between the options of a menu; a repeated value is a 422 on `options.N.input_digits` ("Each menu option must use a different key.") */
                 input_digits: string;
                 priority: number;

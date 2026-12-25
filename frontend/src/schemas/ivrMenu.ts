@@ -29,19 +29,19 @@ const failoverTypes = [
   'ai_load_balancer', 'business_hours', 'call_queue', 'hangup', 'unavailable',
 ] as const;
 
-const optionTypes = failoverTypes.filter((t) => t !== 'hangup');
+/** Types that route nowhere, so need no destination_id. */
+const NO_TARGET = ['hangup', 'unavailable'];
 
 const optionSchema = z
   .object({
     input_digits: z.string().min(1, 'Each menu option needs digits').max(IVR_LIMITS.inputDigits, `Digits may not exceed ${IVR_LIMITS.inputDigits} characters`),
     description: z.string().max(IVR_LIMITS.optionDescription, `Option description may not exceed ${IVR_LIMITS.optionDescription} characters`).nullish(),
-    destination_type: z.enum(optionTypes as [string, ...string[]], { error: 'Invalid option destination type' }),
+    destination_type: z.enum(failoverTypes, { error: 'Invalid option destination type' }),
     destination_id: z.union([z.string(), z.number()]).nullish(),
     priority: z.number().int().min(1).max(IVR_LIMITS.options.max),
   })
   .superRefine((o, ctx) => {
-    // 'unavailable' options have no target (backend stores 0)
-    if (o.destination_type !== 'unavailable' && (o.destination_id === undefined || o.destination_id === null || o.destination_id === '')) {
+    if (!NO_TARGET.includes(o.destination_type) && (o.destination_id === undefined || o.destination_id === null || o.destination_id === '')) {
       ctx.addIssue({ code: 'custom', path: ['destination_id'], message: `Option ${o.input_digits || ''} needs a destination` });
     }
   });
