@@ -4,7 +4,7 @@
 // Q1b: 1005 dials the web user's extension; the WebPhone answers; the same two checks.
 // FIRE_ROOT = the checkout that has .env.click-to-call, frontend/node_modules and docker/sip-phones/recordings (default: this one).
 // Prints "PASS ..." and exits 0, or prints "FAIL: <reason>" and exits 1. Nothing secret is ever printed.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,6 +27,17 @@ function env(name) {
 }
 
 const tell = (command) => execFileSync('docker', ['exec', `opbx-sip-phones-phone-${PHONE}-1`, 'sh', '-c', `echo "${command}" > /tmp/keys`]);
+
+// Whether a call got to the phone (it rang, or a call of its own was established) since `since`.
+function phoneReached(since) {
+  const done = spawnSync('docker', ['logs', '--since', new Date(since).toISOString(), `opbx-sip-phones-phone-${PHONE}-1`], { encoding: 'utf8' });
+  if (done.status !== 0) return 'in an unknown state (no phone log)';
+  return new RegExp(`INVITE sip:${PHONE}-0x|Call established`).test(done.stdout + done.stderr) ? 'reached' : 'not reached';
+}
+
+// One line, without anything that looks like an email, a domain or a phone number.
+const redact = (text) => text.replace(/\S+@\S+/g, '[email]').replace(/\b[\w-]+(\.[\w-]+)*\.[a-z]{2,}\b/gi, '[domain]')
+  .replace(/\+?\d[\d ().-]{5,}\d/g, '[number]').split('\n').map((line) => line.trim()).filter(Boolean).join(' / ');
 
 // Same Goertzel measure as run.py loudness_at: about 1 when the signal is that one tone.
 function loudnessAt(hz, samples, rate) {
@@ -112,7 +123,11 @@ async function main(what) {
     await page.getByText('Registered', { exact: true }).waitFor({ timeout: 30000 }).catch(() => { throw new Failed('the WebPhone did not reach Registered'); });
     if (what === '--login-only') return 'logged in, WebPhone Registered';
 
-    const connected = () => page.getByRole('button', { name: /^(Show|Hide) keypad$/ }).waitFor({ timeout: 30000 }).catch(() => { throw new Failed('the call did not connect in the WebPhone'); });
+    const connected = (label, since) => page.getByRole('button', { name: /^(Show|Hide) keypad$/ }).waitFor({ timeout: 30000 }).catch(async () => {
+      // The panel header holds the registration badge and, during a call, its status line.
+      const shown = await page.getByRole('button', { name: 'Close Web Phone' }).locator('..').innerText({ timeout: 2000 }).catch(() => 'no panel');
+      throw new Failed(`${label}: the call did not connect in the WebPhone; the panel showed "${redact(shown)}"; phone ${PHONE} was ${phoneReached(since)}`);
+    });
     async function bothHear(label, since) {
       const [remote] = await Promise.all([page.evaluate(measureRemote, { hz: PHONE_HZ, watch: 5 })]);
       check(remote.seconds >= 2, `${label}: the WebPhone did not hear ${PHONE_HZ} Hz from ${PHONE} (${remote.note || remote.seconds + ' s'})`);
@@ -127,7 +142,7 @@ async function main(what) {
       const since = Date.now();
       await page.getByLabel('Phone number').fill(PHONE);
       await page.getByRole('button', { name: 'Call', exact: true }).click();
-      await connected();
+      await connected('Q1a', since);
       await bothHear('Q1a', since);
       results.push('Q1a');
       // Let the PBX close the first call before the second: right after it, the call to the same extension is declined.
@@ -138,7 +153,7 @@ async function main(what) {
       const since = Date.now();
       tell(`/dial ${WEB_EXTENSION}`);
       await page.getByRole('button', { name: 'Answer' }).click({ timeout: 40000 }).catch(() => { throw new Failed('Q1b: the WebPhone did not ring'); });
-      await connected();
+      await connected('Q1b', since);
       await bothHear('Q1b', since);
       results.push('Q1b');
     }
