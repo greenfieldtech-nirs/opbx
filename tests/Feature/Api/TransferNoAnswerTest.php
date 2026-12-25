@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature\Api;
 
 use App\Enums\ExtensionType;
+use App\Models\CallDetailRecord;
+use App\Models\CallQueue;
 use App\Models\CloudonixSettings;
+use App\Models\ConferenceRoom;
 use App\Models\Extension;
+use App\Models\IvrMenu;
 use App\Models\Organization;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
@@ -15,6 +19,8 @@ use App\Services\VoiceRouting\CallTransferService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SimpleXMLElement;
@@ -59,7 +65,7 @@ final class TransferNoAnswerTest extends TestCase
 
     private function fetch(string $url, array $body = []): SimpleXMLElement
     {
-        $response = $this->post(substr($url, strlen(self::BASE_URL)), $body + ['Session' => 'sess-tok'])->assertOk();
+        $response = $this->post(substr($url, strlen(self::BASE_URL)), $body + ['Session' => 'sess-tok', 'CallSid' => 'CA-transfer'])->assertOk();
 
         return new SimpleXMLElement($response->getContent());
     }
@@ -195,10 +201,14 @@ final class TransferNoAnswerTest extends TestCase
             $logged[] = $event->message.json_encode($event->context);
         });
 
-        $this->fetch($action, ['DialCallStatus' => 'no-answer']);
+        $back = $this->fetch($action, ['DialCallStatus' => 'no-answer']);
+        parse_str((string) parse_url($this->actionOf($back), PHP_URL_QUERY), $next);
 
         $log = implode("\n", $logged);
         $this->assertStringContainsString('Voice app request received', $log);
+        // Nor the credentials of the return dial's action, which only the response carries.
+        $this->assertStringNotContainsString($next['sig'], $log);
+        $this->assertStringNotContainsString($next['sd'], $log);
         $this->assertStringNotContainsString($query['sig'], $log);
         $this->assertStringNotContainsString($query['sd'], $log);
     }
@@ -219,6 +229,82 @@ final class TransferNoAnswerTest extends TestCase
 
         $this->assertNotSame('', $this->actionOf($cxml));
         $this->assertStringNotContainsString('transfer-result', $this->actionOf($cxml));
+    }
+
+    /** @return array<string, array{ExtensionType, string}> */
+    public static function targetsThatAnswerForThemselves(): array
+    {
+        return [
+            'queue' => [ExtensionType::QUEUE, '/<(Redirect|Conference)/'],
+            'menu' => [ExtensionType::IVR, '/<Gather/'],
+            'conference' => [ExtensionType::CONFERENCE, '/<Conference/'],
+        ];
+    }
+
+    #[DataProvider('targetsThatAnswerForThemselves')]
+    public function test_a_queue_menu_or_conference_target_gets_no_transfer_result_action(ExtensionType $type, string $expected): void
+    {
+        Http::fake();
+        Queue::fake();
+        $org = ['organization_id' => $this->org->id];
+        $configuration = match ($type) {
+            ExtensionType::QUEUE => ['call_queue_id' => CallQueue::factory()->create($org)->id],
+            ExtensionType::IVR => ['ivr_id' => IvrMenu::factory()->active()->create($org + ['tts_text' => 'Press one'])->id],
+            ExtensionType::CONFERENCE => ['conference_room_id' => ConferenceRoom::factory()->create($org)->id],
+        };
+        Extension::factory()->create($org + [
+            'user_id' => null, 'type' => $type, 'status' => 'active', 'extension_number' => '2000', 'configuration' => $configuration,
+        ]);
+
+        $cxml = (string) $this->transferTo('2000')->asXML();
+
+        // The destination itself answered, not an error message.
+        $this->assertMatchesRegularExpression($expected, $cxml);
+        $this->assertStringNotContainsString('transfer-result', $cxml);
+    }
+
+    public function test_a_result_signature_is_not_accepted_as_a_transfer_signature(): void
+    {
+        $action = $this->actionOf($this->transferTo('1007'));
+
+        $cxml = $this->fetch(str_replace('/voice/transfer-result?', '/voice/transfer?', $action));
+
+        $this->assertSame(['Hangup'], $this->verbs($cxml));
+    }
+
+    public function test_an_edited_payload_is_refused(): void
+    {
+        $back = $this->fetch($this->actionOf($this->transferTo('1007')), ['DialCallStatus' => 'no-answer']);
+        parse_str((string) parse_url($this->actionOf($back), PHP_URL_QUERY), $query);
+        $query['sd'] = base64_encode(str_replace('"returned":true', '"returned":false', (string) base64_decode($query['sd'], true)));
+
+        $cxml = $this->fetch(self::BASE_URL.'/api/callbacks/voice/transfer-result?'.http_build_query($query), ['DialCallStatus' => 'no-answer']);
+
+        $this->assertSame(['Hangup'], $this->verbs($cxml));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function answeredStatuses(): array
+    {
+        return ['completed' => ['completed'], 'answered' => ['answered']];
+    }
+
+    #[DataProvider('answeredStatuses')]
+    public function test_an_answered_status_without_a_media_duration_only_hangs_up(string $status): void
+    {
+        $cxml = $this->fetch($this->actionOf($this->transferTo('1007')), ['DialCallStatus' => $status]);
+
+        $this->assertSame(['Hangup'], $this->verbs($cxml));
+    }
+
+    public function test_the_extension_that_answered_first_keeps_the_credit_after_the_return(): void
+    {
+        Redis::del("cdr:answerer:{$this->org->id}:sess-tok");
+        CallDetailRecord::recordAnsweringExtension($this->org->id, 'sess-tok', '1006');
+
+        $this->fetch($this->actionOf($this->transferTo('1007')), ['DialCallStatus' => 'no-answer']);
+
+        $this->assertSame('1006', Redis::get("cdr:answerer:{$this->org->id}:sess-tok"));
     }
 
     /** @return array<string, array{string}> */
