@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Upgrade notes for the 2026-12-25 changes**
+
+- Run `docker compose exec app php artisan migrate` (it adds the new menu destination values).
+- Run `docker compose exec app php artisan schedule:clear-cache` once after installing. Old 24-hour job locks are not shortened.
+- A call now hangs up at its fourth menu failover.
+- A menu failover no longer forwards a call through an inactive forward extension.
+
+### Fixed - 2026-12-25 (Web Phone: answered calls that did not connect)
+
+Some calls answered or placed in the Web Phone were cut off without connecting. The Web Phone now sends a shorter call description: it leaves out TCP and IPv6 network addresses when a UDP IPv4 address is available. Without one, nothing is left out.
+
+### Fixed - 2026-12-25 (Menus: every destination works from a key and from the failover)
+
+All destination types now work both from a menu key and from the failover. A key can now hang up, the failover can now use business hours, and key 0 counts as a key, not as no input. To stop endless loops, a call hangs up at its fourth failover. The failover now refuses an inactive destination, as keys already did (AI assistants and load balancers answer with their own message).
+
+### Fixed - 2026-12-25 (Forwarding to an allowed outside number written without "+")
+
+A forward to a number of 7 to 15 digits written without "+" is now dialed with "+" when an outbound rule allows it. This covers forward extensions, ring group members and call tracking. The stored number does not change.
+
+### Fixed - 2026-12-25 (Whisper coaching, blacklist torment mode and conference PIN wait)
+
+Whispering to the called side now works. Blacklist torment mode no longer fails: the caller is held in a conference with music until the configured time limit, then hung up. A conference caller who enters no PIN now waits 8 seconds, not about 30.
+
+### Changed - 2026-12-25 (An unanswered blind transfer comes back)
+
+When a blind transfer to a single destination is not answered, is busy or fails, the caller hears a short message and the extension that made the transfer rings for 30 seconds. If nobody answers there, the caller hears a message and the call ends. Ring groups, queues and menus behave as before.
+
+### Fixed - 2026-12-25 (Scheduled jobs recover quickly after a crash)
+
+A frequent scheduled job that was stopped mid-run (restart or crash) could stay blocked for 24 hours, so campaigns did not start or finish and the platform status went stale. The jobs that run every minute now recover after 5 minutes, and the 15-minute cleanup after 10.
+
 ### Fixed - 2026-12-25 (Smaller app image)
 
 Worktree and agent scratch folders (`.claude/`, `.worktrees/`, `.software-factory-tmp/`) and nested env files are now left out of the Docker build context, so an image built from a working checkout is much smaller. `.env.example` files are still included.

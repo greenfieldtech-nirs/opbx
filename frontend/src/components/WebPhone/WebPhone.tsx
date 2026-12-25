@@ -47,6 +47,7 @@ import { useConference, type Conference } from './useConference';
 import { ConferenceView, type ConsultIntent } from './ConferenceView';
 import { requestNotificationPermission, useIncomingCallAlert } from './useIncomingCallAlert';
 import { dtmfTransportFor } from './dtmf';
+import { dropTcpAndIpv6Candidates } from './sdpCandidates';
 import { useSipLeader, SIP_LOCK_NAME } from './useSipLeader';
 import { REREGISTER_MIN_INTERVAL_MS, watchRegisterSuccess } from './registerGuard';
 
@@ -573,6 +574,10 @@ export function WebPhone({
 
         ua.on('newRTCSession', (event: any) => {
           const session = event.session;
+          // Answers carrying TCP and IPv6 candidates often never connected (T-097).
+          session.on('sdp', (e: { originator: 'local' | 'remote'; sdp: string }) => {
+            if (e.originator === 'local') e.sdp = dropTcpAndIpv6Candidates(e.sdp);
+          });
 
           // The conference places its own call and handles its events (useConference).
           if (event.originator === 'local' && conferenceRef.current?.isConferenceDial()) return;

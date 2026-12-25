@@ -229,6 +229,18 @@ describe('WebPhone conference', () => {
     expect(screen.getByRole('button', { name: 'Hang up 1007' })).toBeInTheDocument();
   });
 
+  it('the added call sends its SDP without IPv6 candidates', async () => {
+    await onCallWithCustomer();
+    const third = await addToCall('1007');
+    const udp4 = 'a=candidate:1 1 udp 2113937151 192.0.2.10 50000 typ host\r\n';
+    const udp6 = 'a=candidate:2 1 udp 2113939711 2001:db8::1 50001 typ host\r\n';
+
+    const offer = { originator: 'local', type: 'offer', sdp: udp4 + udp6 };
+    third.emit('sdp', offer);
+
+    expect(offer.sdp).toBe(udp4);
+  });
+
   it('the red button during the consultation ends only the added call', async () => {
     const customer = await onCallWithCustomer();
     const third = await addToCall('1007');

@@ -135,6 +135,22 @@ describe('WebPhone inbound calls', () => {
     expect(name.className).toContain('text-2xl');
   });
 
+  it('sends its own SDP without TCP candidates, and leaves the remote SDP alone', async () => {
+    await renderRegisteredPhone();
+    const call = makeSession('1002');
+    ring(call);
+    const udp = 'a=candidate:1 1 udp 2113937151 192.0.2.10 50000 typ host\r\n';
+    const tcp = 'a=candidate:2 1 tcp 1518280447 192.0.2.10 9 typ host tcptype active\r\n';
+
+    const local = { originator: 'local', type: 'answer', sdp: udp + tcp };
+    const remote = { originator: 'remote', type: 'offer', sdp: udp + tcp };
+    call.emit('sdp', local);
+    call.emit('sdp', remote);
+
+    expect(local.sdp).toBe(udp);
+    expect(remote.sdp).toBe(udp + tcp);
+  });
+
   it('shows the caller ID alone, in the larger font, when the call carries no name', async () => {
     await renderRegisteredPhone();
     const call = makeSession('1002');
