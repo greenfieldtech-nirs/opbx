@@ -101,6 +101,7 @@ def logged(disposition, **fields):
         wait(found, 20, '')
     except Failed:
         seen = '; '.join(f'{c["from"]}→{c["to"]} {c["direction"]} {c["disposition"]}' for c in calls).replace(OUTSIDE, 'Outside') or 'nothing'
+        seen = re.sub(r'\+?\d{7,}', '[number]', seen)    # the notes are copied to the public board
         raise Failed(f'call log has no {disposition} call {fields or ""}; it has: {seen}')
 
 
