@@ -3,6 +3,12 @@
 .gitignore
 .gitattributes
 
+# Env files at every depth; only the examples go in.
+# Keep above the folder excludes: the last match wins, so below them "!" would re-include examples.
+**/.env
+**/.env.*
+!**/.env.example
+
 # Docker
 .dockerignore
 docker-compose.yml
@@ -36,10 +42,6 @@ frontend/node_modules
 frontend/dist
 
 # Laravel
-# Env files at every depth; only the examples go in
-**/.env
-**/.env.*
-!**/.env.example
 bootstrap/cache/*.php
 .phpunit.result.cache
 Homestead.json
