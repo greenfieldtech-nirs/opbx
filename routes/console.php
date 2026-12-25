@@ -20,10 +20,12 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+// A job killed mid-run never releases its overlap lock (default: 24 hours), so frequent jobs set a short expiry.
+
 // Mark session_updates stuck in an active state as deleted (no CDR/delete webhook arrived).
 Schedule::command('session-updates:cleanup --force')
     ->everyFifteenMinutes()
-    ->withoutOverlapping()
+    ->withoutOverlapping(10)
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/session-updates-cleanup.log'));
 
@@ -69,7 +71,7 @@ Schedule::command('recordings:expire')
 // Runs every minute to process scheduled campaigns
 Schedule::command('auto-dialer:check-campaigns')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(5)
     ->runInBackground()
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/auto-dialer-scheduler.log'));
@@ -77,14 +79,14 @@ Schedule::command('auto-dialer:check-campaigns')
 // Laravel owns the CAC count: heal drift from missed or duplicate CDRs every minute.
 Schedule::command('dialer:reconcile-cac')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(5)
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/auto-dialer-scheduler.log'));
 
 // Platform Status: probe every component and store history (pruned by model:prune, see retention.php).
 Schedule::command('platform:health-check')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(5)
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/platform-health.log'));
 
