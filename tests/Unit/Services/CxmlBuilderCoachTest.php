@@ -35,13 +35,19 @@ final class CxmlBuilderCoachTest extends TestCase
         $this->assertStringContainsString('whisperDirection="caller"', $xml);
     }
 
-    public function test_whisper_to_callee_maps_to_cloudonix_calee_spelling(): void
+    public function test_whisper_to_callee_sends_callee(): void
     {
         $xml = CxmlBuilder::coach('abc123def4567890', 'whisper', 'callee');
 
-        // Cloudonix spells the callee value "calee" (their typo).
-        $this->assertStringContainsString('whisperDirection="calee"', $xml);
-        $this->assertStringNotContainsString('whisperDirection="callee"', $xml);
+        // The Cloudonix docs misspell this value; the service wants "callee".
+        $this->assertStringContainsString('whisperDirection="callee"', $xml);
+    }
+
+    public function test_spy_direction_callee_sends_callee(): void
+    {
+        $xml = CxmlBuilder::coach('abc123def4567890', 'listen', spyDirection: 'callee');
+
+        $this->assertStringContainsString('spyDirection="callee"', $xml);
     }
 
     public function test_whisper_to_both(): void

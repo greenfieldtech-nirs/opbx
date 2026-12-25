@@ -89,13 +89,13 @@ class CallTrackingRoutingStrategy implements RoutingStrategy
         }
 
         if ($campaign->destination_type === CallTrackingDestinationType::FORWARD) {
-            $forwardTo = $campaign->getForwardTo();
+            $forwardTo = $this->forwardPolicy->dialTarget((string) $campaign->getForwardTo());
 
             if (! $forwardTo) {
                 return $this->unavailableResponse('Forward destination not configured');
             }
 
-            // The stored value is dialed as is, so only a strict E.164 number a whitelist rule matches may pass.
+            // This value is dialed as is, so only a strict E.164 number a whitelist rule matches may pass.
             if (! $this->forwardPolicy->allowsRawDialAtDial((int) $did->organization_id, (string) $forwardTo, [
                 'source' => 'call_tracking_campaign',
                 'campaign_id' => $campaign->id,

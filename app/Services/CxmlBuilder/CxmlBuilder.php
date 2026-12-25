@@ -312,6 +312,7 @@ class CxmlBuilder
      * @param  bool  $prompts  Voice prompts when participants join or leave
      * @param  bool  $record  Record the conference from its start
      * @param  bool  $endOnExit  Ending the conference when this participant leaves (the host)
+     * @param  int|null  $timeLimit  Seconds after which Cloudonix ends the Dial
      */
     public function dialConferenceRoom(
         string $room,
@@ -322,9 +323,14 @@ class CxmlBuilder
         bool $prompts = false,
         bool $record = false,
         ?string $recordingStatusCallback = null,
-        bool $endOnExit = false
+        bool $endOnExit = false,
+        ?int $timeLimit = null
     ): self {
         $dial = $this->document->createElement('Dial');
+
+        if ($timeLimit !== null) {
+            $dial->setAttribute('timeLimit', (string) $timeLimit);
+        }
 
         $conference = $this->document->createElement('Conference', htmlspecialchars($room, self::XML_ENCODING, 'UTF-8'));
         $conference->setAttribute('startConferenceOnEnter', $startOnEnter ? 'true' : 'false');
@@ -543,8 +549,8 @@ class CxmlBuilder
      *
      * @param  string  $sessionToken  Target Cloudonix session token (ringing/connected).
      * @param  string  $policy  listen | whisper | barge
-     * @param  string|null  $whisperDirection  caller | callee | both (mapped to Cloudonix "calee")
-     * @param  string|null  $spyDirection  caller | callee | both (mapped to Cloudonix "calee")
+     * @param  string|null  $whisperDirection  caller | callee | both
+     * @param  string|null  $spyDirection  caller | callee | both
      * @param  string  $finishOnKey  DTMF key(s) that end the coach session
      */
     public static function coach(
@@ -564,24 +570,15 @@ class CxmlBuilder
         $coach->setAttribute('finishOnKey', $finishOnKey);
 
         if ($whisperDirection !== null) {
-            $coach->setAttribute('whisperDirection', self::mapCoachDirection($whisperDirection));
+            $coach->setAttribute('whisperDirection', $whisperDirection);
         }
         if ($spyDirection !== null) {
-            $coach->setAttribute('spyDirection', self::mapCoachDirection($spyDirection));
+            $coach->setAttribute('spyDirection', $spyDirection);
         }
 
         $builder->response->appendChild($coach);
 
         return $builder->build();
-    }
-
-    /**
-     * Map our clean direction value to Cloudonix's spelling.
-     * Cloudonix uses "calee" (their typo) for the callee side.
-     */
-    private static function mapCoachDirection(string $direction): string
-    {
-        return $direction === 'callee' ? 'calee' : $direction;
     }
 
     /**

@@ -34,7 +34,7 @@ class ForwardRoutingStrategy implements RoutingStrategy
         }
 
         $config = $extension->configuration ?? [];
-        $forwardTo = $config['forward_to'] ?? null;
+        $forwardTo = $this->forwardPolicy->dialTarget((string) ($config['forward_to'] ?? ''));
 
         if (! $forwardTo) {
             return $this->destinationNotConfigured();

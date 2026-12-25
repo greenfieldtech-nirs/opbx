@@ -181,17 +181,16 @@ final class ForwardSaveWarningHuntTest extends TestCase
         ])->assertCreated()->assertJsonMissingPath('warnings');
     }
 
-    public function test_target_without_plus_against_a_plus_prefixed_rule_warns_matching_the_dial_gate(): void
+    public function test_target_without_plus_matches_a_plus_prefixed_rule_so_no_warning(): void
     {
-        // Pins current matcher behaviour: a "+1202" rule prefix is compared with the raw target, so "12025550123" is
-        // refused at dial time too. The warning is truthful (same isAllowed), not a false positive.
+        // The dial gate checks the "+" form (T-093), so the save warning does too.
         $this->actAsOwner();
         $this->rule($this->org);
 
         $this->postJson('/api/v1/extensions', [
             'extension_number' => '2001', 'type' => 'forward', 'status' => 'active',
             'configuration' => ['forward_to' => '12025550123'],
-        ])->assertCreated()->assertJsonPath('warnings.0.code', self::CODE);
+        ])->assertCreated()->assertJsonMissingPath('warnings');
     }
 
     public function test_target_without_plus_and_no_rule_warns(): void

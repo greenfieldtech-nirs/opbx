@@ -8153,13 +8153,13 @@ export type components = {
         CxmlResponse: {
             /** @description Root CXML response element */
             Response?: {
-                /** @description Supervisor call coaching on a session token (`policy` listen/whisper/barge, `finishOnKey`, `whisperDirection`, `spyDirection`; callee is spelled `calee`) */
+                /** @description Supervisor call coaching on a session token (`policy` listen/whisper/barge, `finishOnKey`, `whisperDirection`, `spyDirection` as `caller`/`callee`/`both`) */
                 Coach?: Record<string, never>;
                 /** @description `<Connect><Stream url name><Parameter name value/></Stream></Connect>` WebSocket stream (AI assistants), optionally with `action` */
                 Connect?: Record<string, never>;
                 /**
                  * @description Dial verb. Attributes used: `action`, `timeout`, `callerId`, `callerName`,
-                 *     `trunks`, `record`, `recordingStatusCallback`. Children: `<Number>`, `<Sip>`,
+                 *     `trunks`, `record`, `recordingStatusCallback`, `timeLimit`. Children: `<Number>`, `<Sip>`,
                  *     `<Service provider="...">` (AI assistant, with optional `<Header name value>`)
                  *     or `<Conference>` (`startConferenceOnEnter`, `endConferenceOnExit`, `beep`,
                  *     `muted`, `maxParticipants`, `holdMusic`, `waitUrl`, ...).

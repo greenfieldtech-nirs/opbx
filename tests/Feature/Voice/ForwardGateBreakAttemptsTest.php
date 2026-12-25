@@ -153,7 +153,7 @@ class ForwardGateBreakAttemptsTest extends TestCase
     public function test_sequential_rule_matched_non_strict_target_logs_only_masked_numbers(): void
     {
         OutboundWhitelist::factory()->create(['organization_id' => $this->org->id, 'destination_country' => 'EG', 'destination_prefix' => null, 'outbound_trunk_name' => 't', 'status' => 'active']);
-        $group = $this->ringGroup(RingGroupStrategy::SEQUENTIAL, '2025550123');
+        $group = $this->ringGroup(RingGroupStrategy::SEQUENTIAL, '20 2555 0123');
         $logged = new \ArrayObject;
         $spy = Log::spy();
         foreach (['debug', 'info', 'notice', 'warning', 'error'] as $level) {
@@ -167,8 +167,12 @@ class ForwardGateBreakAttemptsTest extends TestCase
             ->getContent();
 
         $this->assertStringContainsString('<Number>1002</Number>', $xml);
+        // The rule matched (no refusal): the member was skipped because no extension has this value.
+        $this->assertContains('RingGroupRoutingStrategy: Forward destination extension not found', array_column($logged->getArrayCopy(), 1));
         foreach ($logged as $line) {
-            $this->assertStringNotContainsString('2025550123', json_encode($line));
+            foreach (['20 2555 0123', '2025550123', '25550123'] as $secret) {
+                $this->assertStringNotContainsString($secret, json_encode($line));
+            }
         }
     }
 
