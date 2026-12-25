@@ -16,7 +16,7 @@ use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\RingGroup;
 use App\Models\RingGroupMember;
-use App\Services\VoiceRouting\InboundRoutingService;
+use App\Services\VoiceRouting\VoiceRoutingManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Tests\TestCase;
@@ -57,7 +57,9 @@ final class RingGroupStrategyFromOtherPathsTest extends TestCase
         ]);
         $did = DidNumber::factory()->routeToBusinessHours($schedule)->create(['organization_id' => $this->org->id]);
 
-        return (string) app(InboundRoutingService::class)->routeDidCall($this->request(), $did)->getContent();
+        $request = $this->request()->merge(['To' => $did->phone_number, 'Direction' => 'inbound']);
+
+        return (string) app(VoiceRoutingManager::class)->handleInbound($request)->getContent();
     }
 
     private function viaLoadBalancerFallback(): string
