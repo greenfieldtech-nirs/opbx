@@ -9,6 +9,7 @@ use App\Services\Email\Contracts\TransactionalEmailInterface;
 use App\Services\Email\DTOs\EmailMessage;
 use App\Services\Email\DTOs\EmailSendResult;
 use App\Services\Email\Exceptions\EmailException;
+use App\Services\Email\Exceptions\EmailRateLimitException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -32,6 +33,7 @@ class TransactionalEmailService implements TransactionalEmailInterface
     /**
      * Send an email synchronously.
      *
+     * @throws EmailRateLimitException Before the provider is called
      * @throws EmailException
      */
     public function send(EmailMessage $message): EmailSendResult
@@ -41,7 +43,7 @@ class TransactionalEmailService implements TransactionalEmailInterface
         Log::info('Sending transactional email', [
             'correlation_id' => $message->correlationId,
             'driver' => $driverName,
-            'to' => $message->to[0]->email ?? 'unknown',
+            ...($message->confidential ? [] : ['to' => $message->to[0]->email ?? 'unknown']),
             'subject' => $message->subject,
         ]);
 
@@ -59,10 +61,6 @@ class TransactionalEmailService implements TransactionalEmailInterface
                 'message_id' => $result->messageId,
                 'metadata' => $result->metadata,
             ]);
-
-            $this->logSuccess($result, $message);
-
-            return $result;
         } catch (\Exception $e) {
             Log::error('Transactional email send failed', [
                 'correlation_id' => $message->correlationId,
@@ -75,6 +73,10 @@ class TransactionalEmailService implements TransactionalEmailInterface
             $this->logFailure($e, $message);
             throw $e;
         }
+
+        $this->logSuccess($result, $message);
+
+        return $result;
     }
 
     /**
@@ -136,7 +138,7 @@ class TransactionalEmailService implements TransactionalEmailInterface
     /**
      * Check rate limit for the current driver.
      *
-     * @throws EmailException
+     * @throws EmailRateLimitException
      */
     private function checkRateLimit(): void
     {
@@ -151,7 +153,7 @@ class TransactionalEmailService implements TransactionalEmailInterface
         );
 
         if (! $allowed) {
-            throw new EmailException("Rate limit exceeded for {$driverName}");
+            throw new EmailRateLimitException("Rate limit exceeded for {$driverName}");
         }
     }
 
@@ -160,18 +162,27 @@ class TransactionalEmailService implements TransactionalEmailInterface
      */
     private function logSuccess(EmailSendResult $result, EmailMessage $message): void
     {
-        EmailLog::create([
-            'correlation_id' => $message->correlationId,
-            'provider' => $result->providerUsed,
-            'driver' => get_class($this->driver),
-            'from_email' => $message->from->email,
-            'to_email' => $message->to[0]->email ?? '',
-            'subject' => $message->subject,
-            'status' => EmailLog::STATUS_SENT,
-            'provider_message_id' => $result->messageId,
-            'metadata' => $result->metadata,
-            'sent_at' => now(),
-        ]);
+        // The provider has the message: throwing here would make the caller send it again.
+        try {
+            EmailLog::create([
+                'correlation_id' => $message->correlationId,
+                'provider' => $result->providerUsed,
+                'driver' => get_class($this->driver),
+                'from_email' => $message->from->email,
+                'to_email' => $message->to[0]->email ?? '',
+                'subject' => $message->subject,
+                'status' => EmailLog::STATUS_SENT,
+                'provider_message_id' => $result->messageId,
+                'metadata' => $result->metadata,
+                'sent_at' => now(),
+            ]);
+        } catch (\Exception $e) {
+            // Class name only: a query error message carries the address and subject.
+            Log::error('Email sent but its email_logs row was not written', [
+                'correlation_id' => $message->correlationId,
+                'error_class' => get_class($e),
+            ]);
+        }
 
         Log::info('Email sent successfully', [
             'correlation_id' => $message->correlationId,

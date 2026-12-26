@@ -8,7 +8,6 @@ use App\Services\Email\DTOs\EmailMessage;
 use App\Services\Email\DTOs\EmailSendResult;
 use App\Services\Email\Exceptions\DriverException;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Mailgun Email Driver
@@ -32,7 +31,7 @@ class MailgunDriver extends AbstractEmailDriver
 
         $this->logApiCall('POST', $url, [
             'correlation_id' => $message->correlationId,
-            'to' => array_map(fn ($r) => $r->email, $message->to),
+            ...$this->recipientContext($message),
             'subject' => $message->subject,
         ]);
 
@@ -43,7 +42,7 @@ class MailgunDriver extends AbstractEmailDriver
                 ->post($url, $this->buildPayload($message));
 
             if ($response->failed()) {
-                $this->logApiResponse($response, $message->correlationId, true);
+                $this->logApiResponse($response, $message->correlationId, true, $message->confidential);
 
                 throw new \Exception(
                     $response->json('message', 'Mailgun API error'),
@@ -51,27 +50,18 @@ class MailgunDriver extends AbstractEmailDriver
                 );
             }
 
-            $this->logApiResponse($response, $message->correlationId);
+            $this->logApiResponse($response, $message->correlationId, false, $message->confidential);
 
             $data = $response->json();
 
-            $this->logSend($message, 'sent', ['message_id' => $data['id'] ?? null]);
-
-            return EmailSendResult::success(
-                providerUsed: $this->getDriverName(),
-                messageId: $data['id'] ?? null,
-                metadata: [
-                    'mailgun_id' => $data['id'] ?? null,
-                    'message' => $data['message'] ?? null,
-                ]
+            return $this->successResult(
+                $message,
+                $data['id'] ?? null,
+                ['mailgun_id' => $data['id'] ?? null, 'message' => $data['message'] ?? null],
+                ['message_id' => $data['id'] ?? null],
             );
         } catch (\Exception $e) {
-            Log::error('Mailgun send failed', [
-                'error' => $e->getMessage(),
-                'correlation_id' => $message->correlationId,
-            ]);
-
-            throw $this->normalizeException($e);
+            throw $this->sendFailure($message, $e, 'Mailgun send failed');
         }
     }
 
@@ -131,8 +121,10 @@ class MailgunDriver extends AbstractEmailDriver
 
         // Attachments
         foreach ($message->attachments as $index => $attachment) {
+            // A ready-made multipart part: Laravel accepts one only with 'name' and 'contents'.
             $payload["attachment[{$index}]"] = [
-                'Content' => $attachment->getRawContent(),
+                'name' => 'attachment',
+                'contents' => $attachment->getRawContent(),
                 'filename' => $attachment->filename,
             ];
         }

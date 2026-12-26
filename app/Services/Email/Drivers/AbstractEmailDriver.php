@@ -7,6 +7,7 @@ namespace App\Services\Email\Drivers;
 use App\Services\Email\Contracts\TransactionalEmailInterface;
 use App\Services\Email\DTOs\EmailMessage;
 use App\Services\Email\DTOs\EmailRecipient;
+use App\Services\Email\DTOs\EmailSendResult;
 use App\Services\Email\Exceptions\DriverException;
 use App\Services\Email\Exceptions\InvalidConfigurationException;
 use App\Services\Email\Jobs\SendTransactionalEmailJob;
@@ -69,6 +70,50 @@ abstract class AbstractEmailDriver implements TransactionalEmailInterface
     }
 
     /**
+     * Log an accepted send and build its result. A confidential message keeps nothing from the reply.
+     */
+    protected function successResult(EmailMessage $message, ?string $messageId, array $metadata, array $logMetadata): EmailSendResult
+    {
+        if ($message->confidential) {
+            $messageId = null;
+            $metadata = $logMetadata = [];
+        }
+
+        $this->logSend($message, 'sent', $logMetadata);
+
+        // Not EmailSendResult::success(): it refuses a null id, and the provider has the message.
+        return new EmailSendResult(
+            success: true,
+            providerUsed: $this->getDriverName(),
+            messageId: $messageId,
+            metadata: $metadata,
+            timestamp: now()
+        );
+    }
+
+    /**
+     * Log a failed send and build the exception to throw. A confidential message keeps only the
+     * driver name and HTTP status, with no previous exception: failed_jobs stores the whole chain.
+     */
+    protected function sendFailure(EmailMessage $message, \Exception $e, string $logMessage): DriverException
+    {
+        $failure = $message->confidential
+            ? new DriverException(
+                message: "{$this->getDriverName()} send failed (HTTP {$e->getCode()})",
+                driver: $this->getDriverName(),
+                code: (int) $e->getCode()
+            )
+            : $this->normalizeException($e);
+
+        Log::error($logMessage, [
+            'error' => $failure->getMessage(),
+            'correlation_id' => $message->correlationId,
+        ]);
+
+        return $failure;
+    }
+
+    /**
      * Normalize a driver exception.
      */
     protected function normalizeException(\Exception $e): DriverException
@@ -91,10 +136,18 @@ abstract class AbstractEmailDriver implements TransactionalEmailInterface
             'driver' => $this->getDriverName(),
             'status' => $status,
             'from' => $message->from->email,
-            'to' => array_map(fn ($r) => $r->email, $message->to),
+            ...$this->recipientContext($message),
             'subject' => $message->subject,
             'metadata' => $metadata,
         ]);
+    }
+
+    /**
+     * The recipients for a log line, left out for a confidential message.
+     */
+    protected function recipientContext(EmailMessage $message): array
+    {
+        return $message->confidential ? [] : ['to' => array_map(fn ($r) => $r->email, $message->to)];
     }
 
     /**
@@ -115,15 +168,17 @@ abstract class AbstractEmailDriver implements TransactionalEmailInterface
     /**
      * Log an API response.
      */
-    protected function logApiResponse(Response $response, string $correlationId, bool $isError = false): void
+    protected function logApiResponse(Response $response, string $correlationId, bool $isError = false, bool $confidential = false): void
     {
-        $body = $this->formatResponseBody($response, ! $isError);
         $payload = [
             'status' => $response->status(),
             'correlation_id' => $correlationId,
             'driver' => $this->getDriverName(),
-            'body' => $body,
         ];
+
+        if (! $confidential) {
+            $payload['body'] = $this->formatResponseBody($response, ! $isError);
+        }
 
         if ($isError) {
             Log::error('Email provider API error response', $payload);
