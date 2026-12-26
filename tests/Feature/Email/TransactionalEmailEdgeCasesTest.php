@@ -321,6 +321,51 @@ class TransactionalEmailEdgeCasesTest extends TestCase
         }
     }
 
+    public static function configuredTracking(): array
+    {
+        $cases = [];
+        foreach ([true, false] as $setting) {
+            $label = $setting ? 'on' : 'off';
+            // Mailgun is multipart, so these are the bytes on the wire (report, finding 5).
+            $cases["mailgun {$label}"] = ['mailgun', $setting, ['o:tracking-opens', 'o:tracking-clicks'], $setting ? '1' : '', 'no'];
+            $cases["mailjet {$label}"] = ['mailjet', $setting, ['Messages.0.TrackOpens', 'Messages.0.TrackClicks'], $setting, 'disabled'];
+            $cases["brevo {$label}"] = ['sendinblue', $setting, ['trackOpens', 'trackClicks'], $setting, false];
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('configuredTracking')]
+    public function test_configured_tracking_applies_to_ordinary_messages_only(string $driver, bool $setting, array $fields, mixed $sent, string|bool $off): void
+    {
+        Http::fake(['*' => Http::response(['id' => 'id-1'])]);
+        $config = ['track_opens' => $setting, 'track_clicks' => $setting];
+        $instance = match ($driver) {
+            'mailgun' => new MailgunDriver(['domain' => 'mg.example.com', 'secret' => 's', ...$config]),
+            'mailjet' => new MailjetDriver(['key' => 'k', 'secret' => 's', ...$config]),
+            'sendinblue' => new SendInBlueDriver(['api_key' => 'k', ...$config]),
+        };
+
+        $instance->send($this->message());
+        $instance->send($this->message(confidential: true));
+
+        [$ordinary, $confidential] = Http::recorded()->map(function (array $pair): array {
+            if (! $pair[0]->isMultipart()) {
+                return $pair[0]->data();
+            }
+
+            // The part's body as sent: Guzzle turns true into '1' and false into ''.
+            preg_match_all('/name="([^"]+)".*?\r\n\r\n(.*?)\r\n--/s', $pair[0]->body(), $parts);
+
+            return array_combine($parts[1], $parts[2]);
+        })->all();
+
+        foreach ($fields as $field) {
+            $this->assertSame($sent, data_get($ordinary, $field));
+            $this->assertSame($off, data_get($confidential, $field));
+        }
+    }
+
     public function test_confidential_message_cannot_be_put_in_the_job_by_any_route(): void
     {
         Queue::fake();
