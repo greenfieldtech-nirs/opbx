@@ -127,6 +127,18 @@ class VoicemailMessageApiEdgeTest extends TestCase
         $this->assertNull($message->fresh()->heard_at);
     }
 
+    public function test_a_range_request_gets_the_whole_audio_and_marks_it_as_heard(): void
+    {
+        $message = $this->message();
+
+        $response = $this->signIn($this->owner)
+            ->get(self::URL."/{$message->id}/audio", ['Accept' => '*/*', 'Range' => 'bytes=0-1'])
+            ->assertOk();
+
+        $this->assertSame('ID3-audio', $response->streamedContent());
+        $this->assertNotNull($message->fresh()->heard_at);
+    }
+
     public function test_a_message_whose_audio_is_already_gone_can_be_deleted(): void
     {
         $message = $this->message(withAudio: false);
