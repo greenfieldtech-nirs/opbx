@@ -17,7 +17,8 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
   const [hadSession, setHadSession] = useState(false);
-  if (isAuthenticated && !hadSession) {
+  // while loading, the session is only what storage says: the check has not passed yet
+  if (isAuthenticated && !isLoading && !hadSession) {
     setHadSession(true);
   }
 

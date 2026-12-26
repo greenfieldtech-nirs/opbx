@@ -112,6 +112,23 @@ describe('leaving and coming back (real router, real app)', () => {
     app.stop();
   });
 
+  it('returns to its page when the session check fails with a server error on page load', async () => {
+    localStorage.setItem('opbx_token', session.access_token);
+    localStorage.setItem('opbx_user', JSON.stringify(session.user));
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // AuthContext reports the failed check
+    vi.spyOn(authService, 'me').mockImplementation(
+      () => new Promise((_resolve, reject) => setTimeout(() => reject({ response: { status: 500 } }), 20)),
+    );
+    const { router } = await import('@/router');
+    await router.navigate('/ui/profile?tab=security');
+
+    const app = await startApp();
+    await app.at('/ui/login');
+    await signInWithPassword();
+    await app.at('/ui/profile?tab=security');
+    app.stop();
+  });
+
   it('returns to its page after the session expired under the user', async () => {
     let app = await startApp();
     await app.router.navigate('/ui/login');
