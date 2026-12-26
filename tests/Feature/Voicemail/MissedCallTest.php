@@ -250,7 +250,9 @@ final class MissedCallTest extends TestCase
 
     public function test_the_body_token_is_used_when_the_voice_request_had_none(): void
     {
-        $url = (string) (new SimpleXMLElement($this->routeCall('1005', ['Session' => null, 'CallSid' => null])))->Dial['action'];
+        // /voice/route refuses a request without CallSid, so only a transferred leg can arrive with no token.
+        $transfer = app(CallTransferService::class)->transferUrl($this->org->id, '1001', '1005');
+        $url = (string) (new SimpleXMLElement((string) $this->post(substr($transfer, strlen(self::BASE_URL)))->getContent()))->Dial['action'];
 
         $this->assertGreeted($this->dialResult($url, ['Session' => 'from-body']));
         $this->assertSame('from-body', $this->messages()[0]->session_token);
@@ -320,7 +322,7 @@ final class MissedCallTest extends TestCase
 
     public function test_call_recording_settings_do_not_change_voicemail(): void
     {
-        $this->settings->update(['call_recording_mode' => 'off']);
+        $this->settings->update(['call_recording_mode' => 'disabled']);
 
         $this->assertGreeted($this->dialResult($this->actionUrl()));
     }
