@@ -11547,31 +11547,31 @@ export interface operations {
                     "audio/wav": string;
                 };
             };
-            /** @description Missing or invalid signature (`Forbidden`) or URL expired (`URL expired`), as plain text */
+            /** @description Missing or invalid signature, or a path that is not a stored recording (`Forbidden`), or URL expired (`URL expired`), as a short text body */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": string;
+                    "text/html": string;
                 };
             };
-            /** @description File not found in either location (`{error: File not found}`) */
+            /** @description File not found in either location (text body `File not found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "text/html": string;
                 };
             };
-            /** @description Unexpected error (plain text `Internal server error`) */
+            /** @description Unexpected error (text body `Internal server error`) */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": string;
+                    "text/html": string;
                 };
             };
         };
