@@ -48,17 +48,17 @@ paths:
                 type: string
                 format: binary
         '403':
-          description: Missing or invalid signature (`Forbidden`) or URL expired (`URL expired`), as plain text
+          description: Missing or invalid signature, or a path that is not a stored recording (`Forbidden`), or URL expired (`URL expired`), as plain text
           content:
             text/plain:
               schema:
                 type: string
         '404':
-          description: 'File not found in either location (`{error: File not found}`)'
+          description: File not found in either location (plain text `File not found`)
           content:
-            application/json:
+            text/plain:
               schema:
-                $ref: '../../components/schemas/Error.yaml'
+                type: string
         '500':
           description: Unexpected error (plain text `Internal server error`)
           content:
