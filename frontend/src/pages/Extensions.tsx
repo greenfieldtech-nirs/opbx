@@ -75,6 +75,7 @@ UpdateExtensionRequest,DIDNumber
 import { DestinationTypeAndSelector } from '@/components/destinations';
 import type { DestinationType } from '@/components/destinations/types/destination.types';
 import { QueryErrorState } from '@/components/design-system/QueryErrorState';
+import { VoicemailField } from '@/components/extensions/VoicemailField';
 
 // Sort direction type
 type SortDirection = 'asc' | 'desc' | null;
@@ -86,6 +87,7 @@ interface ExtensionFormData {
   type: ExtensionType;
   status: Status;
   user_id: string;
+  voicemail_enabled: boolean;
   // Conference Room - select from pre-defined
   conference_room_id: string;
   // Ring Group - select from pre-defined
@@ -200,6 +202,7 @@ export default function ExtensionsComplete() {
     type: 'user',
     status: 'active',
     user_id: '',
+    voicemail_enabled: false,
     conference_room_id: '',
     ring_group_id: '',
     call_queue_id: '',
@@ -274,6 +277,7 @@ export default function ExtensionsComplete() {
       const err = error as { response?: { data?: { errors?: Record<string, string[]>; message?: string; error?: { message?: string } } } };
       const errors = err.response?.data?.errors;
       if (errors) {
+        if (errors.voicemail_enabled) setFormErrors({ voicemail_enabled: errors.voicemail_enabled[0] });
         // Show first validation error
         const firstError = Object.values(errors)[0];
         toast.error(Array.isArray(firstError) ? firstError[0] : firstError);
@@ -297,6 +301,7 @@ export default function ExtensionsComplete() {
       const err = error as { response?: { data?: { errors?: Record<string, string[]>; message?: string; error?: { message?: string } } } };
       const errors = err.response?.data?.errors;
       if (errors) {
+        if (errors.voicemail_enabled) setFormErrors({ voicemail_enabled: errors.voicemail_enabled[0] });
         // Show first validation error
         const firstError = Object.values(errors)[0];
         toast.error(Array.isArray(firstError) ? firstError[0] : firstError);
@@ -785,7 +790,7 @@ export default function ExtensionsComplete() {
       extension_number: formData.extension_number,
       type: formData.type,
       status: formData.status,
-      voicemail_enabled: false, // Voicemail disabled for now
+      voicemail_enabled: formData.type === 'user' && formData.voicemail_enabled,
       configuration,
     };
 
@@ -882,7 +887,7 @@ export default function ExtensionsComplete() {
     const updateData: UpdateExtensionRequest = {
       type: formData.type,
       status: formData.status,
-      voicemail_enabled: false, // Voicemail disabled for now
+      voicemail_enabled: formData.type === 'user' && formData.voicemail_enabled,
       configuration,
     };
 
@@ -939,6 +944,7 @@ export default function ExtensionsComplete() {
       type: 'user',
       status: 'active',
       user_id: 'unassigned',
+      voicemail_enabled: false,
       conference_room_id: '',
       ring_group_id: '',
       call_queue_id: '',
@@ -1047,6 +1053,7 @@ export default function ExtensionsComplete() {
       type: extension.type,
       status: extension.status,
       user_id: extension.user_id ? extension.user_id.toString() : 'unassigned',
+      voicemail_enabled: extension.voicemail_enabled,
       conference_room_id: (typeof config === 'object' && config?.conference_room_id) ? config.conference_room_id.toString() : '',
       ring_group_id: (typeof config === 'object' && config?.ring_group_id) ? config.ring_group_id.toString() : '',
       call_queue_id: (typeof config === 'object' && config?.call_queue_id) ? config.call_queue_id.toString() : '',
@@ -1062,6 +1069,7 @@ export default function ExtensionsComplete() {
       forward_to: (typeof config === 'object' && config?.forward_to) ? config.forward_to : '',
       default_caller_id_did_id: extension.default_caller_id_did_id != null ? String(extension.default_caller_id_did_id) : '',
     });
+    setFormErrors({});
     setShowEditDialog(true);
   };
 
@@ -1490,6 +1498,15 @@ export default function ExtensionsComplete() {
             {formErrors.ai_load_balancer_id && <p className="text-sm text-destructive">{formErrors.ai_load_balancer_id}</p>}
             {formErrors.forward_to && <p className="text-sm text-destructive">{formErrors.forward_to}</p>}
 
+            <VoicemailField
+              id="voicemail_enabled"
+              type={formData.type}
+              userId={formData.user_id}
+              checked={formData.voicemail_enabled}
+              onCheckedChange={(checked) => setFormData({ ...formData, voicemail_enabled: checked })}
+              error={formErrors.voicemail_enabled}
+            />
+
             {/* Default Caller ID (outbound calls) */}
             <div className="space-y-2">
               <Label htmlFor="default_caller_id_did_id">Default Caller ID</Label>
@@ -1571,6 +1588,17 @@ export default function ExtensionsComplete() {
               allowedTypes={['user', 'conference_room', 'ring_group', 'call_queue', 'ivr_menu', 'ai_assistant', 'ai_load_balancer', 'forward']}
               layout="vertical"
               disabled={currentUser?.role === 'pbx_user'}
+            />
+
+            <VoicemailField
+              id="edit_voicemail_enabled"
+              type={formData.type}
+              userId={formData.user_id}
+              checked={formData.voicemail_enabled}
+              onCheckedChange={(checked) => setFormData({ ...formData, voicemail_enabled: checked })}
+              saved={selectedExtension}
+              disabled={isReadOnly}
+              error={formErrors.voicemail_enabled}
             />
 
             {/* Default Caller ID (outbound calls) */}
@@ -1691,6 +1719,9 @@ export default function ExtensionsComplete() {
                   This extension is currently assigned to a user.
                 </span>
               )}
+              <span className="block mt-2">
+                Any voicemail messages and recordings on this extension will also be deleted, including any left for earlier users.
+              </span>
               <span className="block mt-2">
                 This action cannot be undone.
               </span>
