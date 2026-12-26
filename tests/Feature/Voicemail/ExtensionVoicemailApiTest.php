@@ -156,6 +156,21 @@ class ExtensionVoicemailApiTest extends TestCase
         $this->assertNull($message->fresh()->left_for_user_id);
     }
 
+    public function test_a_change_to_user_keeps_the_user_chosen_in_the_same_request(): void
+    {
+        [$old, $chosen] = User::factory()->count(2)->create(['organization_id' => $this->organization->id])->all();
+        $extension = $this->extension(['type' => ExtensionType::CONFERENCE, 'user_id' => $old->id]);
+        $message = VoicemailMessage::factory()->create([
+            'organization_id' => $this->organization->id,
+            'extension_id' => $extension->id,
+        ]);
+
+        $this->putJson("/api/v1/extensions/{$extension->id}", ['type' => 'user', 'user_id' => $chosen->id])
+            ->assertOk()->assertJsonPath('data.user_id', $chosen->id);
+
+        $this->assertReachable($chosen, [$message->id]);
+    }
+
     /** @return array<string, array{bool, mixed}> */
     public static function changedSwitch(): array
     {
