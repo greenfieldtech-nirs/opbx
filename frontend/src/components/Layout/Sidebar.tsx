@@ -53,6 +53,7 @@ const sidebarSections: SidebarSection[] = [
     accentColor: 'default',
     items: [
       { name: 'Dashboard', href: '/ui/dashboard', icon: 'codicon-dashboard' },
+      { name: 'Voicemail', href: '/ui/voicemail', icon: 'codicon-mail' },
     ],
   },
   {
@@ -122,6 +123,7 @@ const supervisorSection: SidebarSection = {
     { name: 'Dashboard', href: '/ui/dashboard', icon: 'codicon-dashboard' },
     { name: 'Live Calls', href: '/ui/live-calls', icon: 'codicon-debug-rerun' },
     { name: 'Call Logs', href: '/ui/call-logs', icon: 'codicon-list-flat' },
+    { name: 'Voicemail', href: '/ui/voicemail', icon: 'codicon-mail' },
     { name: 'Users', href: '/ui/users', icon: 'codicon-account' },
     { name: 'Ring Groups', href: '/ui/ring-groups', icon: 'codicon-call-incoming' },
     { name: 'Call Queues', href: '/ui/call-queues', icon: 'codicon-list-ordered' },

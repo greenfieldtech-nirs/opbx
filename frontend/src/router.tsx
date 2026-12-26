@@ -42,6 +42,7 @@ const IVRMenus = trackedLazy(() => import('@/pages/IVRMenus'));
 const BusinessHours = trackedLazy(() => import('@/pages/BusinessHours'));
 const CallLogs = trackedLazy(() => import('@/pages/CallLogs'));
 const LiveCalls = trackedLazy(() => import('@/pages/LiveCalls'));
+const Voicemail = trackedLazy(() => import('@/pages/Voicemail'));
 const Announcements = trackedLazy(() => import('@/pages/Announcements'));
 const Profile = trackedLazy(() => import('@/pages/Profile'));
 const Settings = trackedLazy(() => import('@/pages/Settings'));
@@ -208,6 +209,10 @@ export const router = createBrowserRouter([
       {
         path: 'call-logs',
         element: <CallLogs />,
+      },
+      {
+        path: 'voicemail',
+        element: <Voicemail />,
       },
       {
         path: 'announcements',

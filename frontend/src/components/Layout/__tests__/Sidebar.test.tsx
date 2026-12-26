@@ -31,3 +31,26 @@ describe('Sidebar group headings', () => {
     expect(screen.getByText('Inbound Blacklist')).toBeInTheDocument()
   })
 })
+
+describe('Sidebar Voicemail link', () => {
+  beforeEach(() => localStorage.clear())
+
+  it.each([
+    ['owner', 'Dashboard'],
+    ['pbx_admin', 'Dashboard'],
+    ['pbx_user', 'Dashboard'],
+    ['reporter', 'Dashboard'],
+    ['supervisor', 'Call Logs'],
+  ])('is shown to %s, after %s', (role, previous) => {
+    auth.value = { user: { name: 'Test', role } }
+    render(
+      <MemoryRouter initialEntries={['/ui/voicemail']}>
+        <Sidebar />
+      </MemoryRouter>
+    )
+    const links = screen.getAllByRole('link')
+    const at = links.findIndex((link) => link.textContent === 'Voicemail')
+    expect(links[at]).toHaveAttribute('href', '/ui/voicemail')
+    expect(links[at - 1]).toHaveTextContent(previous)
+  })
+})
