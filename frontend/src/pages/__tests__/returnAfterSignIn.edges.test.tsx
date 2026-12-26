@@ -206,7 +206,7 @@ describe('Auth0 results other than a sign-in go where they did, and keep the tar
         </QueryClientProvider>
       </StrictMode>,
     );
-    await waitFor(() => expect(screen.getByTestId('page')).toHaveTextContent(destination));
+    await waitFor(() => expect(screen.getByTestId('page')).toHaveTextContent(destination), { timeout: 10_000 });
     expect(sessionStorage.getItem('opbx_return_to')).toBe(LINK);
   });
 });

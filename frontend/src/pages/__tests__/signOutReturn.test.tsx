@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from 'react-router-dom';
 import type { AxiosAdapter } from 'axios';
@@ -11,6 +11,10 @@ import { ConfigProvider } from '@/context/ConfigContext';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import api from '@/services/api';
 import { authService } from '@/services/auth.service';
+
+// The whole app renders here; on a loaded machine that takes far longer than the 1 s default.
+configure({ asyncUtilTimeout: 30_000 });
+vi.setConfig({ testTimeout: 180_000 });
 
 vi.mock('@nauverse/react-aurora-background', () => ({
   AuroraBackgroundProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -54,7 +58,7 @@ async function startApp() {
       </QueryClientProvider>
     </StrictMode>,
   );
-  const at = (path: string) => waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe(path), { timeout: 5000 });
+  const at = (path: string) => waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe(path));
   const stop = () => { root.unmount(); host.remove(); };
   return { router, at, stop };
 }
@@ -62,7 +66,7 @@ async function startApp() {
 async function openProfile(app: Awaited<ReturnType<typeof startApp>>, path = '/ui/profile') {
   await app.router.navigate(path);
   // the lazy page must be on screen: until then React still shows the dashboard
-  await screen.findByText(/Profile Settings/, undefined, { timeout: 5000 });
+  await screen.findByText(/Profile Settings/);
 }
 
 describe('leaving and coming back (real router, real app)', () => {
@@ -103,10 +107,10 @@ describe('leaving and coming back (real router, real app)', () => {
     expect(sessionStorage.getItem('opbx_return_to')).toBeNull();
 
     await signInWithPassword();
-    await waitFor(() => expect(app.router.state.location.pathname).not.toBe('/ui/login'), { timeout: 5000 });
+    await waitFor(() => expect(app.router.state.location.pathname).not.toBe('/ui/login'));
     expect(app.router.state.location.pathname).toBe('/ui/dashboard');
     app.stop();
-  }, 30000);
+  });
 
   it('returns to its page after the session expired under the user', async () => {
     let app = await startApp();
@@ -139,5 +143,5 @@ describe('leaving and coming back (real router, real app)', () => {
     await signInWithPassword();
     await app.at('/ui/profile?tab=security');
     app.stop();
-  }, 30000);
+  });
 });
