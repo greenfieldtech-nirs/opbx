@@ -37,7 +37,7 @@ class DownloadCallRecordingJob implements ShouldQueue
         private readonly string $sourceUrl
     ) {}
 
-    public function handle(): void
+    public function handle(RecordingDownloader $downloader = new RecordingDownloader): void
     {
         $cdr = CallDetailRecord::withoutGlobalScope(OrganizationScope::class)->find($this->callDetailRecordId);
 
@@ -57,7 +57,7 @@ class DownloadCallRecordingJob implements ShouldQueue
         $basePath = "call-recordings/{$cdr->id}";
 
         try {
-            $file = app(RecordingDownloader::class)->download($this->sourceUrl, "{$cdr->organization_id}/{$basePath}");
+            $file = $downloader->download($this->sourceUrl, "{$cdr->organization_id}/{$basePath}");
         } catch (RefusedRecordingAddressException) {
             Log::error('DownloadCallRecordingJob: Refusing to fetch recording from disallowed host', [
                 'call_detail_record_id' => $this->callDetailRecordId,

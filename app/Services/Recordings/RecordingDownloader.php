@@ -36,7 +36,9 @@ class RecordingDownloader
             $response = Http::timeout(60)
                 ->withoutRedirecting()
                 ->sink($tmpFile)
-                ->withOptions(['progress' => function ($downloadTotal, $downloaded) use ($maxBytes, &$limitHit): void {
+                // The limit counts received bytes: never unpack, or a small answer could fill the disk.
+                ->withHeaders(['Accept-Encoding' => 'identity'])
+                ->withOptions(['decode_content' => false, 'progress' => function ($downloadTotal, $downloaded) use ($maxBytes, &$limitHit): void {
                     if ($downloaded > $maxBytes) {
                         // curl wraps what is thrown here in a ConnectionException, so remember why.
                         $limitHit = true;
@@ -63,7 +65,10 @@ class RecordingDownloader
                     throw new RecordingDownloadException('Failed to store recording');
                 }
             } finally {
-                fclose($stream);
+                // The storage library may have closed it already.
+                if (is_resource($stream)) {
+                    fclose($stream);
+                }
             }
 
             return ['extension' => $extension, 'mimeType' => $contentType];
@@ -93,7 +98,8 @@ class RecordingDownloader
         $host = strtolower($parts['host'] ?? '');
         $scheme = strtolower($parts['scheme'] ?? '');
 
-        if ($scheme !== 'https' || $host === '') {
+        // A user name in the address would become an Authorization header.
+        if ($scheme !== 'https' || $host === '' || isset($parts['user'])) {
             return false;
         }
 

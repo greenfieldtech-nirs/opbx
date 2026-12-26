@@ -21,13 +21,21 @@ class RecordingDownloaderTest extends TestCase
 
     private const TARGET = '7/recordings/1';
 
-    /** A TLS server that sends 2 MiB chunked, with no length header, and never finishes the body. */
-    private const ENDLESS_SERVER = <<<'PHP'
+    /**
+     * A TLS server for one request. With a body (argv 2, base64) and extra header lines (argv 3) it answers
+     * with them. Without, it sends 2 MiB chunked, with no length header, and never finishes the body.
+     */
+    private const TLS_SERVER = <<<'PHP'
         $context = stream_context_create(['ssl' => ['local_cert' => $argv[1]]]);
         $server = stream_socket_server('tls://127.0.0.1:0', $code, $error, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, $context);
         echo stream_socket_get_name($server, false), "\n";
         $client = stream_socket_accept($server, 10);
         fread($client, 8192);
+        if (isset($argv[2])) {
+            $body = base64_decode($argv[2]);
+            fwrite($client, "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\n".$argv[3]."Content-Length: ".strlen($body)."\r\nConnection: close\r\n\r\n".$body);
+            exit;
+        }
         fwrite($client, "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nTransfer-Encoding: chunked\r\n\r\n");
         for ($i = 0; $i < 32; $i++) {
             @fwrite($client, "10000\r\n".str_repeat('a', 65536)."\r\n");
@@ -67,7 +75,9 @@ class RecordingDownloaderTest extends TestCase
 
         $this->assertSame(['extension' => $extension, 'mimeType' => $type], $file);
         $this->assertSame('audio-bytes', Storage::disk('recordings')->get(self::TARGET.'.'.$extension));
-        Http::assertSent(fn (Request $request): bool => $request->url() === $url && ! $request->hasHeader('Authorization'));
+        Http::assertSent(fn (Request $request): bool => $request->url() === $url
+            && ! $request->hasHeader('Authorization')
+            && $request->header('Accept-Encoding') === ['identity']);
         $this->assertNoTempFileIsLeft();
     }
 
@@ -86,6 +96,7 @@ class RecordingDownloaderTest extends TestCase
             'look-alike parent' => ['https://cloudonix.io.example.com/r/1'],
             'allowed host as user info' => ['https://api.cloudonix.io@example.com/r/1'],
             'no host' => ['/r/1'],
+            'user name before an allowed host' => ['https://someone@api.cloudonix.io/r/1'],
         ];
     }
 
@@ -138,23 +149,70 @@ class RecordingDownloaderTest extends TestCase
     public function test_a_transfer_past_the_limit_is_aborted_while_it_runs(): void
     {
         config(['recordings.max_download_bytes' => 1048576]);
+
+        // Without the abort the unfinished body would end as a ConnectionException.
+        $this->withLocalServer([], fn () => $this->assertDownloadFails('Recording exceeds the 1048576 byte limit'));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function answeredBodies(): array
+    {
+        return [
+            'plain' => ['audio-bytes', ''],
+            // A few KiB here, 4 MiB if unpacked.
+            'compressed past the limit' => [gzencode(str_repeat('a', 4194304)), "Content-Encoding: gzip\r\n"],
+        ];
+    }
+
+    #[DataProvider('answeredBodies')]
+    public function test_the_answer_is_stored_as_received(string $body, string $headerLines): void
+    {
+        config(['recordings.max_download_bytes' => 1048576]);
+
+        $this->withLocalServer(
+            [base64_encode($body), $headerLines],
+            fn () => (new RecordingDownloader)->download(self::URL, self::TARGET),
+        );
+
+        $this->assertSame($body, Storage::disk('recordings')->get(self::TARGET.'.mp3'));
+    }
+
+    public function test_a_stream_closed_by_the_disk_is_not_closed_again(): void
+    {
+        Http::fake(['*' => Http::response('audio-bytes')]);
+        $disk = $this->createStub(FilesystemAdapter::class);
+        $disk->method('put')->willReturnCallback(fn (string $path, $stream): bool => fclose($stream));
+        Storage::set('recordings', $disk);
+
+        $file = (new RecordingDownloader)->download(self::URL, self::TARGET);
+
+        $this->assertSame('mp3', $file['extension']);
+    }
+
+    /**
+     * Runs the real curl handler against TLS_SERVER instead of the real host.
+     *
+     * @param  array<int, string>  $arguments
+     */
+    private function withLocalServer(array $arguments, \Closure $run): void
+    {
         $certificate = $this->selfSignedCertificate();
-        $server = new Process([PHP_BINARY, '-r', self::ENDLESS_SERVER, $certificate]);
+        $server = new Process([PHP_BINARY, '-r', self::TLS_SERVER, $certificate, ...$arguments]);
         $server->start();
 
         try {
             $server->waitUntil(fn (string $type, string $output): bool => str_contains($output, "\n"));
             // Without an address curl would go to the real host.
             $this->assertStringStartsWith('127.0.0.1:', $server->getOutput(), $server->getErrorOutput());
-            // The real curl handler, pointed at the local server.
             Http::allowStrayRequests();
             Http::globalOptions([
                 'verify' => false,
                 'curl' => [CURLOPT_CONNECT_TO => ['api.cloudonix.io:443:'.trim($server->getOutput())]],
             ]);
 
-            // Without the abort the unfinished body would end as a ConnectionException.
-            $this->assertDownloadFails('Recording exceeds the 1048576 byte limit');
+            $run();
         } finally {
             $server->stop(0);
             unlink($certificate);
