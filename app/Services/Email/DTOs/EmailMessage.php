@@ -17,6 +17,12 @@ class EmailMessage
     public ?string $correlationId = null;
 
     /**
+     * Drivers log and throw only their name and the HTTP status, never the provider's reply.
+     * Not a constructor argument, so jobs queued before it existed still unserialize with a value.
+     */
+    public bool $confidential = false;
+
+    /**
      * Create a new email message.
      *
      * @param  EmailRecipient  $from  The sender
@@ -75,6 +81,8 @@ class EmailMessage
         if (isset($data['correlation_id'])) {
             $message->correlationId = $data['correlation_id'];
         }
+
+        $message->confidential = $data['confidential'] ?? false;
 
         return $message;
     }
@@ -231,6 +239,7 @@ class EmailMessage
             'attachments' => array_map(fn ($a) => $a->toArray(), $this->attachments),
             'headers' => $this->headers,
             'tags' => $this->tags,
+            'confidential' => $this->confidential,
         ];
     }
 }
