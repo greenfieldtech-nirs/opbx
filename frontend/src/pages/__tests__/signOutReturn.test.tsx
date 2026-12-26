@@ -14,7 +14,7 @@ import { authService } from '@/services/auth.service';
 
 // The whole app renders here; on a loaded machine that takes far longer than the 1 s default.
 configure({ asyncUtilTimeout: 30_000 });
-vi.setConfig({ testTimeout: 180_000 });
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
 
 vi.mock('@nauverse/react-aurora-background', () => ({
   AuroraBackgroundProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -36,6 +36,9 @@ async function signInWithPassword() {
   fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'test-password' } });
   screen.getByRole('button', { name: 'Log In' }).click();
 }
+
+// every app a test started, so a failing test does not leave one on screen for the next
+const mounted: Array<() => void> = [];
 
 /** The whole app as main.tsx builds it, on the real router. */
 async function startApp() {
@@ -59,7 +62,8 @@ async function startApp() {
     </StrictMode>,
   );
   const at = (path: string) => waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe(path));
-  const stop = () => { root.unmount(); host.remove(); };
+  const stop = () => { if (host.isConnected) { root.unmount(); host.remove(); } };
+  mounted.push(stop);
   return { router, at, stop };
 }
 
@@ -72,7 +76,7 @@ async function openProfile(app: Awaited<ReturnType<typeof startApp>>, path = '/u
 describe('leaving and coming back (real router, real app)', () => {
   const realLocation = window.location;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState(null, '', '/ui/login');
@@ -85,9 +89,12 @@ describe('leaving and coming back (real router, real app)', () => {
     vi.spyOn(authService, 'me').mockImplementation(() => later(session.user as never));
     vi.spyOn(authService, 'logout').mockImplementation(() => later(undefined as never));
     api.defaults.adapter = stub;
+    // the router is one object for the whole file: every test starts from the same address
+    await (await import('@/router')).router.navigate('/ui/login');
   });
 
   afterEach(() => {
+    mounted.splice(0).forEach((stop) => stop());
     Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -115,7 +122,7 @@ describe('leaving and coming back (real router, real app)', () => {
   it('returns to its page when the session check fails with a server error on page load', async () => {
     localStorage.setItem('opbx_token', session.access_token);
     localStorage.setItem('opbx_user', JSON.stringify(session.user));
-    vi.spyOn(console, 'error').mockImplementation(() => {}); // AuthContext reports the failed check
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {}); // asserted below
     vi.spyOn(authService, 'me').mockImplementation(
       () => new Promise((_resolve, reject) => setTimeout(() => reject({ response: { status: 500 } }), 20)),
     );
@@ -124,6 +131,7 @@ describe('leaving and coming back (real router, real app)', () => {
 
     const app = await startApp();
     await app.at('/ui/login');
+    expect(logged).toHaveBeenCalledWith('[AuthContext] Auth verification failed:', expect.anything());
     await signInWithPassword();
     await app.at('/ui/profile?tab=security');
     app.stop();
