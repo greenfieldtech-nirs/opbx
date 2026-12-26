@@ -81,9 +81,16 @@ class TransactionalEmailService implements TransactionalEmailInterface
 
     /**
      * Send an email asynchronously via queue.
+     *
+     * @throws EmailException For a confidential message
      */
     public function sendAsync(EmailMessage $message): string
     {
+        // The queued job stores the whole message and logs its recipient and errors.
+        if ($message->confidential) {
+            throw new EmailException('A confidential message cannot be queued, only sent with send()');
+        }
+
         $job = new Jobs\SendTransactionalEmailJob($message, $this->config);
         $jobId = $message->correlationId ?? (string) Str::uuid();
 

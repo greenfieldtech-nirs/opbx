@@ -13,7 +13,9 @@ use App\Services\Email\DTOs\EmailAttachment;
 use App\Services\Email\DTOs\EmailMessage;
 use App\Services\Email\DTOs\EmailRecipient;
 use App\Services\Email\Exceptions\DriverException;
+use App\Services\Email\Exceptions\EmailException;
 use App\Services\Email\Exceptions\EmailRateLimitException;
+use App\Services\Email\Jobs\SendTransactionalEmailJob;
 use App\Services\Email\TransactionalEmailService;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,6 +23,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -179,6 +182,29 @@ class TransactionalEmailServiceTest extends TestCase
         $this->expectExceptionMessage('domain not verified');
 
         $this->service(driver: $driver)->send($this->message());
+    }
+
+    public function test_confidential_message_is_never_queued(): void
+    {
+        Queue::fake();
+
+        try {
+            $this->service()->sendAsync($this->message(confidential: true));
+            $this->fail('No exception');
+        } catch (EmailException) {
+            Queue::assertNothingPushed();
+            $this->assertSame(0, EmailLog::count());
+        }
+    }
+
+    public function test_ordinary_message_is_still_queued(): void
+    {
+        Queue::fake();
+
+        $this->service()->sendAsync($this->message());
+
+        Queue::assertPushed(SendTransactionalEmailJob::class, 1);
+        $this->assertSame(EmailLog::STATUS_QUEUED, EmailLog::sole()->status);
     }
 
     private function service(int $rateLimit = 100, string $driver = 'mailgun'): TransactionalEmailService
