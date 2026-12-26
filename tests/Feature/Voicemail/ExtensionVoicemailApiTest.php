@@ -11,6 +11,7 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Models\VoicemailMessage;
 use App\Services\CloudonixClient\CloudonixSubscriberService;
+use App\Services\Voicemail\VoicemailAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Mockery\MockInterface;
@@ -97,5 +98,58 @@ class ExtensionVoicemailApiTest extends TestCase
         $this->putJson("/api/v1/extensions/{$extension->id}", ['user_id' => $user->id])->assertOk();
 
         $this->assertDatabaseHas('voicemail_messages', ['id' => $message->id, 'left_for_user_id' => $user->id]);
+    }
+
+    public function test_the_former_user_does_not_get_access_back_when_the_type_returns_to_user(): void
+    {
+        $user = User::factory()->create(['organization_id' => $this->organization->id]);
+        $extension = $this->extension(['user_id' => $user->id]);
+        $message = $this->message($extension, $user);
+        $room = ConferenceRoom::factory()->create(['organization_id' => $this->organization->id]);
+        $url = "/api/v1/extensions/{$extension->id}";
+
+        $this->putJson($url, ['type' => 'conference', 'configuration' => ['conference_room_id' => $room->id]])->assertOk();
+        $this->putJson($url, ['type' => 'user'])->assertOk()->assertJsonPath('data.user_id', null);
+
+        $this->assertReachable($user, []);
+        $this->assertReachable(auth()->user(), [$message->id]);
+    }
+
+    public function test_a_user_reassigned_twice_keeps_only_their_own_messages(): void
+    {
+        [$u, $v] = User::factory()->count(2)->create([
+            'organization_id' => $this->organization->id,
+            'role' => UserRole::PBX_USER,
+        ])->all();
+        $extension = $this->extension();
+        $url = "/api/v1/extensions/{$extension->id}";
+
+        $this->putJson($url, ['user_id' => $u->id])->assertOk();
+        $forU = $this->message($extension, $u);
+        $this->putJson($url, ['user_id' => $v->id])->assertOk();
+        $forV = $this->message($extension, $v);
+        $this->assertReachable($u, []);
+        $this->assertReachable($v, [$forV->id]);
+
+        $this->putJson($url, ['user_id' => $u->id])->assertOk();
+
+        $this->assertReachable($u, [$forU->id]);
+        $this->assertReachable($v, []);
+        $this->assertReachable(auth()->user(), []);
+    }
+
+    private function message(Extension $extension, User $leftFor): VoicemailMessage
+    {
+        return VoicemailMessage::factory()->create([
+            'organization_id' => $this->organization->id,
+            'extension_id' => $extension->id,
+            'left_for_user_id' => $leftFor->id,
+        ]);
+    }
+
+    /** @param  list<int>  $ids */
+    private function assertReachable(User $user, array $ids): void
+    {
+        $this->assertEqualsCanonicalizing($ids, app(VoicemailAccess::class)->query($user)->pluck('id')->all());
     }
 }

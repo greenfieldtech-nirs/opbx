@@ -222,6 +222,23 @@ class VoicemailAccessTest extends TestCase
         $this->assertNull(app(VoicemailAccess::class)->query($owner)->find($foreign->id));
     }
 
+    /** Rows that disagree on the organization must not happen; both conditions of the query hold alone. */
+    public function test_a_row_whose_organization_differs_from_its_extensions_is_reachable_by_neither_side(): void
+    {
+        $foreignExtension = Extension::factory()->create();
+        $this->message(null, ['extension_id' => $foreignExtension->id]);
+        VoicemailMessage::factory()->create([
+            'organization_id' => $foreignExtension->organization_id,
+            'extension_id' => $this->extension->id,
+        ]);
+
+        $this->assertReaches($this->user(UserRole::OWNER), []);
+        $this->assertReaches(User::factory()->create([
+            'organization_id' => $foreignExtension->organization_id,
+            'role' => UserRole::OWNER,
+        ]), []);
+    }
+
     public function test_the_database_decides_while_the_routing_cache_holds_the_old_extension(): void
     {
         [$u, $v] = [$this->user(), $this->user()];
