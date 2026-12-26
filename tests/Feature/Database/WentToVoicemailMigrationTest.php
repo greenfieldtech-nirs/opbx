@@ -29,10 +29,14 @@ class WentToVoicemailMigrationTest extends TestCase
         $migration = require database_path("migrations/{$file}");
         $hasColumn = fn (): bool => Schema::connection($connection)->hasColumn($table, 'went_to_voicemail');
 
-        $migration->down();
-        $this->assertFalse($hasColumn());
+        try {
+            $migration->down();
+            $this->assertFalse($hasColumn());
+        } finally {
+            // DDL commits RefreshDatabase's transaction, so the column is restored by hand. No rows are written.
+            $migration->up();
+        }
 
-        $migration->up();
         $this->assertTrue($hasColumn());
     }
 }
