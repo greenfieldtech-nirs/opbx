@@ -650,6 +650,7 @@ export interface CallDetailRecord {
 
   // Call details
   disposition: string;
+  went_to_voicemail?: boolean;
   duration: number;
   duration_formatted: string;
   billsec: number;

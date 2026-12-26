@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { JsonViewer } from '@/components/ui/JsonViewer';
+import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { formatPhoneNumber, formatDateTime, getDispositionColor } from '@/utils/formatters';
 import type { CallDetailRecord } from '@/types/api.types';
@@ -48,7 +49,7 @@ export function CdrDetailsDialog({ cdr, open, onOpenChange }: CdrDetailsDialogPr
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-muted-foreground">Disposition</div>
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={cn(
                         'px-2 py-1 rounded-full text-xs font-medium',
@@ -57,6 +58,7 @@ export function CdrDetailsDialog({ cdr, open, onOpenChange }: CdrDetailsDialogPr
                     >
                       {cdr.disposition}
                     </span>
+                    {cdr.went_to_voicemail && <Badge variant="outline">Voicemail</Badge>}
                   </div>
                 </div>
                 <div className="min-w-0">
