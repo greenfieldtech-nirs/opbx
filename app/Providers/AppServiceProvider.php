@@ -34,6 +34,7 @@ use App\Models\User;
 use App\Observers\BusinessHoursCacheObserver;
 use App\Observers\ExtensionCacheObserver;
 use App\Observers\ExtensionRelatedCacheObserver;
+use App\Observers\VoicemailExtensionObserver;
 use App\Policies\AiAssistantLoadBalancerPolicy;
 use App\Policies\AiAssistantPolicy;
 use App\Policies\ApiKeyPolicy;
@@ -333,6 +334,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Register model observers for cache invalidation (Phase 1 Step 8)
         Extension::observe(ExtensionCacheObserver::class);
+        Extension::observe(VoicemailExtensionObserver::class);
         User::observe(ExtensionRelatedCacheObserver::class);
         AiAssistant::observe(ExtensionRelatedCacheObserver::class);
 

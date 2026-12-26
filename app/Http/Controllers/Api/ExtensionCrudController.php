@@ -304,6 +304,10 @@ class ExtensionCrudController extends AbstractApiCrudController
                 // Clear password
                 $validated['password'] = null;
 
+                // Only a user extension has a mailbox user and voicemail (ADR-0007 decision 4).
+                $validated['user_id'] = null;
+                $validated['voicemail_enabled'] = false;
+
                 \Log::info('Cleared password for extension type change from USER', [
                     'extension_id' => $extension->id,
                     'extension_number' => $extension->extension_number,

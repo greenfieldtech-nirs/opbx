@@ -134,6 +134,19 @@ class Extension extends Model
     }
 
     /**
+     * The user whose mailbox this is. A row of another type may still carry a `user_id`; it has
+     * no mailbox user (ADR-0007 decision 2).
+     */
+    public function mailboxUserId(): ?int
+    {
+        if ($this->type !== ExtensionType::USER || $this->user_id === null) {
+            return null;
+        }
+
+        return (int) $this->user_id;
+    }
+
+    /**
      * Check if extension belongs to a specific user.
      */
     public function belongsToUser(int|string $userId): bool
