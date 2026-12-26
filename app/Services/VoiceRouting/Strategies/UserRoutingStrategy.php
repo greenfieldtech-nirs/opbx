@@ -10,6 +10,7 @@ use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Services\Voicemail\VoicemailCallbackUrl;
 use App\Services\VoiceRouting\ForwardTargetPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -19,6 +20,7 @@ class UserRoutingStrategy implements RoutingStrategy
     public function __construct(
         private readonly ForwardRoutingStrategy $forwardStrategy,
         private readonly ForwardTargetPolicy $forwardPolicy,
+        private readonly VoicemailCallbackUrl $voicemailUrls,
     ) {}
 
     public function canHandle(ExtensionType $type): bool
@@ -42,9 +44,11 @@ class UserRoutingStrategy implements RoutingStrategy
         }
 
         // A single-target dial (DID, IVR option, business hours, fallbacks): this extension takes the call.
+        $sessionToken = $request->input('Session') ?: $request->input('CallSid');
+
         CallDetailRecord::recordAnsweringExtension(
             (int) $request->input('_organization_id'),
-            $request->input('Session') ?: $request->input('CallSid'),
+            $sessionToken,
             (string) $extension->extension_number,
         );
 
@@ -73,12 +77,18 @@ class UserRoutingStrategy implements RoutingStrategy
             $request->input('_call_category', 'inbound')
         );
 
+        // A missed call to a voicemail extension is answered by the dial's action.
+        $voicemailAction = $extension->voicemail_enabled
+            ? $this->voicemailUrls->dialResult($extension, is_string($sessionToken) ? $sessionToken : null)
+            : null;
+
         return response(
             CxmlBuilder::dialExtension(
                 $extension->extension_number,
                 30,
                 $recording->record,
                 $recording->recordingStatusCallback,
+                $voicemailAction,
             ),
             200,
             ['Content-Type' => 'application/xml']

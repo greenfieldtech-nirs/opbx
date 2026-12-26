@@ -99,12 +99,22 @@ class CxmlBuilderTest extends TestCase
         $this->assertStringContainsString('<Hangup/>', $cxml);
     }
 
-    public function test_voicemail_response_generates_valid_cxml(): void
+    public function test_record_beeps_and_reports_to_one_url(): void
     {
-        $cxml = CxmlBuilder::sendToVoicemail();
+        $cxml = (new CxmlBuilder)->record('https://example.com/recorded?sd=a&sig=b')->build();
 
-        $this->assertStringContainsString('<Response>', $cxml);
-        $this->assertStringContainsString('<Voicemail', $cxml);
+        $this->assertStringContainsString(
+            '<Record action="https://example.com/recorded?sd=a&amp;sig=b" recordingStatusCallback="https://example.com/recorded?sd=a&amp;sig=b" timeout="10" playBeep="true"/>',
+            $cxml,
+        );
+    }
+
+    public function test_dial_extension_with_an_action_pauses_before_the_hangup(): void
+    {
+        $cxml = CxmlBuilder::dialExtension('1001', 30, action: 'https://example.com/cb');
+
+        $this->assertStringContainsString('action="https://example.com/cb"', $cxml);
+        $this->assertStringEndsWith('</Dial><Pause length="3"/><Hangup/></Response>', $this->compact($cxml));
     }
 
     public function test_builder_chains_multiple_verbs(): void

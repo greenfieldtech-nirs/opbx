@@ -247,6 +247,15 @@ final class CallTransferService
     }
 
     /**
+     * Whether a finished Dial was answered. Media proves a bridge; the status alone can read "completed"
+     * for a dial nobody took.
+     */
+    public static function isAnswered(string $status, ?int $mediaSeconds): bool
+    {
+        return $mediaSeconds !== null ? $mediaSeconds > 0 : in_array($status, ['answered', 'completed', 'in-progress'], true);
+    }
+
+    /**
      * What follows a transfer's Dial: hang up after an answered call, otherwise ring the transferring
      * extension once; when that is not answered either, say so and hang up.
      *
@@ -254,10 +263,7 @@ final class CallTransferService
      */
     public function dialResult(array $context, string $status, ?int $mediaSeconds): string
     {
-        // Media proves a bridge; the status alone can read "completed" for a dial nobody took.
-        $answered = $mediaSeconds !== null ? $mediaSeconds > 0 : in_array($status, ['answered', 'completed', 'in-progress'], true);
-
-        if ($answered) {
+        if (self::isAnswered($status, $mediaSeconds)) {
             return CxmlBuilder::simpleHangup();
         }
 
