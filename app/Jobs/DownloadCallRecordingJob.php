@@ -99,7 +99,10 @@ class DownloadCallRecordingJob implements ShouldQueue
 
             $stream = fopen($tmpFile, 'rb');
             try {
-                Storage::disk('recordings')->put($storagePath, $stream);
+                // The disk has 'throw' => false, so a failed write only returns false.
+                if (! Storage::disk('recordings')->put($storagePath, $stream)) {
+                    throw new \RuntimeException('Failed to store recording');
+                }
             } finally {
                 fclose($stream);
             }

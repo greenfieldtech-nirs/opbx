@@ -47,8 +47,28 @@ class RecordingWebhookLoggingTest extends TestCase
         ]);
 
         Event::listen(function (MessageLogged $entry): void {
-            $this->log .= $entry->message.' '.json_encode($entry->context, JSON_UNESCAPED_SLASHES)."\n";
+            // json_encode() renders an exception as {}; its string form carries the message.
+            $exception = $entry->context['exception'] ?? '';
+            $this->log .= $entry->message.' '.json_encode($entry->context, JSON_UNESCAPED_SLASHES).' '.$exception."\n";
         });
+    }
+
+    public function test_a_database_error_on_the_webhook_reports_no_bound_values(): void
+    {
+        Queue::fake();
+        // Valid for the request rules, too long for the column.
+        $fields = [
+            'CallSid' => $this->cdr->call_id,
+            'RecordingStatus' => 'completed',
+            'RecordingUrl' => 'https://api.cloudonix.io/address-marker/'.str_repeat('a', 300),
+        ];
+
+        $this->postJson('/api/webhooks/cloudonix/recording-status', $fields, ['Authorization' => 'Bearer '.self::KEY])
+            ->assertStatus(500);
+
+        $this->assertStringContainsString('update `call_detail_records`', $this->log);
+        $this->assertLogIsClean();
+        Queue::assertNothingPushed();
     }
 
     public function test_the_webhook_and_its_repeat_log_neither_address_nor_recording_sid(): void

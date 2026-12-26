@@ -7,6 +7,7 @@ namespace Tests\Feature\Jobs;
 use App\Jobs\DownloadCallRecordingJob;
 use App\Models\CallDetailRecord;
 use App\Models\Organization;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -56,6 +57,25 @@ class DownloadCallRecordingJobTest extends TestCase
 
         $this->assertSame('pending', $this->cdr->fresh()->recording_status);
         $this->assertSame([], Storage::disk('recordings')->allFiles());
+    }
+
+    public function test_a_failed_store_throws_and_leaves_the_record_pending(): void
+    {
+        Http::fake(['*' => Http::response('audio-bytes', 200, ['Content-Type' => 'audio/mpeg'])]);
+        // The disk has 'throw' => false: a failed write only returns false.
+        $disk = $this->createStub(FilesystemAdapter::class);
+        $disk->method('put')->willReturn(false);
+        Storage::set('recordings', $disk);
+
+        try {
+            (new DownloadCallRecordingJob($this->cdr->id, self::URL))->handle();
+            $this->fail('A failed store must throw');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Failed to store recording', $e->getMessage());
+        }
+
+        $this->assertSame('pending', $this->cdr->fresh()->recording_status);
+        $this->assertNull($this->cdr->fresh()->recording_stored_path);
     }
 
     public function test_a_failed_attempt_keeps_the_status_until_failed_runs_and_backs_off(): void

@@ -109,7 +109,7 @@ class RecordingWebhookLoggingEdgesTest extends TestCase
     {
         Http::fake(['*' => Http::response('audio-bytes', 200, ['Content-Type' => 'audio/mpeg'])]);
         // The recordings disk has 'throw' => false: a failed write returns false.
-        $disk = $this->createMock(FilesystemAdapter::class);
+        $disk = $this->createStub(FilesystemAdapter::class);
         $disk->method('put')->willReturn(false);
         Storage::set('recordings', $disk);
 
