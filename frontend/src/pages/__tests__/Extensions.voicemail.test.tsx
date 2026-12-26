@@ -124,14 +124,34 @@ describe('Extensions voicemail switch', () => {
     await waitFor(() => expect(updatePayload()).toEqual({ status: 'inactive' }));
   });
 
-  it.each([
-    ['user', {}],
-    ['forward', { type: 'forward', user_id: null, user: undefined, voicemail_enabled: false }],
-  ])('warns that messages are deleted with a %s extension', async (_type, over) => {
-    const user = await renderPage(extension(over));
+  it('saves off for a non-user extension that still has voicemail on', async () => {
+    const user = await renderPage(extension({ type: 'forward', user_id: null, user: undefined, configuration: { forward_to: '+15555550100' } }));
+    await user.click(screen.getByText('1005'));
+    await user.click(save());
+    await waitFor(() => expect(updatePayload()).toMatchObject({ voicemail_enabled: false }));
+    expect(updatePayload()).not.toHaveProperty('user_id');
+  });
+
+  it('keeps the create dialog with the field error when creating fails', async () => {
+    vi.mocked(extensionsService.create).mockRejectedValue({
+      response: { data: { errors: { voicemail_enabled: ['Voicemail cannot be enabled.'] } } },
+    });
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Add Extension' }));
+    await user.click(voicemail());
+    await user.click(screen.getByRole('button', { name: 'Create Extension' }));
+    expect(await within(screen.getByRole('dialog')).findByText('Voicemail cannot be enabled.')).toBeInTheDocument();
+    expect(voicemail()).toBeChecked();
+  });
+
+  it.each(['user', 'conference', 'ring_group', 'queue', 'ivr', 'ai_assistant', 'ai_load_balancer', 'forward'])(
+    'warns that messages are deleted with a %s extension',
+    async (type) => {
+    const user = await renderPage(extension({ type }));
     await user.click(document.querySelector<HTMLButtonElement>('tbody button.text-destructive')!);
     expect(screen.getByRole('dialog')).toHaveTextContent(
       'Any voicemail messages and recordings on this extension will also be deleted, including any left for earlier users.This action cannot be undone.',
     );
-  });
+    },
+  );
 });
