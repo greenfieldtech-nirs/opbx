@@ -286,6 +286,9 @@ class ExtensionCrudController extends AbstractApiCrudController
 
             // Changing TO USER type
             if ($newType === ExtensionType::USER && $oldType !== ExtensionType::USER) {
+                // A user_id left on the old row is never restored: the request has to choose one.
+                $validated['user_id'] = $validated['user_id'] ?? null;
+
                 // Generate password if not already present
                 if (empty($extension->password)) {
                     $validated['password'] = $extension->generateSecurePassword();
@@ -304,7 +307,11 @@ class ExtensionCrudController extends AbstractApiCrudController
                 // Clear password
                 $validated['password'] = null;
 
-                \Log::info('Cleared password for extension type change from USER', [
+                // Only a user extension has a mailbox user and voicemail (ADR-0007 decision 4).
+                $validated['user_id'] = null;
+                $validated['voicemail_enabled'] = false;
+
+                \Log::info('Cleared password, user and voicemail for extension type change from USER', [
                     'extension_id' => $extension->id,
                     'extension_number' => $extension->extension_number,
                     'old_type' => $oldType->value,

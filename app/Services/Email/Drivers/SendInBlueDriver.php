@@ -8,7 +8,6 @@ use App\Services\Email\DTOs\EmailMessage;
 use App\Services\Email\DTOs\EmailSendResult;
 use App\Services\Email\Exceptions\DriverException;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 /**
  * SendInBlue (Brevo) Email Driver
@@ -32,7 +31,7 @@ class SendInBlueDriver extends AbstractEmailDriver
 
         $this->logApiCall('POST', $url, [
             'correlation_id' => $message->correlationId,
-            'to' => array_map(fn ($r) => $r->email, $message->to),
+            ...$this->recipientContext($message),
             'subject' => $message->subject,
         ]);
 
@@ -45,35 +44,23 @@ class SendInBlueDriver extends AbstractEmailDriver
                 ->post($url, $this->buildPayload($message));
 
             if ($response->failed()) {
-                $this->logApiResponse($response, $message->correlationId, true);
+                $this->logApiResponse($response, $message, true);
 
-                $error = $response->json();
-                $errorMessage = $error['message'] ?? 'SendInBlue API error';
-                throw new \Exception($errorMessage, $response->status());
+                throw $this->replyError($response, $response->json('message'), 'SendInBlue API error');
             }
 
-            $this->logApiResponse($response, $message->correlationId);
+            $this->logApiResponse($response, $message);
 
             $data = $response->json();
 
-            $this->logSend($message, 'sent', [
-                'message_id' => $data['messageId'] ?? null,
-            ]);
-
-            return EmailSendResult::success(
-                providerUsed: $this->getDriverName(),
-                messageId: $data['messageId'] ?? null,
-                metadata: [
-                    'brevo_message_id' => $data['messageId'] ?? null,
-                ]
+            return $this->successResult(
+                $message,
+                $data['messageId'] ?? null,
+                ['brevo_message_id' => $data['messageId'] ?? null],
+                ['message_id' => $data['messageId'] ?? null],
             );
         } catch (\Exception $e) {
-            Log::error('SendInBlue send failed', [
-                'error' => $e->getMessage(),
-                'correlation_id' => $message->correlationId,
-            ]);
-
-            throw $this->normalizeException($e);
+            throw $this->sendFailure($message, $e, 'SendInBlue send failed');
         }
     }
 

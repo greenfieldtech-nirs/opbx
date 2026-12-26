@@ -142,6 +142,9 @@ properties:
     type:
     - number
     - 'null'
+  went_to_voicemail:
+    type: boolean
+    description: True when the call was sent to voicemail, whether or not a message was left
   recording_status:
     type:
     - string

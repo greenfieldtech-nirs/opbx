@@ -75,6 +75,17 @@ class CdrTieringTest extends TestCase
         $this->assertSame('{"k": "v"}', DB::connection('cdr_archive')->table('archived_call_detail_records')->where('id', $old->id)->value('raw_cdr'));
     }
 
+    public function test_hot_to_warm_keeps_the_voicemail_mark(): void
+    {
+        $org = Organization::factory()->create();
+        $marked = $this->cdr($org, '2026-03-01 10:15:00', ['went_to_voicemail' => true]);
+
+        $this->artisan('cdr:tier')->assertSuccessful();
+
+        $this->assertDatabaseMissing('call_detail_records', ['id' => $marked->id]);
+        $this->assertDatabaseHas('archived_call_detail_records', ['id' => $marked->id, 'went_to_voicemail' => 1], 'cdr_archive');
+    }
+
     public function test_failed_verify_keeps_source_rows(): void
     {
         $org = Organization::factory()->create();

@@ -7507,6 +7507,8 @@ export type components = {
             /** @description Name of the user of the extension matched by `subscriber`, or `Unassigned User` (always for archived rows) */
             user_full_name?: string;
             vapp_server?: string | null;
+            /** @description True when the call was sent to voicemail, whether or not a message was left */
+            went_to_voicemail?: boolean;
         };
         /**
          * @description Cloudonix call-initiated webhook payload, validated by `CallInitiatedRequest`. The

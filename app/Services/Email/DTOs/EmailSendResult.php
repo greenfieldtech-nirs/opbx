@@ -37,7 +37,7 @@ readonly class EmailSendResult
      */
     public static function success(
         string $providerUsed,
-        string $messageId,
+        ?string $messageId,
         array $metadata = []
     ): self {
         return new self(

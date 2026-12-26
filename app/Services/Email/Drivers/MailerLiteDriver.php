@@ -51,13 +51,13 @@ class MailerLiteDriver extends AbstractEmailDriver
 
         Log::warning('Using MailerLite for transactional email - this is not recommended', [
             'correlation_id' => $message->correlationId,
-            'to' => $message->to[0]->email ?? 'unknown',
+            ...($message->confidential ? [] : ['to' => $message->to[0]->email ?? 'unknown']),
             'subject' => $message->subject,
         ]);
 
         $requestContext = [
             'correlation_id' => $message->correlationId,
-            'to' => array_map(fn ($r) => $r->email, $message->to),
+            ...$this->recipientContext($message),
             'subject' => $message->subject,
         ];
 
@@ -86,19 +86,16 @@ class MailerLiteDriver extends AbstractEmailDriver
                 ]);
 
             if ($campaignResponse->failed()) {
-                $this->logApiResponse($campaignResponse, $message->correlationId, true);
+                $this->logApiResponse($campaignResponse, $message, true);
 
-                $error = $campaignResponse->json();
-                throw new \Exception(
-                    $error['message'] ?? 'MailerLite campaign creation failed',
-                    $campaignResponse->status()
-                );
+                throw $this->replyError($campaignResponse, $campaignResponse->json('message'), 'MailerLite campaign creation failed');
             }
 
-            $this->logApiResponse($campaignResponse, $message->correlationId);
+            $this->logApiResponse($campaignResponse, $message);
 
             $campaignData = $campaignResponse->json();
             $campaignId = $campaignData['data']['id'] ?? null;
+            $campaignId = is_scalar($campaignId) ? (string) $campaignId : '';
 
             if (! $campaignId) {
                 throw new \Exception('Failed to get campaign ID from MailerLite');
@@ -106,7 +103,9 @@ class MailerLiteDriver extends AbstractEmailDriver
 
             // Step 2: Schedule/send the campaign immediately
             $sendUrl = "https://connect.mailerlite.com/api/campaigns/{$campaignId}/send";
-            $this->logApiCall('POST', $sendUrl, $requestContext);
+            // The campaign ID in the URL comes from the provider's reply.
+            $loggedUrl = $message->confidential ? str_replace($campaignId, '{campaign}', $sendUrl) : $sendUrl;
+            $this->logApiCall('POST', $loggedUrl, $requestContext);
 
             $sendResponse = Http::withHeaders([
                 'Authorization' => 'Bearer '.$this->config['api_key'],
@@ -119,40 +118,27 @@ class MailerLiteDriver extends AbstractEmailDriver
                 ]);
 
             if ($sendResponse->failed()) {
-                $this->logApiResponse($sendResponse, $message->correlationId, true);
+                $this->logApiResponse($sendResponse, $message, true);
 
                 // Try to cancel the campaign since we couldn't send it
                 $this->cancelCampaign($campaignId);
 
-                $error = $sendResponse->json();
-                throw new \Exception(
-                    $error['message'] ?? 'MailerLite campaign send failed',
-                    $sendResponse->status()
-                );
+                throw $this->replyError($sendResponse, $sendResponse->json('message'), 'MailerLite campaign send failed');
             }
 
-            $this->logApiResponse($sendResponse, $message->correlationId);
+            $this->logApiResponse($sendResponse, $message);
 
-            $this->logSend($message, 'sent', [
-                'campaign_id' => $campaignId,
-                'warning' => 'Used MailerLite - not recommended for transactional',
-            ]);
-
-            return EmailSendResult::success(
-                providerUsed: $this->getDriverName(),
-                messageId: (string) $campaignId,
-                metadata: [
+            return $this->successResult(
+                $message,
+                $campaignId,
+                [
                     'mailerlite_campaign_id' => $campaignId,
                     'warning' => 'MailerLite is not ideal for transactional emails',
-                ]
+                ],
+                ['campaign_id' => $campaignId, 'warning' => 'Used MailerLite - not recommended for transactional'],
             );
         } catch (\Exception $e) {
-            Log::error('MailerLite send failed', [
-                'error' => $e->getMessage(),
-                'correlation_id' => $message->correlationId,
-            ]);
-
-            throw $this->normalizeException($e);
+            throw $this->sendFailure($message, $e, 'MailerLite send failed');
         }
     }
 
