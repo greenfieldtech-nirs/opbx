@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Email;
 
 use App\Models\EmailLog;
+use App\Services\Email\Drivers\MailerLiteDriver;
 use App\Services\Email\Drivers\MailgunDriver;
 use App\Services\Email\Drivers\MailjetDriver;
 use App\Services\Email\Drivers\SendInBlueDriver;
@@ -100,28 +101,46 @@ class TransactionalEmailServiceTest extends TestCase
         $this->assertStringNotContainsString(self::NUMBER, $this->log);
     }
 
+    public static function drivers(): array
+    {
+        return [
+            'mailgun' => ['mailgun'],
+            'mailjet' => ['mailjet'],
+            'brevo' => ['sendinblue'],
+            'mailerlite' => ['mailerlite'],
+        ];
+    }
+
     public static function failingReplies(): array
     {
-        $reply = ['message' => 'refused '.self::NUMBER];
-
-        return [
+        $reply = ['message' => 'refused '.self::NUMBER, 'ErrorMessage' => 'refused '.self::NUMBER];
+        $replies = [
             '4xx' => [fn () => Http::response($reply, 400), 400],
             '5xx' => [fn () => Http::response($reply, 503), 503],
             'connection error' => [fn () => Http::failedConnection('reset '.self::NUMBER), 0],
         ];
+        $cases = [];
+
+        foreach (self::drivers() as $label => [$driver]) {
+            foreach ($replies as $kind => $case) {
+                $cases["{$label} {$kind}"] = [$driver, ...$case];
+            }
+        }
+
+        return $cases;
     }
 
     #[DataProvider('failingReplies')]
-    public function test_confidential_failure_keeps_only_driver_and_status(Closure $reply, int $status): void
+    public function test_confidential_failure_keeps_only_driver_and_status(string $driver, Closure $reply, int $status): void
     {
         Http::fake(['*' => $reply()]);
 
         try {
-            $this->service()->send($this->message(confidential: true));
+            $this->service(driver: $driver)->send($this->message(confidential: true));
             $this->fail('No exception');
         } catch (DriverException $e) {
             $this->assertSame($status, $e->getCode());
-            $this->assertSame('mailgun', $e->getDriver());
+            $this->assertSame($driver, $e->getDriver());
             $this->assertNull($e->getPrevious());
             $this->assertStringNotContainsString(self::NUMBER, (string) $e);
         }
@@ -131,11 +150,19 @@ class TransactionalEmailServiceTest extends TestCase
         $this->assertStringNotContainsString(self::NUMBER, EmailLog::sole()->toJson());
     }
 
-    public function test_confidential_success_keeps_nothing_from_the_reply(): void
+    #[DataProvider('drivers')]
+    public function test_confidential_success_keeps_nothing_from_the_reply(string $driver): void
     {
-        Http::fake(['*' => Http::response(['id' => self::NUMBER, 'message' => 'queued '.self::NUMBER])]);
+        // One body holding every driver's ID and status fields.
+        Http::fake(['*' => Http::response([
+            'id' => self::NUMBER,
+            'message' => 'queued '.self::NUMBER,
+            'messageId' => self::NUMBER,
+            'data' => ['id' => self::NUMBER],
+            'Messages' => [['Status' => self::NUMBER, 'To' => [['MessageID' => self::NUMBER, 'MessageUUID' => self::NUMBER]]]],
+        ])]);
 
-        $result = $this->service()->send($this->message(confidential: true));
+        $result = $this->service(driver: $driver)->send($this->message(confidential: true));
 
         $this->assertNull($result->messageId);
         $this->assertStringNotContainsString('user@example.com', $this->log);
@@ -143,21 +170,27 @@ class TransactionalEmailServiceTest extends TestCase
         $this->assertStringNotContainsString(self::NUMBER, EmailLog::sole()->toJson());
     }
 
-    public function test_ordinary_failure_still_reports_the_provider_reply(): void
+    #[DataProvider('drivers')]
+    public function test_ordinary_failure_still_reports_the_provider_reply(string $driver): void
     {
-        Http::fake(['*' => Http::response(['message' => 'domain not verified'], 401)]);
+        Http::fake(['*' => Http::response(['message' => 'domain not verified', 'ErrorMessage' => 'domain not verified'], 401)]);
 
         $this->expectException(DriverException::class);
         $this->expectExceptionMessage('domain not verified');
 
-        $this->service()->send($this->message());
+        $this->service(driver: $driver)->send($this->message());
     }
 
-    private function service(int $rateLimit = 100): TransactionalEmailService
+    private function service(int $rateLimit = 100, string $driver = 'mailgun'): TransactionalEmailService
     {
         return new TransactionalEmailService(
-            new MailgunDriver(['domain' => 'mg.example.com', 'secret' => 'test-secret']),
-            ['providers' => ['mailgun' => ['rate_limit' => $rateLimit]]]
+            match ($driver) {
+                'mailgun' => new MailgunDriver(['domain' => 'mg.example.com', 'secret' => 'test-secret']),
+                'mailjet' => new MailjetDriver(['key' => 'test-key', 'secret' => 'test-secret']),
+                'sendinblue' => new SendInBlueDriver(['api_key' => 'test-key']),
+                'mailerlite' => new MailerLiteDriver(['api_key' => 'test-key']),
+            },
+            ['providers' => [$driver => ['rate_limit' => $rateLimit]]]
         );
     }
 

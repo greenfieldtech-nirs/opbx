@@ -8,7 +8,6 @@ use App\Services\Email\DTOs\EmailMessage;
 use App\Services\Email\DTOs\EmailSendResult;
 use App\Services\Email\Exceptions\DriverException;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Mailjet Email Driver
@@ -32,7 +31,7 @@ class MailjetDriver extends AbstractEmailDriver
 
         $this->logApiCall('POST', $url, [
             'correlation_id' => $message->correlationId,
-            'to' => array_map(fn ($r) => $r->email, $message->to),
+            ...$this->recipientContext($message),
             'subject' => $message->subject,
         ]);
 
@@ -43,37 +42,29 @@ class MailjetDriver extends AbstractEmailDriver
                 ->post($url, $this->buildPayload($message));
 
             if ($response->failed()) {
-                $this->logApiResponse($response, $message->correlationId, true);
+                $this->logApiResponse($response, $message->correlationId, true, $message->confidential);
 
                 $error = $response->json();
                 $errorMessage = $error['ErrorMessage'] ?? $error['ErrorInfo'] ?? 'Mailjet API error';
                 throw new \Exception($errorMessage, $response->status());
             }
 
-            $this->logApiResponse($response, $message->correlationId);
+            $this->logApiResponse($response, $message->correlationId, false, $message->confidential);
 
             $data = $response->json();
             $messageData = $data['Messages'][0] ?? [];
 
-            $this->logSend($message, 'sent', [
-                'message_id' => $messageData['To'][0]['MessageID'] ?? null,
-            ]);
-
-            return EmailSendResult::success(
-                providerUsed: $this->getDriverName(),
-                messageId: (string) ($messageData['To'][0]['MessageID'] ?? ''),
-                metadata: [
+            return $this->successResult(
+                $message,
+                (string) ($messageData['To'][0]['MessageID'] ?? ''),
+                [
                     'mailjet_message_uuid' => $messageData['To'][0]['MessageUUID'] ?? null,
                     'status' => $messageData['Status'] ?? null,
-                ]
+                ],
+                ['message_id' => $messageData['To'][0]['MessageID'] ?? null],
             );
         } catch (\Exception $e) {
-            Log::error('Mailjet send failed', [
-                'error' => $e->getMessage(),
-                'correlation_id' => $message->correlationId,
-            ]);
-
-            throw $this->normalizeException($e);
+            throw $this->sendFailure($message, $e, 'Mailjet send failed');
         }
     }
 
