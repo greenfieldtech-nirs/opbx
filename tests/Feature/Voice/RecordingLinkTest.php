@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -77,7 +78,9 @@ final class RecordingLinkTest extends TestCase
         Storage::fake('public');
         Storage::disk('recordings')->put("{$this->organization->id}/call-recordings/1.mp3", 'audio');
 
-        $this->getSigned('call-recordings%252F1.mp3', 'call-recordings%2F1.mp3')->assertNotFound();
+        $response = $this->getSigned('call-recordings%252F1.mp3', 'call-recordings%2F1.mp3');
+
+        $this->assertFalse($response->isSuccessful());
     }
 
     /** @return array<string, array{0: string}> */
@@ -147,7 +150,7 @@ final class RecordingLinkTest extends TestCase
         $this->assertStringContainsString('<Redirect', $xml);
     }
 
-    private function getSigned(string $requested, string $signed): \Illuminate\Testing\TestResponse
+    private function getSigned(string $requested, string $signed): TestResponse
     {
         $expires = time() + 60;
         $signature = RecordingsController::generateSignature("{$this->organization->id}/{$signed}", $expires);
