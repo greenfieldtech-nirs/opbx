@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Voicemail;
 
+use App\Enums\ExtensionType;
 use App\Enums\UserRole;
 use App\Models\ConferenceRoom;
 use App\Models\Extension;
@@ -15,6 +16,7 @@ use App\Services\Voicemail\VoicemailAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** The voicemail switch and the user of an extension, through the extension API (S-026, S-017). */
@@ -136,6 +138,83 @@ class ExtensionVoicemailApiTest extends TestCase
         $this->assertReachable($u, [$forU->id]);
         $this->assertReachable($v, []);
         $this->assertReachable(auth()->user(), []);
+    }
+
+    public function test_an_old_user_on_a_row_of_another_type_is_not_restored_by_a_change_to_user(): void
+    {
+        $user = User::factory()->create(['organization_id' => $this->organization->id]);
+        $extension = $this->extension(['type' => ExtensionType::CONFERENCE, 'user_id' => $user->id]);
+        $message = VoicemailMessage::factory()->create([
+            'organization_id' => $this->organization->id,
+            'extension_id' => $extension->id,
+        ]);
+
+        $this->putJson("/api/v1/extensions/{$extension->id}", ['type' => 'user'])
+            ->assertOk()->assertJsonPath('data.user_id', null);
+
+        $this->assertDatabaseHas('extensions', ['id' => $extension->id, 'user_id' => null]);
+        $this->assertNull($message->fresh()->left_for_user_id);
+    }
+
+    /** @return array<string, array{bool, mixed}> */
+    public static function changedSwitch(): array
+    {
+        return ['switched on' => [false, true], 'switched off' => [true, false], 'on as "1"' => [false, '1']];
+    }
+
+    #[DataProvider('changedSwitch')]
+    public function test_a_pbx_user_cannot_change_voicemail_on_their_own_extension(bool $stored, mixed $sent): void
+    {
+        $extension = $this->ownExtensionOfAPbxUser($stored);
+
+        $this->putJson("/api/v1/extensions/{$extension->id}", ['voicemail_enabled' => $sent])
+            ->assertUnprocessable()->assertJsonValidationErrors('voicemail_enabled');
+
+        $this->assertSame($stored, $extension->fresh()->voicemail_enabled);
+    }
+
+    /** @return array<string, array{bool, mixed}> */
+    public static function unchangedSwitch(): array
+    {
+        return ['true' => [true, true], '1' => [true, 1], '"1"' => [true, '1'], 'false' => [false, false], '"0"' => [false, '0']];
+    }
+
+    #[DataProvider('unchangedSwitch')]
+    public function test_a_pbx_user_may_send_the_stored_voicemail_value_back(bool $stored, mixed $sent): void
+    {
+        $extension = $this->ownExtensionOfAPbxUser($stored);
+
+        $this->putJson("/api/v1/extensions/{$extension->id}", ['voicemail_enabled' => $sent])->assertOk();
+
+        $this->assertSame($stored, $extension->fresh()->voicemail_enabled);
+    }
+
+    /** @return array<string, array{UserRole}> */
+    public static function administrators(): array
+    {
+        return ['owner' => [UserRole::OWNER], 'pbx admin' => [UserRole::PBX_ADMIN]];
+    }
+
+    #[DataProvider('administrators')]
+    public function test_an_administrator_can_change_voicemail(UserRole $role): void
+    {
+        Sanctum::actingAs(User::factory()->create(['organization_id' => $this->organization->id, 'role' => $role]));
+        $extension = $this->extension();
+
+        $this->putJson("/api/v1/extensions/{$extension->id}", ['voicemail_enabled' => true])->assertOk();
+
+        $this->assertTrue($extension->fresh()->voicemail_enabled);
+    }
+
+    private function ownExtensionOfAPbxUser(bool $voicemailEnabled): Extension
+    {
+        $user = User::factory()->create([
+            'organization_id' => $this->organization->id,
+            'role' => UserRole::PBX_USER,
+        ]);
+        Sanctum::actingAs($user);
+
+        return $this->extension(['user_id' => $user->id, 'voicemail_enabled' => $voicemailEnabled]);
     }
 
     private function message(Extension $extension, User $leftFor): VoicemailMessage

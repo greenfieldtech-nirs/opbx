@@ -197,6 +197,14 @@ class UpdateExtensionRequest extends FormRequest
                         'You do not have permission to change the extension status.'
                     );
                 }
+
+                // PBX Users cannot switch voicemail; the request may hold true, 1 or "1"
+                if ($this->has('voicemail_enabled') && $this->boolean('voicemail_enabled') !== (bool) $extension?->voicemail_enabled) {
+                    $validator->errors()->add(
+                        'voicemail_enabled',
+                        'You do not have permission to change voicemail.'
+                    );
+                }
             }
 
             // If user_id is being changed, ensure it belongs to the same organization

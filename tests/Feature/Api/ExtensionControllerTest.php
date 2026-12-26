@@ -658,7 +658,7 @@ class ExtensionControllerTest extends TestCase
         ]);
 
         $response = $this->putJson("/api/v1/extensions/{$extension->id}", [
-            'voicemail_enabled' => true,
+            'configuration' => ['sip_uri' => 'sip:1001@example.com'],
         ]);
 
         $response->assertStatus(200);

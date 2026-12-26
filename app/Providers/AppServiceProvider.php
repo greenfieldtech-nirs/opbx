@@ -334,6 +334,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Register model observers for cache invalidation (Phase 1 Step 8)
         Extension::observe(ExtensionCacheObserver::class);
+        // Claims voicemail messages when an extension gets a user (ADR-0007 decision 5).
         Extension::observe(VoicemailExtensionObserver::class);
         User::observe(ExtensionRelatedCacheObserver::class);
         AiAssistant::observe(ExtensionRelatedCacheObserver::class);
