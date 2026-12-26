@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Webhooks\AutoDialerWebhookController;
 use App\Http\Controllers\Webhooks\CloudonixWebhookController;
 use App\Http\Controllers\Webhooks\DialerWebhookProxyController;
+use App\Http\Controllers\Webhooks\VoicemailWebhookController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -153,6 +154,12 @@ Route::prefix('callbacks')->middleware(['log.callflow', 'log.voice'])->group(fun
         ->name('voice.attended-transfer-consult');
     Route::any('/voice/attended-transfer-caller', [AttendedTransferController::class, 'caller'])
         ->name('voice.attended-transfer-caller');
+
+    // Voicemail (signed URLs, no Bearer auth): the extension Dial's action, then the Record callbacks.
+    Route::post('/voice/voicemail-dial-result', [VoicemailWebhookController::class, 'dialResult'])
+        ->name('voice.voicemail-dial-result');
+    Route::post('/voice/voicemail-recorded', [VoicemailWebhookController::class, 'recorded'])
+        ->name('voice.voicemail-recorded');
 
     // Answered auto-dialer call routed to a ring group or call queue (signed URL, no Bearer auth).
     Route::any('/voice/campaign-route', CampaignRouteController::class)

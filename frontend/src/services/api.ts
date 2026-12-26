@@ -6,6 +6,7 @@
 
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { storage } from '@/utils/storage';
+import { saveReturnTo } from '@/utils/returnTo';
 import type { APIError } from '@/types';
 import logger from '@/utils/logger';
 
@@ -87,9 +88,14 @@ api.interceptors.response.use(
       }
 
       logger.debug('[API] Clearing storage and redirecting to login');
+      // No token means the user already ended the session: this is a late answer, not an expiry.
+      const sessionExpired = storage.getToken() !== null;
       storage.clearAll();
       // Redirect to login if not already there (respect /ui basename)
       if (!window.location.pathname.includes('/login')) {
+        if (sessionExpired) {
+          saveReturnTo(window.location);
+        }
         window.location.href = '/ui/login';
       }
     }

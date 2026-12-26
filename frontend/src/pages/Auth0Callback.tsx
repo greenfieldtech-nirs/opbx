@@ -10,6 +10,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { auth0Service, type Auth0RegistrationRequired } from '@/services/auth0.service';
 import { useAuth } from '@/hooks/useAuth';
 import { storage } from '@/utils/storage';
+import { clearReturnTo, readReturnTo } from '@/utils/returnTo';
 import { toast } from 'sonner';
 import type { User } from '@/types';
 
@@ -125,7 +126,8 @@ export default function Auth0Callback() {
         setToken(data.access_token);
         setUser(data.user as unknown as User);
         toast.success('Login successful!');
-        navigate('/ui/dashboard');
+        navigate(readReturnTo());
+        clearReturnTo();
       })
       .catch(() => {
         toast.error('Login failed.');

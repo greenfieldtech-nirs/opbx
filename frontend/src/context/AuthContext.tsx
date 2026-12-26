@@ -8,6 +8,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from '@/services/auth.service';
 import { storage } from '@/utils/storage';
+import { beginSignOut, clearReturnTo, endSignOut } from '@/utils/returnTo';
 import type { User, LoginRequest, RegisterRequest } from '@/types';
 import { getApiErrorMessage } from '@/services/api';
 import { clearSidebarState } from '@/components/Layout/Sidebar';
@@ -135,6 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       storage.setToken(response.access_token);
       storage.setUser(response.user);
+      clearReturnTo(); // a new organization starts on its dashboard
 
       setToken(response.access_token);
       setUser(response.user);
@@ -152,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * Logout user
    */
   const logout = async (onSuccess?: () => void): Promise<void> => {
+    beginSignOut();
     try {
       await authService.logout();
     } catch (error) {
@@ -159,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       // Clear auth data regardless of API call result
       storage.clearAll();
+      endSignOut();
       setToken(null);
       setUser(null);
 

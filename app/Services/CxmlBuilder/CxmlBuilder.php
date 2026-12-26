@@ -191,21 +191,18 @@ class CxmlBuilder
     }
 
     /**
-     * Add Voicemail verb to send call to voicemail.
+     * Add Record verb: a beep, then a recording that ends on 10 seconds of silence, a key or hang up.
+     * The URL is both the action (which would otherwise default to this document) and the status callback,
+     * the only one Cloudonix calls when the caller hangs up.
      */
-    public function voicemail(?string $transcribe = null, ?string $action = null): self
+    public function record(string $url): self
     {
-        $voicemail = $this->document->createElement('Voicemail');
-
-        if ($transcribe !== null) {
-            $voicemail->setAttribute('transcribe', $transcribe);
-        }
-
-        if ($action !== null) {
-            $voicemail->setAttribute('action', $action);
-        }
-
-        $this->response->appendChild($voicemail);
+        $record = $this->document->createElement('Record');
+        $record->setAttribute('action', $url);
+        $record->setAttribute('recordingStatusCallback', $url);
+        $record->setAttribute('timeout', '10');
+        $record->setAttribute('playBeep', 'true');
+        $this->response->appendChild($record);
 
         return $this;
     }
@@ -398,12 +395,13 @@ class CxmlBuilder
      * @param  int|null  $timeout  Timeout in seconds
      * @param  string|null  $record  Recording mode: "record-from-answer" or "record-from-ringing" (omit for no recording)
      * @param  string|null  $recordingStatusCallback  URL Cloudonix notifies once the recording is ready
+     * @param  string|null  $action  Callback URL when the dial completes
      */
-    public static function dialExtension(string $sipUri, ?int $timeout = null, ?string $record = null, ?string $recordingStatusCallback = null): string
+    public static function dialExtension(string $sipUri, ?int $timeout = null, ?string $record = null, ?string $recordingStatusCallback = null, ?string $action = null): string
     {
         $builder = new self;
-        $builder->dial($sipUri, $timeout ?? config('cloudonix.cxml.default_timeout', 30), null, null, null, null, $record, $recordingStatusCallback);
-        $builder->endCallAfterDial();
+        $builder->dial($sipUri, $timeout ?? config('cloudonix.cxml.default_timeout', 30), $action, null, null, null, $record, $recordingStatusCallback);
+        $builder->endCallAfterDial($action !== null);
 
         return $builder->build();
     }
@@ -434,17 +432,6 @@ class CxmlBuilder
         $builder = new self;
         $builder->say($message)
             ->hangup();
-
-        return $builder->build();
-    }
-
-    /**
-     * Build a voicemail response.
-     */
-    public static function sendToVoicemail(?string $action = null): string
-    {
-        $builder = new self;
-        $builder->voicemail(action: $action);
 
         return $builder->build();
     }
