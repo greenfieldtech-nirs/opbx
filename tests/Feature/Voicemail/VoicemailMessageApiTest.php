@@ -469,6 +469,19 @@ class VoicemailMessageApiTest extends TestCase
         $this->assertNull($message->fresh()->heard_at);
     }
 
+    public function test_a_head_request_for_the_audio_does_not_mark_the_message_as_heard(): void
+    {
+        $message = $this->message();
+        $url = self::URL.'/'.$message->id.'/audio';
+        $this->signIn($this->user(UserRole::OWNER));
+
+        $this->head($url)->assertOk();
+        $this->assertNull($message->fresh()->heard_at);
+
+        $this->get($url)->assertOk();
+        $this->assertNotNull($message->fresh()->heard_at);
+    }
+
     /** @return array<string, array{string, string}> */
     public static function storedTypes(): array
     {

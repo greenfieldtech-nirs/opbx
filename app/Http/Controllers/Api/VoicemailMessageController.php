@@ -135,7 +135,8 @@ class VoicemailMessageController extends Controller implements HasMiddleware
             return $this->error('audio_storage_error', 'The audio could not be read. Try again.', 503);
         }
 
-        if ($message->heard_at === null) {
+        // The GET route also answers HEAD, which returns no audio.
+        if ($request->isMethod('GET') && $message->heard_at === null) {
             $message->heard_at = now();
             $message->save();
         }
