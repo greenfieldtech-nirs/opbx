@@ -7,6 +7,7 @@ namespace Tests\Feature\Jobs;
 use App\Jobs\DownloadCallRecordingJob;
 use App\Models\CallDetailRecord;
 use App\Models\Organization;
+use App\Services\Recordings\RecordingDownloader;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
@@ -134,6 +135,19 @@ class DownloadCallRecordingFailurePathsTest extends TestCase
         $this->assertDatabaseCount('failed_jobs', 1);
         $this->assertStringContainsString('Job failed permanently', $this->log);
         $this->assertNoAddressIsReported();
+    }
+
+    public function test_the_queued_job_uses_the_downloader_the_application_provides(): void
+    {
+        $this->mock(RecordingDownloader::class)
+            ->shouldReceive('download')->once()
+            ->andReturn(['extension' => 'wav', 'mimeType' => 'audio/x-wav']);
+        DownloadCallRecordingJob::dispatch($this->cdr->id, self::URL);
+
+        $this->work();
+
+        $this->assertSame("call-recordings/{$this->cdr->id}.wav", $this->cdr->fresh()->recording_stored_path);
+        $this->assertDatabaseCount('failed_jobs', 0);
     }
 
     private function arrange(string $failure): void
