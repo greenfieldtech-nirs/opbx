@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Webhooks;
 
+use App\Enums\UserRole;
 use App\Models\CallDetailRecord;
 use App\Models\CloudonixSettings;
 use App\Models\Organization;
+use App\Models\User;
 use App\Models\VoicemailMessage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -37,7 +39,7 @@ class CdrVoicemailMarkTest extends TestCase
         ]);
     }
 
-    private function postCdr(): CallDetailRecord
+    private function postCdr(array $session = ['token' => self::TOKEN]): CallDetailRecord
     {
         $this->postJson('/api/webhooks/cloudonix/cdr', [
             'timestamp' => time(),
@@ -48,7 +50,7 @@ class CdrVoicemailMarkTest extends TestCase
             'duration' => 30,
             'billsec' => 25,
             'call_id' => 'vm-mark-call',
-            'session' => ['token' => self::TOKEN],
+            'session' => $session,
         ], ['Authorization' => 'Bearer '.self::API_KEY])->assertOk();
 
         return CallDetailRecord::withoutGlobalScopes()->where('call_id', 'vm-mark-call')->sole();
@@ -91,6 +93,24 @@ class CdrVoicemailMarkTest extends TestCase
         ]);
 
         $this->assertTrue($this->postCdr()->went_to_voicemail);
+    }
+
+    public function test_a_call_record_without_a_session_token_is_not_marked(): void
+    {
+        $this->voicemail();
+
+        $this->assertFalse($this->postCdr(['id' => 7])->went_to_voicemail);
+    }
+
+    public function test_the_mark_set_by_the_webhook_is_read_through_the_api(): void
+    {
+        $this->voicemail();
+        $id = $this->postCdr()->id;
+
+        $this->actingAs(User::factory()->for($this->organization)->create(['role' => UserRole::OWNER->value]), 'sanctum')
+            ->getJson("/api/v1/call-detail-records/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.went_to_voicemail', true);
     }
 
     public function test_the_same_token_in_another_organization_does_not_mark_the_call_record(): void
