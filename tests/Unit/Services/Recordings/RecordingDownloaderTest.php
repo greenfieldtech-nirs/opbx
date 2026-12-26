@@ -95,6 +95,7 @@ class RecordingDownloaderTest extends TestCase
             'look-alike suffix' => ['https://evilcloudonix.io/r/1'],
             'look-alike parent' => ['https://cloudonix.io.example.com/r/1'],
             'allowed host as user info' => ['https://api.cloudonix.io@example.com/r/1'],
+            'password before an allowed host' => ['https://:pw@api.cloudonix.io/r/1'],
             'no host' => ['/r/1'],
             'user name before an allowed host' => ['https://someone@api.cloudonix.io/r/1'],
         ];
@@ -154,29 +155,56 @@ class RecordingDownloaderTest extends TestCase
         $this->withLocalServer([], fn () => $this->assertDownloadFails('Recording exceeds the 1048576 byte limit'));
     }
 
-    /**
-     * @return array<string, array{string, string}>
-     */
-    public static function answeredBodies(): array
+    public function test_the_answer_is_stored_as_received(): void
     {
-        return [
-            'plain' => ['audio-bytes', ''],
-            // A few KiB here, 4 MiB if unpacked.
-            'compressed past the limit' => [gzencode(str_repeat('a', 4194304)), "Content-Encoding: gzip\r\n"],
-        ];
-    }
-
-    #[DataProvider('answeredBodies')]
-    public function test_the_answer_is_stored_as_received(string $body, string $headerLines): void
-    {
-        config(['recordings.max_download_bytes' => 1048576]);
-
         $this->withLocalServer(
-            [base64_encode($body), $headerLines],
+            [base64_encode('audio-bytes'), "Content-Encoding: identity\r\n"],
             fn () => (new RecordingDownloader)->download(self::URL, self::TARGET),
         );
 
-        $this->assertSame($body, Storage::disk('recordings')->get(self::TARGET.'.mp3'));
+        $this->assertSame('audio-bytes', Storage::disk('recordings')->get(self::TARGET.'.mp3'));
+    }
+
+    public function test_a_compressed_answer_is_refused_without_being_unpacked(): void
+    {
+        config(['recordings.max_download_bytes' => 1048576]);
+
+        // A few KiB here, 4 MiB if unpacked.
+        $this->withLocalServer(
+            [base64_encode(gzencode(str_repeat('a', 4194304))), "Content-Encoding: gzip\r\n"],
+            fn () => $this->assertDownloadFails('Failed to download recording: compressed answer'),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function contentTypes(): array
+    {
+        return [
+            'riff is wav' => ['RIFF-audio', 'wav', 'audio/wav'],
+            'anything else is mp3' => ['ID3-audio', 'mp3', 'audio/mpeg'],
+        ];
+    }
+
+    #[DataProvider('contentTypes')]
+    public function test_the_type_can_follow_the_first_bytes(string $body, string $extension, string $type): void
+    {
+        Http::fake(['*' => Http::response($body, 200, ['Content-Type' => 'text/html'])]);
+
+        $file = (new RecordingDownloader)->downloadByContent(self::URL, self::TARGET);
+
+        $this->assertSame(['extension' => $extension, 'mimeType' => $type], $file);
+        $this->assertSame($body, Storage::disk('recordings')->get(self::TARGET.'.'.$extension));
+    }
+
+    public function test_an_empty_answer_by_content_stores_nothing(): void
+    {
+        Http::fake(['*' => Http::response('')]);
+
+        $this->assertNull((new RecordingDownloader)->downloadByContent(self::URL, self::TARGET));
+        $this->assertEmpty(Storage::disk('recordings')->allFiles());
+        $this->assertNoTempFileIsLeft();
     }
 
     public function test_a_stream_closed_by_the_disk_is_not_closed_again(): void

@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Storage;
 class RecordingDownloader
 {
     /**
+     * The extension and type follow the answer's Content-Type header.
+     *
      * @param  string  $targetPath  path on the disk, without the extension
      * @return array{extension: string, mimeType: string} the file is stored at "{$targetPath}.{extension}"
      *
@@ -20,6 +22,42 @@ class RecordingDownloader
      * @throws RecordingDownloadException
      */
     public function download(#[\SensitiveParameter] string $sourceUrl, string $targetPath): array
+    {
+        return $this->fetch($sourceUrl, $targetPath, function (string $file, string $header): array {
+            $contentType = $header ?: 'audio/mpeg';
+
+            return ['extension' => str_contains($contentType, 'wav') ? 'wav' : 'mp3', 'mimeType' => $contentType];
+        });
+    }
+
+    /**
+     * Like download(), but the extension and type follow the first bytes of the file, never the remote
+     * header (SR-36). An empty answer is not stored and gives null.
+     *
+     * @return array{extension: string, mimeType: string}|null
+     *
+     * @throws RefusedRecordingAddressException before any request is made
+     * @throws RecordingDownloadException
+     */
+    public function downloadByContent(#[\SensitiveParameter] string $sourceUrl, string $targetPath): ?array
+    {
+        return $this->fetch($sourceUrl, $targetPath, function (string $file): ?array {
+            if (filesize($file) === 0) {
+                return null;
+            }
+
+            return file_get_contents($file, length: 4) === 'RIFF'
+                ? ['extension' => 'wav', 'mimeType' => 'audio/wav']
+                : ['extension' => 'mp3', 'mimeType' => 'audio/mpeg'];
+        });
+    }
+
+    /**
+     * @param  \Closure(string, string): (array{extension: string, mimeType: string}|null)  $typeOf  given the
+     *                                                                                               temporary file and the Content-Type header
+     * @return array{extension: string, mimeType: string}|null
+     */
+    private function fetch(#[\SensitiveParameter] string $sourceUrl, string $targetPath, \Closure $typeOf): ?array
     {
         if (! $this->isAllowedRecordingHost($sourceUrl)) {
             throw new RefusedRecordingAddressException('Recording address is not allowed');
@@ -51,17 +89,24 @@ class RecordingDownloader
                 throw new RecordingDownloadException("Failed to download recording: HTTP {$response->status()}");
             }
 
+            // Nothing is unpacked, so a compressed answer is not audio.
+            if (! in_array(strtolower($response->header('Content-Encoding')), ['', 'identity'], true)) {
+                throw new RecordingDownloadException('Failed to download recording: compressed answer');
+            }
+
             if (filesize($tmpFile) > $maxBytes) {
                 throw new RecordingDownloadException($limitMessage);
             }
 
-            $contentType = $response->header('Content-Type') ?: 'audio/mpeg';
-            $extension = str_contains($contentType, 'wav') ? 'wav' : 'mp3';
+            $type = $typeOf($tmpFile, $response->header('Content-Type'));
+            if ($type === null) {
+                return null;
+            }
 
             $stream = fopen($tmpFile, 'rb');
             try {
                 // The disk has 'throw' => false, so a failed write only returns false.
-                if (! Storage::disk('recordings')->put("{$targetPath}.{$extension}", $stream)) {
+                if (! Storage::disk('recordings')->put("{$targetPath}.{$type['extension']}", $stream)) {
                     throw new RecordingDownloadException('Failed to store recording');
                 }
             } finally {
@@ -71,7 +116,7 @@ class RecordingDownloader
                 }
             }
 
-            return ['extension' => $extension, 'mimeType' => $contentType];
+            return $type;
         } catch (\Exception $e) {
             if ($limitHit) {
                 throw new RecordingDownloadException($limitMessage);

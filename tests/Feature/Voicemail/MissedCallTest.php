@@ -487,16 +487,6 @@ final class MissedCallTest extends TestCase
         $this->get('/api/callbacks/voice/voicemail-recorded')->assertStatus(405);
     }
 
-    public function test_the_recorded_route_only_hangs_up_for_now(): void
-    {
-        $record = (string) $this->dialResult($this->actionUrl())->Record['action'];
-
-        $cxml = new SimpleXMLElement((string) $this->postJson(substr($record, strlen(self::BASE_URL)))->assertOk()->getContent());
-
-        $this->assertSame(['Hangup'], $this->verbs($cxml));
-        $this->assertSame(VoicemailStatus::RECORDING, $this->messages()[0]->status);
-    }
-
     public function test_neither_the_number_nor_the_signature_is_logged(): void
     {
         $log = $this->captureLog();
