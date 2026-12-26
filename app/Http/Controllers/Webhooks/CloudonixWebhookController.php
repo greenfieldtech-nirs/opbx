@@ -659,9 +659,7 @@ class CloudonixWebhookController extends Controller
             'call_id' => $callId,
             'session_token' => $sessionToken,
             'recording_status' => $recordingStatus,
-            'recording_url' => $recordingUrl,
             'recording_duration' => $recordingDuration,
-            'payload' => $request->all(),
         ]);
 
         // This payload carries no `domain`, so the webhook.signature middleware can't

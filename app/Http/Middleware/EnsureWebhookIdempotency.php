@@ -26,7 +26,7 @@ class EnsureWebhookIdempotency
 
         if (! $idempotencyKey) {
             Log::warning('Webhook received without idempotency key', [
-                'url' => $request->fullUrl(),
+                'url' => $request->url(),
                 'ip' => $request->ip(),
             ]);
 
@@ -48,7 +48,7 @@ class EnsureWebhookIdempotency
                     // For CDR webhooks, log but accept older records
                     Log::info('CDR webhook received with old timestamp (accepted)', [
                         'idempotency_key' => $idempotencyKey,
-                        'url' => $request->fullUrl(),
+                        'url' => $request->url(),
                         'ip' => $request->ip(),
                         'timestamp' => $timestamp,
                         'age_seconds' => $webhookAge,
@@ -60,7 +60,7 @@ class EnsureWebhookIdempotency
                     // For other webhooks, reject as potential replay attack
                     Log::warning('Webhook replay attack detected - timestamp too old', [
                         'idempotency_key' => $idempotencyKey,
-                        'url' => $request->fullUrl(),
+                        'url' => $request->url(),
                         'ip' => $request->ip(),
                         'timestamp' => $timestamp,
                         'age_seconds' => $webhookAge,
@@ -78,7 +78,7 @@ class EnsureWebhookIdempotency
                 // Webhook is from the future (more than 1 minute)
                 Log::warning('Webhook with future timestamp detected', [
                     'idempotency_key' => $idempotencyKey,
-                    'url' => $request->fullUrl(),
+                    'url' => $request->url(),
                     'ip' => $request->ip(),
                     'timestamp' => $timestamp,
                     'age_seconds' => $webhookAge,
@@ -99,7 +99,7 @@ class EnsureWebhookIdempotency
         if ($cachedResponse !== null) {
             Log::info('Duplicate webhook detected (idempotent)', [
                 'idempotency_key' => $idempotencyKey,
-                'url' => $request->fullUrl(),
+                'url' => $request->url(),
             ]);
 
             return $this->replay($cachedResponse);
@@ -110,7 +110,7 @@ class EnsureWebhookIdempotency
         if (! Cache::add($claimKey, 1, 60)) {
             Log::info('Duplicate webhook while the first is still processing', [
                 'idempotency_key' => $idempotencyKey,
-                'url' => $request->fullUrl(),
+                'url' => $request->url(),
             ]);
 
             // Concurrent duplicate. Cloudonix does not retry webhooks (owner, 2026-10-11), so 409 only
