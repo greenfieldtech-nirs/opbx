@@ -6,11 +6,12 @@ namespace App\Jobs;
 
 use App\Models\CallDetailRecord;
 use App\Scopes\OrganizationScope;
+use App\Services\Recordings\RecordingDownloader;
+use App\Services\Recordings\RecordingDownloadException;
+use App\Services\Recordings\RefusedRecordingAddressException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Downloads a call recording from the URL Cloudonix provided in its
@@ -36,7 +37,7 @@ class DownloadCallRecordingJob implements ShouldQueue
         private readonly string $sourceUrl
     ) {}
 
-    public function handle(): void
+    public function handle(RecordingDownloader $downloader = new RecordingDownloader): void
     {
         $cdr = CallDetailRecord::withoutGlobalScope(OrganizationScope::class)->find($this->callDetailRecordId);
 
@@ -52,7 +53,12 @@ class DownloadCallRecordingJob implements ShouldQueue
             'call_detail_record_id' => $this->callDetailRecordId,
         ]);
 
-        if (! $this->isAllowedRecordingHost($this->sourceUrl)) {
+        // Keyed by the CDR id: call_id comes from the webhook payload and could carry "../".
+        $basePath = "call-recordings/{$cdr->id}";
+
+        try {
+            $file = $downloader->download($this->sourceUrl, "{$cdr->organization_id}/{$basePath}");
+        } catch (RefusedRecordingAddressException) {
             Log::error('DownloadCallRecordingJob: Refusing to fetch recording from disallowed host', [
                 'call_detail_record_id' => $this->callDetailRecordId,
             ]);
@@ -60,70 +66,7 @@ class DownloadCallRecordingJob implements ShouldQueue
             $cdr->update(['recording_status' => 'failed']);
 
             return;
-        }
-
-        $maxBytes = (int) config('recordings.max_download_bytes', 209715200);
-        $tmpFile = tempnam(sys_get_temp_dir(), 'cdr-rec-');
-
-        try {
-            // No redirects: the host allowlist below would not apply to the redirect target.
-            // Stream to a temp file (not memory) and abort once the body exceeds the cap.
-            $response = Http::timeout(60)
-                ->withoutRedirecting()
-                ->sink($tmpFile)
-                ->withOptions(['progress' => function ($downloadTotal, $downloaded) use ($maxBytes): void {
-                    if ($downloaded > $maxBytes) {
-                        throw new \RuntimeException("Recording exceeds the {$maxBytes} byte limit");
-                    }
-                }])
-                ->get($this->sourceUrl);
-
-            if (! $response->successful()) {
-                throw new \RuntimeException("Failed to download recording: HTTP {$response->status()}");
-            }
-
-            if (filesize($tmpFile) > $maxBytes) {
-                throw new \RuntimeException("Recording exceeds the {$maxBytes} byte limit");
-            }
-
-            $contentType = $response->header('Content-Type') ?: 'audio/mpeg';
-            $extension = match (true) {
-                str_contains($contentType, 'wav') => 'wav',
-                str_contains($contentType, 'mpeg'), str_contains($contentType, 'mp3') => 'mp3',
-                default => 'mp3',
-            };
-
-            // Keyed by the CDR id: call_id comes from the webhook payload and could carry "../".
-            $relativePath = "call-recordings/{$cdr->id}.{$extension}";
-            $storagePath = "{$cdr->organization_id}/{$relativePath}";
-
-            $stream = fopen($tmpFile, 'rb');
-            try {
-                // The disk has 'throw' => false, so a failed write only returns false.
-                if (! Storage::disk('recordings')->put($storagePath, $stream)) {
-                    throw new \RuntimeException('Failed to store recording');
-                }
-            } finally {
-                fclose($stream);
-            }
-
-            $cdr->update([
-                'recording_status' => 'available',
-                'recording_stored_path' => $relativePath,
-                'recording_mime_type' => $contentType,
-                'recording_source_url' => null,
-            ]);
-
-            Log::info('DownloadCallRecordingJob: Recording stored successfully', [
-                'call_detail_record_id' => $this->callDetailRecordId,
-                'storage_path' => $storagePath,
-            ]);
-        } catch (\Exception $e) {
-            // Only this job's own messages are passed on; other errors are reduced to their class name.
-            if ($e::class !== \RuntimeException::class) {
-                $e = new \RuntimeException('Failed to download recording: '.$e::class);
-            }
-
+        } catch (RecordingDownloadException $e) {
             Log::error('DownloadCallRecordingJob: Download failed', [
                 'call_detail_record_id' => $this->callDetailRecordId,
                 'error' => $e->getMessage(),
@@ -131,29 +74,21 @@ class DownloadCallRecordingJob implements ShouldQueue
 
             // Status stays as-is while retries remain; failed() marks it failed for good.
             throw $e;
-        } finally {
-            @unlink($tmpFile);
-        }
-    }
-
-    /**
-     * Defence in depth against SSRF: even an authenticated recordingStatus
-     * webhook only ever points at Cloudonix's own domains, so refuse anything else.
-     */
-    private function isAllowedRecordingHost(string $url): bool
-    {
-        $parts = parse_url($url);
-        $host = strtolower($parts['host'] ?? '');
-        $scheme = strtolower($parts['scheme'] ?? '');
-
-        if ($scheme !== 'https' || $host === '') {
-            return false;
         }
 
-        return $host === 'cloudonix.io'
-            || str_ends_with($host, '.cloudonix.io')
-            || $host === 'cloudonix.net'
-            || str_ends_with($host, '.cloudonix.net');
+        $relativePath = "{$basePath}.{$file['extension']}";
+
+        $cdr->update([
+            'recording_status' => 'available',
+            'recording_stored_path' => $relativePath,
+            'recording_mime_type' => $file['mimeType'],
+            'recording_source_url' => null,
+        ]);
+
+        Log::info('DownloadCallRecordingJob: Recording stored successfully', [
+            'call_detail_record_id' => $this->callDetailRecordId,
+            'storage_path' => "{$cdr->organization_id}/{$relativePath}",
+        ]);
     }
 
     public function failed(\Throwable $exception): void
