@@ -96,6 +96,22 @@ class CdrArchiveAccessTest extends TestCase
         $this->assertSame(['warm-b'], $this->froms($one));
     }
 
+    public function test_live_and_archived_records_say_whether_the_call_went_to_voicemail(): void
+    {
+        $token = $this->key($this->orgA);
+        $live = fn () => $this->withToken($token)->getJson('/api/v1/call-detail-records')->assertOk();
+        $archived = fn () => $this->withToken($token)->getJson('/api/v1/call-detail-records?archive=1')->assertOk();
+
+        $this->assertFalse($live()->json('data.0.went_to_voicemail'));
+        $this->assertFalse($archived()->json('data.0.went_to_voicemail'));
+
+        CallDetailRecord::withoutGlobalScopes()->where('from', 'hot-a')->update(['went_to_voicemail' => true]);
+        DB::connection('cdr_archive')->table('archived_call_detail_records')->where('id', 900)->update(['went_to_voicemail' => true]);
+
+        $this->assertTrue($live()->json('data.0.went_to_voicemail'));
+        $this->assertTrue($archived()->json('data.0.went_to_voicemail'));
+    }
+
     public function test_platform_endpoint_is_closed_to_org_owners_and_api_keys(): void
     {
         $owner = User::factory()->for($this->orgA)->create(['role' => UserRole::OWNER->value]);
