@@ -12,6 +12,7 @@ import { useAudioPlayer } from '@/hooks/useAudioPlayer';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import logger from '@/utils/logger';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Database, Download, Filter, X, Loader2, RefreshCw, Play, Pause } from 'lucide-react';
 import { formatPhoneNumber, formatDateTime, getDispositionColor } from '@/utils/formatters';
@@ -462,14 +463,17 @@ export default function CallLogs() {
                 accessorKey: 'disposition' as any,
                 sortKey: 'disposition',
                 cell: (cdr) => (
-                  <span
-                    className={cn(
-                      'px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap',
-                      getDispositionColor(cdr.disposition)
-                    )}
-                  >
-                    {cdr.disposition}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        'px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap',
+                        getDispositionColor(cdr.disposition)
+                      )}
+                    >
+                      {cdr.disposition}
+                    </span>
+                    {cdr.went_to_voicemail && <Badge variant="outline">Voicemail</Badge>}
+                  </div>
                 )
               },
               {
