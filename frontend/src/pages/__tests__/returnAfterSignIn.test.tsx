@@ -105,7 +105,7 @@ describe('return to the requested page after sign-in', () => {
   });
 
   it('lands on the requested page after the session expired', async () => {
-    const location = { pathname: '/ui/voicemail', search: '?message=42', hash: '', href: '' };
+    const location = { pathname: '/ui/voicemail', search: '?message=42', hash: '', href: '', origin: originalLocation.origin };
     Object.defineProperty(window, 'location', { configurable: true, value: location });
     storage.setToken('expired-token');
     const unauthorized: AxiosAdapter = (config) => Promise.reject({ config, response: { status: 401 } });

@@ -88,10 +88,14 @@ api.interceptors.response.use(
       }
 
       logger.debug('[API] Clearing storage and redirecting to login');
+      // No token means the user already ended the session: this is a late answer, not an expiry.
+      const sessionExpired = storage.getToken() !== null;
       storage.clearAll();
       // Redirect to login if not already there (respect /ui basename)
       if (!window.location.pathname.includes('/login')) {
-        saveReturnTo(window.location);
+        if (sessionExpired) {
+          saveReturnTo(window.location);
+        }
         window.location.href = '/ui/login';
       }
     }

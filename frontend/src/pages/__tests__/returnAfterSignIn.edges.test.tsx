@@ -1,11 +1,15 @@
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { AxiosAdapter } from 'axios';
 import Auth0Callback from '@/pages/Auth0Callback';
-import { AuthProvider } from '@/context/AuthContext';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
+import api from '@/services/api';
 import { auth0Service } from '@/services/auth0.service';
+import { authService } from '@/services/auth.service';
+import { storage } from '@/utils/storage';
 import { readReturnTo, saveReturnTo } from '@/utils/returnTo';
 
 const LINK = '/ui/voicemail?message=42';
@@ -34,15 +38,94 @@ describe('stored return address (SR-45), more forms', () => {
     '/ui/invite?token=x',
     '/ui/login/',
     '/ui/login?next=/ui/voicemail',
+    '/ui/../status',
+    '/ui/%2e%2e/status',
+    '/ui/..',
+    '/ui/./login',
+    '/ui/lo\tgin',
+    '/ui/../\t/evil.example',
+    '/ui/voice\nmail',
   ])('reads %j as the dashboard', (value) => {
     sessionStorage.setItem('opbx_return_to', value);
     expect(readReturnTo()).toBe(DASHBOARD);
+  });
+
+  it('drops an older target when the newly requested page is refused', () => {
+    saveReturnTo({ pathname: '/ui/voicemail', search: '?message=42', hash: '' });
+    saveReturnTo({ pathname: '/ui', search: '', hash: '' });
+    expect(sessionStorage.getItem('opbx_return_to')).toBeNull();
   });
 
   it.each([LINK, '/ui/loginhistory', '/ui/voicemail?message=42#top'])('keeps %s', (value) => {
     const url = new URL(value, 'https://app.example');
     saveReturnTo(url);
     expect(readReturnTo()).toBe(value);
+  });
+});
+
+describe('a session the user ends stores no target', () => {
+  const originalLocation = window.location;
+  const session = { access_token: 'test-token', user: { id: 1, email: 'user@example.com' } };
+  const unauthorized: AxiosAdapter = (config) => Promise.reject({ config, response: { status: 401 } });
+  const failingRequest = () => api.get('/voicemails', { adapter: unauthorized }).catch(() => {});
+
+  function renderAuth() {
+    return renderHook(() => useAuth(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={new QueryClient()}>
+          <AuthProvider>{children}</AuthProvider>
+        </QueryClientProvider>
+      ),
+    });
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { pathname: '/ui/voicemail', search: '?message=42', hash: '', href: '', origin: originalLocation.origin },
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+  });
+
+  it('for a 401 that arrives after sign-out', async () => {
+    await failingRequest();
+    expect(sessionStorage.getItem('opbx_return_to')).toBeNull();
+  });
+
+  it('for a 401 that arrives during sign-out, and stores again for a later expiry', async () => {
+    vi.spyOn(authService, 'me').mockResolvedValue(session.user as never);
+    // a request still in flight fails before the sign-out request answers
+    let storedDuringSignOut: string | null = '';
+    vi.spyOn(authService, 'logout').mockImplementation(async () => {
+      await failingRequest();
+      storedDuringSignOut = sessionStorage.getItem('opbx_return_to');
+    });
+    storage.setToken(session.access_token);
+    const { result } = renderAuth();
+
+    await act(() => result.current.logout());
+    expect(storedDuringSignOut).toBeNull();
+
+    storage.setToken(session.access_token);
+    await failingRequest();
+    expect(sessionStorage.getItem('opbx_return_to')).toBe(LINK);
+  });
+
+  it('for registration, which also drops a leftover target', async () => {
+    sessionStorage.setItem('opbx_return_to', LINK);
+    vi.spyOn(authService, 'register').mockResolvedValue(session as never);
+    const { result } = renderAuth();
+
+    await act(() => result.current.register({} as never));
+    expect(sessionStorage.getItem('opbx_return_to')).toBeNull();
   });
 });
 
