@@ -458,6 +458,15 @@ class RecordingsController extends Controller
             // Convert organization_id to int for proper type handling
             $orgId = (int) $organization_id;
 
+            if (! self::isLinkablePath($filename)) {
+                Log::warning('MinIO file request refused', [
+                    'organization_id' => $orgId,
+                    'ip_address' => $request->ip(),
+                ]);
+
+                return response('Forbidden', 403);
+            }
+
             // Construct the MinIO path
             $filePath = "{$orgId}/{$filename}";
 
@@ -557,14 +566,34 @@ class RecordingsController extends Controller
      * Generate a signed URL for external access to a recording file.
      *
      * Used by IVR routing to create URLs that Cloudonix can fetch.
+     * Returns null when no link is made for the given path.
      */
-    public static function generateSignedRecordingUrl(string $baseUrl, int $orgId, string $filename, int $ttlSeconds = 3600): string
+    public static function generateSignedRecordingUrl(string $baseUrl, int $orgId, string $filename, int $ttlSeconds = 3600): ?string
     {
+        if (! self::isLinkablePath($filename)) {
+            Log::warning('Recording link not made for this file path', ['organization_id' => $orgId]);
+
+            return null;
+        }
+
         $path = "{$orgId}/".urlencode($filename);
         $expires = time() + $ttlSeconds;
         $signature = self::generateSignature("{$orgId}/{$filename}", $expires);
 
         return "{$baseUrl}/api/storage/recordings/{$path}?expires={$expires}&sig={$signature}";
+    }
+
+    /**
+     * Links are for uploaded recordings (a plain file name) and hold-music segments only.
+     * The path is relative to the organization's folder.
+     */
+    private static function isLinkablePath(string $path): bool
+    {
+        $parts = explode('/', $path);
+
+        return ! str_contains($path, '\\')
+            && array_intersect($parts, ['', '.', '..']) === []
+            && (count($parts) === 1 || $parts[0] === 'moh-segments');
     }
 
     /**

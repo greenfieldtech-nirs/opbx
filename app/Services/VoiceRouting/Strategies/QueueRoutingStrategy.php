@@ -194,7 +194,7 @@ class QueueRoutingStrategy implements RoutingStrategy
         return [$this->signedRecordingUrl($request, $callQueue, $recording->file_path), null];
     }
 
-    private function signedRecordingUrl(Request $request, CallQueue $callQueue, string $filename): string
+    private function signedRecordingUrl(Request $request, CallQueue $callQueue, string $filename): ?string
     {
         return RecordingsController::generateSignedRecordingUrl(
             $this->baseUrl($request),

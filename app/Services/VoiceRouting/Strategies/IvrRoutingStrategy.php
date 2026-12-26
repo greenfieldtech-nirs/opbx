@@ -113,8 +113,11 @@ class IvrRoutingStrategy implements RoutingStrategy
         }
 
         // Priority: audio file > TTS text > default message
-        if ($ivrMenu->audio_file_path) {
-            $audioUrl = $this->resolveAudioUrl($request, $ivrMenu->audio_file_path, $baseUrl);
+        $audioUrl = $ivrMenu->audio_file_path
+            ? $this->resolveAudioUrl($request, $ivrMenu->audio_file_path, $baseUrl)
+            : null;
+
+        if ($audioUrl !== null) {
             $audioContent .= CxmlBuilder::playXml($audioUrl);
         } elseif ($ivrMenu->tts_text) {
             // Use the selected voice, fallback to Cloudonix-Neural:Zoe if not set
@@ -131,7 +134,7 @@ class IvrRoutingStrategy implements RoutingStrategy
     /**
      * Resolve audio file path to a signed URL that Cloudonix can fetch.
      */
-    private function resolveAudioUrl(Request $request, string $audioPath, string $baseUrl): string
+    private function resolveAudioUrl(Request $request, string $audioPath, string $baseUrl): ?string
     {
         // If it's already a full URL, use it as-is (remote URL scenario)
         if (str_starts_with($audioPath, 'http://') || str_starts_with($audioPath, 'https://')) {
