@@ -48,20 +48,20 @@ paths:
                 type: string
                 format: binary
         '403':
-          description: Missing or invalid signature, or a path that is not a stored recording (`Forbidden`), or URL expired (`URL expired`), as plain text
+          description: Missing or invalid signature, or a path that is not a stored recording (`Forbidden`), or URL expired (`URL expired`), as a short text body
           content:
-            text/plain:
+            text/html:
               schema:
                 type: string
         '404':
-          description: File not found in either location (plain text `File not found`)
+          description: File not found in either location (text body `File not found`)
           content:
-            text/plain:
+            text/html:
               schema:
                 type: string
         '500':
-          description: Unexpected error (plain text `Internal server error`)
+          description: Unexpected error (text body `Internal server error`)
           content:
-            text/plain:
+            text/html:
               schema:
                 type: string
