@@ -30,8 +30,11 @@ class LogVoiceRequests
 
     private const EXTENSION_SUFFIX = 'extension';
 
-    /** Normalised keys that hold a PIN or entered digits; the whole value is masked, whatever its length. */
-    private const SECRET_KEYS = ['digits', 'pin', 'otp', 'code'];
+    /**
+     * Normalised keys that hold a PIN, entered digits, or a recording's address or id (the address opens
+     * without a key; `app-call-data` can carry it). The whole value is masked, whatever its length.
+     */
+    private const SECRET_KEYS = ['digits', 'pin', 'otp', 'code', 'recordingurl', 'recordingsid', 'rawrecordings', 'appcalldata'];
 
     /** Normalised (lowercase, no _ or -) payload keys that always hold a phone number. */
     private const PHONE_KEYS = [
@@ -91,11 +94,13 @@ class LogVoiceRequests
             $keyIsSecret = $secret || in_array($name, self::SECRET_KEYS, true);
             $keyIsReadable = $readable || $this->isIdOrExtensionKey((string) $key, $name);
 
+            // The secret arms come first: nothing under a secret key stays readable, call ids included.
             $masked[$key] = match (true) {
+                $keyIsSecret && is_array($value) => $this->maskNumbers($value, $keyIsReadable, true),
+                $keyIsSecret && is_scalar($value) && $value !== '' => '***',
                 in_array($name, self::CORRELATION_KEYS, true) => $value,
                 in_array($name, self::PHONE_KEYS, true) && ! is_array($value) => PhoneNumberMask::mask($value),
-                is_array($value) => $this->maskNumbers($value, $keyIsReadable, $keyIsSecret),
-                $keyIsSecret && is_scalar($value) && $value !== '' => '***',
+                is_array($value) => $this->maskNumbers($value, $keyIsReadable, false),
                 is_string($value) => $this->maskString($value, $keyIsReadable),
                 is_int($value) => $this->maskInt($value, $keyIsReadable),
                 is_float($value) => $this->maskNumericScalar($value),

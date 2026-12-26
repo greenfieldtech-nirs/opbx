@@ -95,8 +95,12 @@ final class VoicemailWebhookController extends Controller
      * The row for this call, created at greeting time: the only place that knows the caller number.
      * Null when the extension takes no voicemail, or the token belongs to a deleted or another mailbox.
      */
-    private function openMessage(int $organizationId, int $extensionId, string $token, ?string $callerNumber): ?VoicemailMessage
-    {
+    private function openMessage(
+        int $organizationId,
+        int $extensionId,
+        #[\SensitiveParameter] string $token,
+        #[\SensitiveParameter] ?string $callerNumber,
+    ): ?VoicemailMessage {
         try {
             return DB::transaction(function () use ($organizationId, $extensionId, $token, $callerNumber): ?VoicemailMessage {
                 // Read fresh and locked, so a user change cannot slip in between.
@@ -131,9 +135,10 @@ final class VoicemailWebhookController extends Controller
         } catch (PDOException $e) {
             // The original holds the bound values, the caller number among them (SR-40): it is not chained.
             throw new RuntimeException(sprintf(
-                'Voicemail message not saved for extension %d: %s',
+                'Voicemail message not saved for extension %d: %s (SQLSTATE %s)',
                 $extensionId,
                 $e::class,
+                $e->getCode(),
             ));
         }
     }

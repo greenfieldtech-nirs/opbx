@@ -224,17 +224,58 @@ final class MissedCallTest extends TestCase
     public function test_a_repeated_report_gets_the_same_answer_and_one_row(): void
     {
         $url = $this->actionUrl();
+        // The signed expiry is part of the answer.
+        $this->freezeTime();
 
-        $first = $this->dialResult($url)->asXML();
-        $this->travel(1)->minutes();
-
+        $first = $this->dialResult($url);
         $second = $this->dialResult($url);
+
         $this->assertGreeted($second);
         $this->assertCount(1, $this->messages());
+        $this->assertSame((string) $first->Record['action'], (string) $second->Record['action']);
+    }
+
+    public function test_the_user_at_the_time_of_the_report_gets_the_message(): void
+    {
+        $url = $this->actionUrl();
+        $next = User::factory()->create(['organization_id' => $this->org->id]);
+        Extension::withoutGlobalScopes()->whereKey($this->extension->id)->toBase()->update(['user_id' => $next->id]);
+
+        $this->dialResult($url);
+
+        $this->assertSame($next->id, $this->messages()[0]->left_for_user_id);
+    }
+
+    public function test_the_recorded_notice_logs_no_recording_fields(): void
+    {
+        $record = (string) $this->dialResult($this->actionUrl())->Record['action'];
+        $payloads = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$payloads): void {
+            if ($event->message === 'Voice app request received') {
+                $payloads[] = $event->context['payload'];
+            }
+        });
+        $log = $this->captureLog();
+        $address = 'https://recordings.example.com/RE-private/message.mp3';
+        $notice = ['RecordingUrl' => $address, 'RecordingSid' => 'RE-private'];
+
+        $this->postJson(substr($record, strlen(self::BASE_URL)).'&'.http_build_query($notice), $notice + [
+            'CallSid' => 'CA-voicemail',
+            'SessionData' => [
+                'raw-recordings' => [$address],
+                'app-call-data' => ['callSid' => 'CA-nested', 'from' => self::CALLER, 'list' => [['token' => 'RE-private']]],
+            ],
+        ])->assertOk();
+
+        $this->assertCount(1, $payloads);
+        $this->assertSame('CA-voicemail', $payloads[0]['CallSid']);
+        $this->assertSame(['***'], $payloads[0]['SessionData']['raw-recordings']);
         $this->assertSame(
-            (string) (new SimpleXMLElement($first))->Say,
-            (string) $second->Say,
+            ['callSid' => '***', 'from' => '***', 'list' => [['token' => '***']]],
+            $payloads[0]['SessionData']['app-call-data'],
         );
+        $this->assertStringNotContainsString('recordings.example.com', str_replace('\/', '/', $log()));
+        $this->assertStringNotContainsString('RE-private', $log());
     }
 
     public function test_the_signed_token_wins_over_the_body_token(): void
@@ -460,13 +501,13 @@ final class MissedCallTest extends TestCase
     {
         $url = $this->actionUrl();
         $log = $this->captureLog();
-        VoicemailMessage::creating(fn () => throw new QueryException('mysql', 'insert ?', [self::CALLER], new PDOException('gone')));
+        VoicemailMessage::creating(fn () => throw new QueryException('mysql', 'insert ?', [self::CALLER], new PDOException('gone', 23000)));
 
         $cxml = $this->dialResult($url);
 
         $this->assertSame(['Say', 'Hangup'], $this->verbs($cxml));
         $this->assertSame([], $this->messages());
-        $this->assertStringContainsString(QueryException::class, $log());
+        $this->assertStringContainsString(QueryException::class.' (SQLSTATE 23000)', $log());
         $this->assertStringNotContainsString(self::CALLER, $log());
     }
 

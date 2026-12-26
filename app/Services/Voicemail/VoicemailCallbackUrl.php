@@ -32,7 +32,7 @@ final class VoicemailCallbackUrl
 
     public function __construct(private readonly CloudonixSettingsResolver $settings) {}
 
-    public function dialResult(Extension $extension, ?string $sessionToken): string
+    public function dialResult(Extension $extension, #[\SensitiveParameter] ?string $sessionToken): string
     {
         return $this->url(self::PURPOSE_DIAL_RESULT, (int) $extension->organization_id, [
             'extension_id' => $extension->id,
