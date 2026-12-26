@@ -235,6 +235,20 @@ final class MissedCallTest extends TestCase
         $this->assertSame((string) $first->Record['action'], (string) $second->Record['action']);
     }
 
+    public function test_a_recording_row_without_a_user_is_claimed_when_a_user_is_assigned(): void
+    {
+        $this->extension->update(['user_id' => null]);
+        $this->dialResult($this->actionUrl());
+        $this->assertNull($this->messages()[0]->left_for_user_id);
+        $next = User::factory()->create(['organization_id' => $this->org->id]);
+
+        $this->extension->update(['user_id' => $next->id]);
+
+        [$message] = $this->messages();
+        $this->assertSame(VoicemailStatus::RECORDING, $message->status);
+        $this->assertSame($next->id, $message->left_for_user_id);
+    }
+
     public function test_the_user_at_the_time_of_the_report_gets_the_message(): void
     {
         $url = $this->actionUrl();
