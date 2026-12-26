@@ -119,6 +119,35 @@ describe('a session the user ends stores no target', () => {
     expect(sessionStorage.getItem('opbx_return_to')).toBe(LINK);
   });
 
+  it.each([
+    ['fails on the server', { status: 500 }],
+    ['times out', undefined],
+  ])('for a sign-out request that %s, after which a later expiry is stored again', async (_name, response) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {}); // asserted below
+    vi.spyOn(authService, 'me').mockResolvedValue(session.user as never);
+    const realAdapter = api.defaults.adapter;
+    let fail = () => {};
+    // the request stays open until the test lets it fail: a slow sign-out
+    api.defaults.adapter = (config) => new Promise((_resolve, reject) => {
+      fail = () => reject(Object.assign(new Error('sign-out failed'), { config, response }));
+    });
+    storage.setToken(session.access_token);
+    const { result } = renderAuth();
+
+    const signingOut = result.current.logout();
+    await waitFor(() => expect(api.defaults.adapter).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    saveReturnTo({ pathname: '/ui/voicemail', search: '?message=42', hash: '' });
+    expect(sessionStorage.getItem('opbx_return_to')).toBeNull();
+    await act(async () => { fail(); await signingOut; });
+    api.defaults.adapter = realAdapter;
+    expect(logged).toHaveBeenCalledWith('Logout failed:', expect.any(Error));
+
+    storage.setToken(session.access_token);
+    await failingRequest();
+    expect(sessionStorage.getItem('opbx_return_to')).toBe(LINK);
+  });
+
   it('for registration, which also drops a leftover target', async () => {
     sessionStorage.setItem('opbx_return_to', LINK);
     vi.spyOn(authService, 'register').mockResolvedValue(session as never);
