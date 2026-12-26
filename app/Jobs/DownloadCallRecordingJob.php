@@ -50,13 +50,11 @@ class DownloadCallRecordingJob implements ShouldQueue
 
         Log::info('DownloadCallRecordingJob: Starting download', [
             'call_detail_record_id' => $this->callDetailRecordId,
-            'source_url' => $this->sourceUrl,
         ]);
 
         if (! $this->isAllowedRecordingHost($this->sourceUrl)) {
             Log::error('DownloadCallRecordingJob: Refusing to fetch recording from disallowed host', [
                 'call_detail_record_id' => $this->callDetailRecordId,
-                'source_url' => $this->sourceUrl,
             ]);
 
             $cdr->update(['recording_status' => 'failed']);
@@ -110,6 +108,7 @@ class DownloadCallRecordingJob implements ShouldQueue
                 'recording_status' => 'available',
                 'recording_stored_path' => $relativePath,
                 'recording_mime_type' => $contentType,
+                'recording_source_url' => null,
             ]);
 
             Log::info('DownloadCallRecordingJob: Recording stored successfully', [
@@ -117,9 +116,13 @@ class DownloadCallRecordingJob implements ShouldQueue
                 'storage_path' => $storagePath,
             ]);
         } catch (\Exception $e) {
+            // Only this job's own messages are passed on; other errors are reduced to their class name.
+            if ($e::class !== \RuntimeException::class) {
+                $e = new \RuntimeException('Failed to download recording: '.$e::class);
+            }
+
             Log::error('DownloadCallRecordingJob: Download failed', [
                 'call_detail_record_id' => $this->callDetailRecordId,
-                'source_url' => $this->sourceUrl,
                 'error' => $e->getMessage(),
             ]);
 
