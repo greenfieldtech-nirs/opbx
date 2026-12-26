@@ -14,8 +14,8 @@ use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\User;
 use App\Models\VoicemailMessage;
-use App\Services\ApiKey\ApiKeyService;
-use App\Services\Embed\EmbedTokenService;
+use App\Services\ApiKeyService;
+use App\Services\EmbedTokenService;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route as RoutingRoute;
@@ -76,6 +76,11 @@ class VoicemailMessageApiTest extends TestCase
             'left_for_user_id' => $leftFor?->id,
         ]);
 
+        return $this->withStoredAudio($message);
+    }
+
+    private function withStoredAudio(VoicemailMessage $message): VoicemailMessage
+    {
         if ($message->storage_path !== null) {
             Storage::disk('recordings')->put($message->storage_path, self::AUDIO);
         }
@@ -279,7 +284,7 @@ class VoicemailMessageApiTest extends TestCase
             'deleted' => $this->message(null, ['deleted_at' => now()]),
             'recording' => VoicemailMessage::factory()->recording()->create($this->unassignedAttributes()),
             'pending' => VoicemailMessage::factory()->pending()->create($this->unassignedAttributes()),
-            'foreign' => VoicemailMessage::factory()->create(),
+            'foreign' => $this->withStoredAudio(VoicemailMessage::factory()->create()),
         };
 
         $this->assertNotAvailable($owner, $message);
