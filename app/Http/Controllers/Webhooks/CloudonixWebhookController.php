@@ -158,7 +158,6 @@ class CloudonixWebhookController extends Controller
             'session_token' => $request->input('token'),
             'call_id' => $callId,
             'status' => $status,
-            'payload' => $request->all(),
         ]);
 
         // Update call log if it exists
@@ -492,7 +491,6 @@ class CloudonixWebhookController extends Controller
             'amd_confidence' => $amdConfidence,
             'session_token' => $request->input('session.token') ?? $request->input('session_token'),
             'has_amd_in_profile' => isset($sessionProfile['amd']),
-            'payload' => $request->all(),
         ]);
 
         // Validate organization was identified by middleware
