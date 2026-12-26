@@ -54,6 +54,7 @@ use Illuminate\Support\Facades\Schema;
  * @property string|null $recording_stored_path Object key on the 'recordings' disk
  * @property string|null $recording_mime_type
  * @property int|null $recording_duration Recording length in seconds
+ * @property bool $went_to_voicemail The call was sent to voicemail, whether or not a message was left
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read Organization $organization
@@ -109,6 +110,7 @@ class CallDetailRecord extends Model
         'recording_stored_path',
         'recording_mime_type',
         'recording_duration',
+        'went_to_voicemail',
     ];
 
     /**
@@ -130,6 +132,7 @@ class CallDetailRecord extends Model
         'approx_cost' => 'decimal:4',
         'sell_cost' => 'decimal:4',
         'raw_cdr' => 'array',
+        'went_to_voicemail' => 'boolean',
     ];
 
     /**
@@ -247,8 +250,23 @@ class CallDetailRecord extends Model
             return self::withoutGlobalScope(OrganizationScope::class)
                 ->where('organization_id', $organizationId)
                 ->where('call_id', $attributes['call_id'])
-                ->first() ?? self::create($attributes + self::directionAttribute($organizationId, $attributes['session_id']));
+                ->first() ?? self::create($attributes
+                    + self::directionAttribute($organizationId, $attributes['session_id'])
+                    + ['went_to_voicemail' => self::reachedVoicemail($organizationId, $attributes['session_token'])]);
         });
+    }
+
+    /**
+     * Whether the session was sent to voicemail. A deleted message still counts, and a webhook has no
+     * signed-in user, so the organization is filtered explicitly.
+     */
+    private static function reachedVoicemail(int $organizationId, ?string $sessionToken): bool
+    {
+        return VoicemailMessage::withoutGlobalScope(OrganizationScope::class)
+            ->withTrashed()
+            ->where('organization_id', $organizationId)
+            ->where('session_token', $sessionToken)
+            ->exists();
     }
 
     /**

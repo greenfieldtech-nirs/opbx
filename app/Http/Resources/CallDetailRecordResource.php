@@ -49,6 +49,7 @@ class CallDetailRecordResource extends JsonResource
             'call_end_time' => $this->call_end_time?->toIso8601String(),
             'call_answer_time' => $this->call_answer_time?->toIso8601String(),
             'status' => $this->status,
+            'went_to_voicemail' => $this->went_to_voicemail,
 
             // Routing information
             'domain' => $this->domain,
