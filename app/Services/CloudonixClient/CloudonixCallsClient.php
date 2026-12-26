@@ -508,8 +508,8 @@ class CloudonixCallsClient extends CloudonixBaseClient
     /**
      * Fork a connected call into two sessions, each running its own voice application
      * (POST /calls/{domain}/sessions/{token}/fork). Used for blind transfer of a call the Web Phone
-     * placed. As observed live, `caller` is the voice application for the party that was called
-     * (the session's far end) and `callee` the one for the session's originator (the Web Phone).
+     * placed. As measured live, `caller` is the voice application for the leg of the phone that placed
+     * the call (the session's originator, e.g. the Web Phone) and `callee` the one for the party called.
      *
      * @param  array{cxml?: string, url?: string, method?: string, callback?: string}  $caller
      * @param  array{cxml?: string, url?: string, method?: string, callback?: string}  $callee

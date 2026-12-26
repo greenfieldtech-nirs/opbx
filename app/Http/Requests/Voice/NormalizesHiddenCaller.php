@@ -12,14 +12,18 @@ use App\Services\VoiceRouting\OutboundCallerIdResolver;
  */
 trait NormalizesHiddenCaller
 {
-    private const CALLER_NUMBER_PATTERN = '/^(\+?[1-9]\d{1,14}|\d{1,10})$/';
+    // D: without it `$` also matches before a trailing line break.
+    private const CALLER_NUMBER_PATTERN = '/^(\+?[1-9]\d{1,14}|\d{1,10})$/D';
 
     protected function prepareForValidation(): void
     {
-        $from = $this->input('From');
-
-        if (! is_string($from) || ! preg_match(self::CALLER_NUMBER_PATTERN, $from)) {
+        if (self::callerNumber($this->input('From')) === null) {
             $this->merge(['From' => OutboundCallerIdResolver::NO_CALLER_ID]);
         }
+    }
+
+    private static function callerNumber(mixed $from): ?string
+    {
+        return is_string($from) && preg_match(self::CALLER_NUMBER_PATTERN, $from) ? $from : null;
     }
 }
