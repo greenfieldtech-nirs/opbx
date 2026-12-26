@@ -84,6 +84,8 @@ describe('Extensions voicemail switch', () => {
     const user = await renderPage(extension({ voicemail_enabled: value }));
     await user.click(screen.getByText('1005'));
     expect(voicemail()).toHaveAttribute('aria-checked', String(value));
+    // the edit dialog hands the saved user to the who-can-listen line
+    expect(screen.getByText(/^Assigned to Dana Example\./)).toBeInTheDocument();
     await user.click(save());
     await waitFor(() => expect(updatePayload().voicemail_enabled).toBe(value));
   });
