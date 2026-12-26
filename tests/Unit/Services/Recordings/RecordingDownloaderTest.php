@@ -144,6 +144,8 @@ class RecordingDownloaderTest extends TestCase
 
         try {
             $server->waitUntil(fn (string $type, string $output): bool => str_contains($output, "\n"));
+            // Without an address curl would go to the real host.
+            $this->assertStringStartsWith('127.0.0.1:', $server->getOutput(), $server->getErrorOutput());
             // The real curl handler, pointed at the local server.
             Http::allowStrayRequests();
             Http::globalOptions([
