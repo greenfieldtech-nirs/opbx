@@ -55,6 +55,8 @@ final class RecordingLinkTest extends TestCase
             'empty part' => $plain('moh-segments//1.mp3'),
             'leading slash' => ['%2Fcall-recordings%2F1.mp3', '/call-recordings/1.mp3'],
             'backslash' => ['moh-segments%5C..%5Ccall-recordings%5C1.mp3', 'moh-segments\\..\\call-recordings\\1.mp3'],
+            'percent sign' => ['call-recordings%252F1.mp3', 'call-recordings%2F1.mp3'],
+            'control character' => ['greeting%09.mp3', "greeting\t.mp3"],
         ];
     }
 
@@ -72,15 +74,12 @@ final class RecordingLinkTest extends TestCase
         $this->assertNull(RecordingsController::generateSignedRecordingUrl(self::BASE_URL, $this->organization->id, $signed));
     }
 
-    public function test_twice_encoded_path_stays_a_literal_file_name(): void
+    public function test_signed_link_to_a_missing_file_is_not_found(): void
     {
         Storage::fake('recordings');
         Storage::fake('public');
-        Storage::disk('recordings')->put("{$this->organization->id}/call-recordings/1.mp3", 'audio');
 
-        $response = $this->getSigned('call-recordings%252F1.mp3', 'call-recordings%2F1.mp3');
-
-        $this->assertFalse($response->isSuccessful());
+        $this->getSigned('missing.mp3', 'missing.mp3')->assertNotFound();
     }
 
     /** @return array<string, array{0: string}> */

@@ -519,7 +519,7 @@ class RecordingsController extends Controller
                     'filename' => $filename,
                 ]);
 
-                return response()->json(['error' => 'File not found'], 404);
+                return response('File not found', 404);
             }
 
             // Get MIME type from file extension or default to audio
@@ -591,7 +591,8 @@ class RecordingsController extends Controller
     {
         $parts = explode('/', $path);
 
-        return ! str_contains($path, '\\')
+        // No backslash, percent sign or control character. Invalid UTF-8 does not match 0 either.
+        return preg_match('/[\\\\%\p{C}]/u', $path) === 0
             && array_intersect($parts, ['', '.', '..']) === []
             && (count($parts) === 1 || $parts[0] === 'moh-segments');
     }
