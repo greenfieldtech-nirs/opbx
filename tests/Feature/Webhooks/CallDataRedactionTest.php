@@ -136,6 +136,9 @@ class CallDataRedactionTest extends TestCase
         $this->assertStringContainsString('Received CDR webhook', $this->log);
         $this->assertStringContainsString('processAutoDialerCDR: ENTRY', $this->log);
         $this->assertNothingDropped($this->log);
+        // The profile is not logged, not even the fields that are kept.
+        $this->assertStringNotContainsString('session_profile', $this->log);
+        $this->assertStringNotContainsString('kept-value', $this->log);
 
         $answer = $this->actingAs(User::factory()->for($this->organization)->create(['role' => UserRole::OWNER->value]), 'sanctum')
             ->getJson("/api/v1/call-detail-records/{$cdr->id}?include=raw_cdr")
@@ -192,6 +195,18 @@ class CallDataRedactionTest extends TestCase
         $job = Queue::pushed(ProcessInboundCallJob::class)->sole();
         $this->assertSame(['call_id', 'from_number', 'to_number'], array_keys($job->webhookData));
         $this->assertNothingDropped(serialize($job));
+    }
+
+    public function test_call_initiated_job_error_line_holds_only_the_call_id(): void
+    {
+        (new ProcessInboundCallJob([
+            'call_id' => 'redaction-invalid-call',
+            'from_number' => self::CALLER,
+            'webhook_data' => self::DROPPED_PROFILE,
+        ]))->handle();
+
+        $this->assertStringContainsString("Invalid inbound call webhook data {\"call_id\":\"redaction-invalid-call\"}\n", $this->log);
+        $this->assertNothingDropped($this->log);
     }
 
     public function test_call_record_without_a_session_or_profile_is_accepted(): void
