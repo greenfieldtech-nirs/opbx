@@ -42,21 +42,21 @@ class MailjetDriver extends AbstractEmailDriver
                 ->post($url, $this->buildPayload($message));
 
             if ($response->failed()) {
-                $this->logApiResponse($response, $message->correlationId, true, $message->confidential);
+                $this->logApiResponse($response, $message, true);
 
                 $error = $response->json();
-                $errorMessage = $error['ErrorMessage'] ?? $error['ErrorInfo'] ?? 'Mailjet API error';
-                throw new \Exception($errorMessage, $response->status());
+
+                throw $this->replyError($response, $error['ErrorMessage'] ?? $error['ErrorInfo'] ?? null, 'Mailjet API error');
             }
 
-            $this->logApiResponse($response, $message->correlationId, false, $message->confidential);
+            $this->logApiResponse($response, $message);
 
             $data = $response->json();
             $messageData = $data['Messages'][0] ?? [];
 
             return $this->successResult(
                 $message,
-                (string) ($messageData['To'][0]['MessageID'] ?? ''),
+                $messageData['To'][0]['MessageID'] ?? '',
                 [
                     'mailjet_message_uuid' => $messageData['To'][0]['MessageUUID'] ?? null,
                     'status' => $messageData['Status'] ?? null,
@@ -85,8 +85,8 @@ class MailjetDriver extends AbstractEmailDriver
                         'Name' => $r->name ?? '',
                     ], $message->to),
                     'Subject' => $message->subject,
-                    'TrackOpens' => $this->config['track_opens'] ?? true,
-                    'TrackClicks' => $this->config['track_clicks'] ?? true,
+                    'TrackOpens' => $message->confidential ? 'disabled' : ($this->config['track_opens'] ?? true),
+                    'TrackClicks' => $message->confidential ? 'disabled' : ($this->config['track_clicks'] ?? true),
                 ],
             ],
         ];

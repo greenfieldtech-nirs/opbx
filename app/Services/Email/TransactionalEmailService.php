@@ -86,11 +86,6 @@ class TransactionalEmailService implements TransactionalEmailInterface
      */
     public function sendAsync(EmailMessage $message): string
     {
-        // The queued job stores the whole message and logs its recipient and errors.
-        if ($message->confidential) {
-            throw new EmailException('A confidential message cannot be queued, only sent with send()');
-        }
-
         $job = new Jobs\SendTransactionalEmailJob($message, $this->config);
         $jobId = $message->correlationId ?? (string) Str::uuid();
 
@@ -169,27 +164,12 @@ class TransactionalEmailService implements TransactionalEmailInterface
      */
     private function logSuccess(EmailSendResult $result, EmailMessage $message): void
     {
-        // The provider has the message: throwing here would make the caller send it again.
-        try {
-            EmailLog::create([
-                'correlation_id' => $message->correlationId,
-                'provider' => $result->providerUsed,
-                'driver' => get_class($this->driver),
-                'from_email' => $message->from->email,
-                'to_email' => $message->to[0]->email ?? '',
-                'subject' => $message->subject,
-                'status' => EmailLog::STATUS_SENT,
-                'provider_message_id' => $result->messageId,
-                'metadata' => $result->metadata,
-                'sent_at' => now(),
-            ]);
-        } catch (\Exception $e) {
-            // Class name only: a query error message carries the address and subject.
-            Log::error('Email sent but its email_logs row was not written', [
-                'correlation_id' => $message->correlationId,
-                'error_class' => get_class($e),
-            ]);
-        }
+        $this->writeEmailLog($message, [
+            'provider' => $result->providerUsed,
+            'status' => EmailLog::STATUS_SENT,
+            'provider_message_id' => $result->messageId,
+            'metadata' => $result->metadata,
+        ]);
 
         Log::info('Email sent successfully', [
             'correlation_id' => $message->correlationId,
@@ -203,16 +183,10 @@ class TransactionalEmailService implements TransactionalEmailInterface
      */
     private function logFailure(\Exception $e, EmailMessage $message): void
     {
-        EmailLog::create([
-            'correlation_id' => $message->correlationId,
+        $this->writeEmailLog($message, [
             'provider' => $this->driver->getDriverName(),
-            'driver' => get_class($this->driver),
-            'from_email' => $message->from->email,
-            'to_email' => $message->to[0]->email ?? '',
-            'subject' => $message->subject,
             'status' => EmailLog::STATUS_FAILED,
             'error_message' => $e->getMessage(),
-            'sent_at' => now(),
         ]);
 
         Log::error('Email send failed', [
@@ -220,5 +194,30 @@ class TransactionalEmailService implements TransactionalEmailInterface
             'provider' => $this->driver->getDriverName(),
             'error' => $e->getMessage(),
         ]);
+    }
+
+    /**
+     * Record the outcome of a send. A failed write never changes that outcome: it must not make the
+     * caller send an accepted message again, or replace the driver's exception.
+     */
+    private function writeEmailLog(EmailMessage $message, array $outcome): void
+    {
+        try {
+            EmailLog::create([
+                'correlation_id' => $message->correlationId,
+                'driver' => get_class($this->driver),
+                'from_email' => $message->from->email,
+                'to_email' => $message->to[0]->email ?? '',
+                'subject' => $message->subject,
+                'sent_at' => now(),
+                ...$outcome,
+            ]);
+        } catch (\Exception $e) {
+            // Class name only: a query error message carries the address and subject.
+            Log::error('The email_logs row was not written', [
+                'correlation_id' => $message->correlationId,
+                'error_class' => get_class($e),
+            ]);
+        }
     }
 }

@@ -35,11 +35,18 @@ class SendTransactionalEmailJob implements ShouldQueue
 
     /**
      * Create a new job instance.
+     *
+     * @throws EmailException For a confidential message
      */
     public function __construct(
         public EmailMessage $message,
         public array $config
-    ) {}
+    ) {
+        // The queued job stores the whole message and logs its recipient and errors.
+        if ($message->confidential) {
+            throw new EmailException('A confidential message cannot be queued, only sent with send()');
+        }
+    }
 
     /**
      * Execute the job.

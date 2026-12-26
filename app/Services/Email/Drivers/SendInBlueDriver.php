@@ -44,14 +44,12 @@ class SendInBlueDriver extends AbstractEmailDriver
                 ->post($url, $this->buildPayload($message));
 
             if ($response->failed()) {
-                $this->logApiResponse($response, $message->correlationId, true, $message->confidential);
+                $this->logApiResponse($response, $message, true);
 
-                $error = $response->json();
-                $errorMessage = $error['message'] ?? 'SendInBlue API error';
-                throw new \Exception($errorMessage, $response->status());
+                throw $this->replyError($response, $response->json('message'), 'SendInBlue API error');
             }
 
-            $this->logApiResponse($response, $message->correlationId, false, $message->confidential);
+            $this->logApiResponse($response, $message);
 
             $data = $response->json();
 
@@ -81,8 +79,8 @@ class SendInBlueDriver extends AbstractEmailDriver
                 'name' => $r->name ?? null,
             ], $message->to),
             'subject' => $message->subject,
-            'trackOpens' => $this->config['track_opens'] ?? true,
-            'trackClicks' => $this->config['track_clicks'] ?? true,
+            'trackOpens' => ! $message->confidential && ($this->config['track_opens'] ?? true),
+            'trackClicks' => ! $message->confidential && ($this->config['track_clicks'] ?? true),
         ];
 
         // Remove null values from sender

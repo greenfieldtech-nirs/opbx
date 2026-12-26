@@ -86,19 +86,16 @@ class MailerLiteDriver extends AbstractEmailDriver
                 ]);
 
             if ($campaignResponse->failed()) {
-                $this->logApiResponse($campaignResponse, $message->correlationId, true, $message->confidential);
+                $this->logApiResponse($campaignResponse, $message, true);
 
-                $error = $campaignResponse->json();
-                throw new \Exception(
-                    $error['message'] ?? 'MailerLite campaign creation failed',
-                    $campaignResponse->status()
-                );
+                throw $this->replyError($campaignResponse, $campaignResponse->json('message'), 'MailerLite campaign creation failed');
             }
 
-            $this->logApiResponse($campaignResponse, $message->correlationId, false, $message->confidential);
+            $this->logApiResponse($campaignResponse, $message);
 
             $campaignData = $campaignResponse->json();
             $campaignId = $campaignData['data']['id'] ?? null;
+            $campaignId = is_scalar($campaignId) ? (string) $campaignId : '';
 
             if (! $campaignId) {
                 throw new \Exception('Failed to get campaign ID from MailerLite');
@@ -107,7 +104,7 @@ class MailerLiteDriver extends AbstractEmailDriver
             // Step 2: Schedule/send the campaign immediately
             $sendUrl = "https://connect.mailerlite.com/api/campaigns/{$campaignId}/send";
             // The campaign ID in the URL comes from the provider's reply.
-            $loggedUrl = $message->confidential ? str_replace((string) $campaignId, '{campaign}', $sendUrl) : $sendUrl;
+            $loggedUrl = $message->confidential ? str_replace($campaignId, '{campaign}', $sendUrl) : $sendUrl;
             $this->logApiCall('POST', $loggedUrl, $requestContext);
 
             $sendResponse = Http::withHeaders([
@@ -121,23 +118,19 @@ class MailerLiteDriver extends AbstractEmailDriver
                 ]);
 
             if ($sendResponse->failed()) {
-                $this->logApiResponse($sendResponse, $message->correlationId, true, $message->confidential);
+                $this->logApiResponse($sendResponse, $message, true);
 
                 // Try to cancel the campaign since we couldn't send it
                 $this->cancelCampaign($campaignId);
 
-                $error = $sendResponse->json();
-                throw new \Exception(
-                    $error['message'] ?? 'MailerLite campaign send failed',
-                    $sendResponse->status()
-                );
+                throw $this->replyError($sendResponse, $sendResponse->json('message'), 'MailerLite campaign send failed');
             }
 
-            $this->logApiResponse($sendResponse, $message->correlationId, false, $message->confidential);
+            $this->logApiResponse($sendResponse, $message);
 
             return $this->successResult(
                 $message,
-                (string) $campaignId,
+                $campaignId,
                 [
                     'mailerlite_campaign_id' => $campaignId,
                     'warning' => 'MailerLite is not ideal for transactional emails',

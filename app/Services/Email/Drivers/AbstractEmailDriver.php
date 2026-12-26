@@ -71,8 +71,9 @@ abstract class AbstractEmailDriver implements TransactionalEmailInterface
 
     /**
      * Log an accepted send and build its result. A confidential message keeps nothing from the reply.
+     * The ID comes from the reply, so any JSON type is accepted: the provider has the message.
      */
-    protected function successResult(EmailMessage $message, ?string $messageId, array $metadata, array $logMetadata): EmailSendResult
+    protected function successResult(EmailMessage $message, mixed $messageId, array $metadata, array $logMetadata): EmailSendResult
     {
         if ($message->confidential) {
             $messageId = null;
@@ -81,14 +82,19 @@ abstract class AbstractEmailDriver implements TransactionalEmailInterface
 
         $this->logSend($message, 'sent', $logMetadata);
 
-        // Not EmailSendResult::success(): it refuses a null id, and the provider has the message.
-        return new EmailSendResult(
-            success: true,
+        return EmailSendResult::success(
             providerUsed: $this->getDriverName(),
-            messageId: $messageId,
-            metadata: $metadata,
-            timestamp: now()
+            messageId: is_scalar($messageId) ? (string) $messageId : null,
+            metadata: $metadata
         );
+    }
+
+    /**
+     * The error to raise for a refused request. The reply's error text is used only if it is text.
+     */
+    protected function replyError(Response $response, mixed $error, string $fallback): \Exception
+    {
+        return new \Exception(is_string($error) ? $error : $fallback, $response->status());
     }
 
     /**
@@ -168,15 +174,15 @@ abstract class AbstractEmailDriver implements TransactionalEmailInterface
     /**
      * Log an API response.
      */
-    protected function logApiResponse(Response $response, string $correlationId, bool $isError = false, bool $confidential = false): void
+    protected function logApiResponse(Response $response, EmailMessage $message, bool $isError = false): void
     {
         $payload = [
             'status' => $response->status(),
-            'correlation_id' => $correlationId,
+            'correlation_id' => $message->correlationId,
             'driver' => $this->getDriverName(),
         ];
 
-        if (! $confidential) {
+        if (! $message->confidential) {
             $payload['body'] = $this->formatResponseBody($response, ! $isError);
         }
 
@@ -197,7 +203,7 @@ abstract class AbstractEmailDriver implements TransactionalEmailInterface
         $body = $response->body();
         $decoded = json_decode($body, true);
 
-        if (json_last_error() === JSON_ERROR_NONE) {
+        if (is_array($decoded)) {
             $body = $this->redactPayload($decoded);
         }
 

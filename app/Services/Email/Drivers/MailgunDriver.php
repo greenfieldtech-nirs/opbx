@@ -42,15 +42,12 @@ class MailgunDriver extends AbstractEmailDriver
                 ->post($url, $this->buildPayload($message));
 
             if ($response->failed()) {
-                $this->logApiResponse($response, $message->correlationId, true, $message->confidential);
+                $this->logApiResponse($response, $message, true);
 
-                throw new \Exception(
-                    $response->json('message', 'Mailgun API error'),
-                    $response->status()
-                );
+                throw $this->replyError($response, $response->json('message'), 'Mailgun API error');
             }
 
-            $this->logApiResponse($response, $message->correlationId, false, $message->confidential);
+            $this->logApiResponse($response, $message);
 
             $data = $response->json();
 
@@ -74,8 +71,9 @@ class MailgunDriver extends AbstractEmailDriver
             'from' => $this->formatAddress($message->from),
             'to' => implode(', ', $this->formatAddresses($message->to)),
             'subject' => $message->subject,
-            'o:tracking-opens' => $this->config['track_opens'] ?? true,
-            'o:tracking-clicks' => $this->config['track_clicks'] ?? true,
+            // 'no', not false: a multipart false is sent as an empty string.
+            'o:tracking-opens' => $message->confidential ? 'no' : ($this->config['track_opens'] ?? true),
+            'o:tracking-clicks' => $message->confidential ? 'no' : ($this->config['track_clicks'] ?? true),
         ];
 
         // Content
