@@ -31,7 +31,7 @@ class CdrRequest extends FormRequest
         $session = $this->input('session');
 
         if (is_array($session)) {
-            Arr::forget($session, ['profile.raw-recordings', 'profile.app-call-data']);
+            Arr::forget($session, ['profile.raw-recordings', 'profile.recordings', 'profile.app-call-data']);
             $this->merge(['session' => $session]);
         }
     }

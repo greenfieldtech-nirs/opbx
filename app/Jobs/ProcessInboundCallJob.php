@@ -52,7 +52,7 @@ class ProcessInboundCallJob implements ShouldQueue
 
         if (! $callId || ! $fromNumber || ! $toNumber) {
             Log::error('Invalid inbound call webhook data', [
-                'webhook_data' => $this->webhookData,
+                'call_id' => $callId,
             ]);
 
             return;

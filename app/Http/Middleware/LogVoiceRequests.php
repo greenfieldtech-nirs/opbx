@@ -34,7 +34,7 @@ class LogVoiceRequests
      * Normalised keys that hold a PIN, entered digits, or a recording's address or id (the address opens
      * without a key; `app-call-data` can carry it). The whole value is masked, whatever its length.
      */
-    private const SECRET_KEYS = ['digits', 'pin', 'otp', 'code', 'recordingurl', 'recordingsid', 'rawrecordings', 'appcalldata'];
+    private const SECRET_KEYS = ['digits', 'pin', 'otp', 'code', 'recordingurl', 'recordingsid', 'rawrecordings', 'recordings', 'appcalldata'];
 
     /** Normalised (lowercase, no _ or -) payload keys that always hold a phone number. */
     private const PHONE_KEYS = [

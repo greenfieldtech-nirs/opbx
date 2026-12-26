@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Webhooks;
 
 use App\Enums\UserRole;
+use App\Jobs\ProcessInboundCallJob;
 use App\Models\CallDetailRecord;
 use App\Models\CallLog;
 use App\Models\CloudonixSettings;
@@ -14,6 +15,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -37,6 +39,7 @@ class CallDataRedactionTest extends TestCase
 
     private const DROPPED_PROFILE = [
         'raw-recordings' => ['2026/12/26/dropped-recording-id-0000'],
+        'recordings' => ['dropped-recording-id-0000'],
         'app-call-data' => ['cxml' => 'dropped-cxml', 'recordingStatusCallback' => 'https://example.com/dropped-callback'],
     ];
 
@@ -172,6 +175,23 @@ class CallDataRedactionTest extends TestCase
         $this->assertStringContainsString(self::TOKEN, $this->log);
         $this->assertStringNotContainsString('"payload"', $this->log);
         $this->assertStringNotContainsString(ltrim(self::CALLER, '+'), $this->log);
+    }
+
+    public function test_call_initiated_job_is_queued_without_recording_details(): void
+    {
+        Queue::fake();
+
+        $this->postWebhook('call-initiated', [
+            'call_id' => 'redaction-initiated-call',
+            'from' => self::CALLER,
+            'to' => '+12025550101',
+            'did' => '+12025550101',
+            'SessionData' => ['profile' => self::DROPPED_PROFILE],
+        ] + self::DROPPED_PROFILE);
+
+        $job = Queue::pushed(ProcessInboundCallJob::class)->sole();
+        $this->assertSame(['call_id', 'from_number', 'to_number'], array_keys($job->webhookData));
+        $this->assertNothingDropped(serialize($job));
     }
 
     public function test_call_record_without_a_session_or_profile_is_accepted(): void

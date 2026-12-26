@@ -32,7 +32,7 @@ class SessionUpdateRequest extends FormRequest
         $profile = $this->input('profile');
 
         if (is_array($profile)) {
-            $this->merge(['profile' => Arr::except($profile, ['raw-recordings', 'app-call-data'])]);
+            $this->merge(['profile' => Arr::except($profile, ['raw-recordings', 'recordings', 'app-call-data'])]);
         }
     }
 

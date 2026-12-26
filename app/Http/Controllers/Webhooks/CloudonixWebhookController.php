@@ -129,7 +129,6 @@ class CloudonixWebhookController extends Controller
             'call_id' => $callId,
             'from_number' => $fromNumber,
             'to_number' => $toNumber,
-            'webhook_data' => $request->all(),
         ]);
 
         Log::info('call-initiated: Dispatched async processing job', [
@@ -1009,7 +1008,6 @@ class CloudonixWebhookController extends Controller
             'call_id' => $callId,
             'session_token' => $sessionToken,
             'amd_result' => $amdResult,
-            'session_profile' => $sessionProfile,
         ]);
 
         if (! $sessionToken) {

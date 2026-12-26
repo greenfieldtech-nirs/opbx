@@ -43,6 +43,7 @@ class CallDataRedactionPathsTest extends TestCase
 
     private const DROPPED = [
         'raw-recordings' => ['2026/12/26/dropped-recording-id-0001'],
+        'recordings' => ['dropped-recording-id-0001'],
         'app-call-data' => ['cxml' => 'dropped-cxml', 'recordingStatusCallback' => 'https://example.com/dropped-callback'],
     ];
 
