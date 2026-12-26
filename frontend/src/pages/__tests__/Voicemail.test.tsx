@@ -233,7 +233,10 @@ describe('loading, errors and no access', () => {
 
     api.list.mockRejectedValue(httpError(500));
     await act(() => client.invalidateQueries());
+    // React Query tells the page in a timer: without this turn the page still shows the old result.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
+    expect(client.getQueryState(['voicemail', 'list', 1])?.status).toBe('error');
     expect(screen.queryByText('Failed to load voicemail')).toBeNull();
     expect(screen.getByRole('button', { name: `Stop playing ${label(1)}` })).toBeInTheDocument();
     expect(audios[0].pause).not.toHaveBeenCalled();

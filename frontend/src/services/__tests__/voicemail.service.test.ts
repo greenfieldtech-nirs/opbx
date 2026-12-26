@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import api from '@/services/api';
 import { callerName, voicemailService, type VoicemailMessage } from '@/services/voicemail.service';
+import { storage } from '@/utils/storage';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -26,6 +27,29 @@ describe('voicemailService', () => {
     await voicemailService.remove(42);
     expect(patch).toHaveBeenCalledWith('/voicemail-messages/42', { state: 'new' });
     expect(remove).toHaveBeenCalledWith('/voicemail-messages/42');
+  });
+
+  it('sends the sign-in token with the audio request and logs none of it when the request fails', async () => {
+    storage.setToken('test-token');
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => {}),
+    );
+    const sent: unknown[] = [];
+    const adapter = api.defaults.adapter;
+    api.defaults.adapter = async (config) => {
+      sent.push([config.url, config.headers.Authorization]);
+      // No response: the interceptor's "network error" path, which logs.
+      throw Object.assign(new Error('Network Error'), { config });
+    };
+
+    await expect(voicemailService.audio(42)).rejects.toThrow('Network Error');
+
+    api.defaults.adapter = adapter;
+    storage.clearAll();
+    expect(sent).toEqual([['/voicemail-messages/42/audio', 'Bearer test-token']]);
+    const output = JSON.stringify(logged.flatMap((spy) => spy.mock.calls));
+    expect(output).toContain('Network error');
+    expect(output).not.toMatch(/test-token|voicemail-messages/);
   });
 
   // SR-37: the caller number is untrusted text.
