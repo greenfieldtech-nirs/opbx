@@ -208,6 +208,17 @@ class ApiKeyCoverageTest extends TestCase
         $this->withToken($token)->patchJson("/api/v1/users/{$user->id}/password", [])->assertStatus(403);
     }
 
+    public function test_the_queues_dashboard_link_is_refused_to_a_key_with_every_grant(): void
+    {
+        $token = $this->keyFor(array_map(
+            fn (string $slug): array => ['resource' => $slug, 'level' => 'write'],
+            GrantableResource::slugs(),
+        ));
+
+        $this->withToken($token)->getJson('/api/v1/queues-dashboard/link')->assertStatus(403);
+        $this->withToken($token)->postJson('/api/v1/queues-dashboard/link/regenerate')->assertStatus(403);
+    }
+
     /**
      * Drift guard: every named route in a key-enforced middleware group must
      * resolve to a grantable resource or be explicitly allowlisted as
@@ -215,35 +226,51 @@ class ApiKeyCoverageTest extends TestCase
      */
     public function test_every_key_enforced_route_has_a_scope_decision(): void
     {
-        /** Routes intentionally not grantable to API keys (identity, credentials, platform plumbing). */
-        $nonGrantablePrefixes = [
+        /**
+         * Routes intentionally not grantable to API keys (identity, credentials, platform plumbing).
+         * An entry ending in a dot covers its group; any other entry is one exact route name.
+         */
+        $nonGrantable = [
             'api-keys.',
             'profile.',
             'settings.cloudonix.',
             'webphone.',
+            'voicemail-messages.',
+            'users.password.update',
+            'users.embed-token.show',
+            'users.embed-token.update',
+            'users.embed-token.regenerate',
+            'extensions.password',
+            'extensions.reset-password',
+            'queues-dashboard.link',
+            'queues-dashboard.link.regenerate',
         ];
 
+        $checked = 0;
         $uncovered = [];
         foreach (Route::getRoutes() as $route) {
             $name = $route->getName();
             if ($name === null) {
                 continue;
             }
-            $middleware = $route->gatherMiddleware();
+            // Resolved, because routes name the middleware by its alias.
+            $middleware = app('router')->gatherRouteMiddleware($route);
             if (! in_array(EnforceApiKeyScope::class, $middleware, true)) {
                 continue;
             }
+            $checked++;
             if (GrantableResource::fromRouteName($name) !== null) {
                 continue;
             }
-            foreach ($nonGrantablePrefixes as $prefix) {
-                if ($name === rtrim($prefix, '.') || str_starts_with($name, $prefix)) {
+            foreach ($nonGrantable as $entry) {
+                if ($name === $entry || (str_ends_with($entry, '.') && str_starts_with($name, $entry))) {
                     continue 2;
                 }
             }
             $uncovered[] = $name;
         }
 
+        $this->assertGreaterThan(0, $checked, 'No key-enforced route was found, so nothing was checked.');
         $this->assertSame([], $uncovered, 'Key-enforced routes without a scope decision: '.implode(', ', $uncovered));
     }
 }
