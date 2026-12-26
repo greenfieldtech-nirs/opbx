@@ -572,6 +572,42 @@ final class RecordedNoticeTest extends TestCase
         $this->assertStringContainsString('not saved: '.QueryException::class, implode("\n", $this->logged));
     }
 
+    public function test_audio_that_cannot_be_removed_stays_named_on_the_unavailable_message(): void
+    {
+        Http::fake(['*' => fn () => Http::response('audio')]);
+        $disk = $this->createStub(FilesystemAdapter::class);
+        $disk->method('put')->willReturn(true);
+        $disk->method('delete')->willReturn(false);
+        Storage::set('recordings', $disk);
+        $this->notice($this->missedCall());
+        DB::connection()->beforeExecuting(function (string $query): void {
+            if (str_contains($query, '`mime_type` = ?')) {
+                throw new QueryException('mysql', $query, [], new PDOException('gone'));
+            }
+        });
+
+        $this->work(3);
+
+        $message = $this->message();
+        $this->assertSame([VoicemailStatus::UNAVAILABLE, $this->path_($message)], [$message->status, $message->storage_path]);
+    }
+
+    public function test_an_empty_recording_whose_audio_cannot_be_removed_is_hidden_and_kept_for_the_cleanup(): void
+    {
+        Http::fake(['*' => Http::response('')]);
+        $disk = $this->createStub(FilesystemAdapter::class);
+        $disk->method('delete')->willReturn(false);
+        Storage::set('recordings', $disk);
+
+        $this->notice($this->missedCall());
+        $this->work();
+
+        $message = VoicemailMessage::withoutGlobalScopes()->withTrashed()->sole();
+        $this->assertTrue($message->trashed());
+        $this->assertSame([$this->path_($message), null], [$message->storage_path, $message->source_url]);
+        $this->assertSame([], $this->listed());
+    }
+
     public function test_a_database_error_on_the_notice_keeps_the_address_out_of_the_log(): void
     {
         $url = $this->missedCall();
