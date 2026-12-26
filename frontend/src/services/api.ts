@@ -6,6 +6,7 @@
 
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { storage } from '@/utils/storage';
+import { saveReturnTo } from '@/utils/returnTo';
 import type { APIError } from '@/types';
 import logger from '@/utils/logger';
 
@@ -90,6 +91,7 @@ api.interceptors.response.use(
       storage.clearAll();
       // Redirect to login if not already there (respect /ui basename)
       if (!window.location.pathname.includes('/login')) {
+        saveReturnTo(window.location);
         window.location.href = '/ui/login';
       }
     }

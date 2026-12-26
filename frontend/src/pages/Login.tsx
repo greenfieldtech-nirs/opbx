@@ -6,7 +6,7 @@
  */
 
 import {useState, useEffect} from 'react';
-import {useNavigate} from 'react-router-dom';
+import {useLocation, useNavigate} from 'react-router-dom';
 import {useForm} from 'react-hook-form';
 import {zodResolver} from '@hookform/resolvers/zod';
 import {z} from 'zod';
@@ -21,6 +21,8 @@ import {Checkbox} from '@/components/ui/checkbox';
 import {AuroraBackgroundProvider} from '@nauverse/react-aurora-background';
 import {SocialAuthButtons} from '@/components/Auth/SocialAuthButtons';
 import { OpbxLogo } from '@/components/OpbxLogo';
+import {clearReturnTo, readReturnTo, saveReturnTo} from '@/utils/returnTo';
+import {storage} from '@/utils/storage';
 
 // Form validation schema
 const loginSchema = z.object({
@@ -35,13 +37,29 @@ export default function Login() {
     const [rememberMe, setRememberMe] = useState(false);
     const {login, isAuthenticated, isLoading: authLoading} = useAuth();
     const navigate = useNavigate();
+    const {state} = useLocation();
 
-    // Redirect to dashboard if already authenticated
+    // Held in state: both navigations below must end at the same target.
+    const [target] = useState(() => {
+        if (state?.from) {
+            saveReturnTo(state.from);
+        }
+        return readReturnTo();
+    });
+
+    // Leaving this page with a session means the user arrived, so the target is used up.
+    useEffect(() => () => {
+        if (storage.getToken()) {
+            clearReturnTo();
+        }
+    }, []);
+
+    // Leave the sign-in page if already authenticated
     useEffect(() => {
         if (!authLoading && isAuthenticated) {
-            navigate('/ui/dashboard', {replace: true});
+            navigate(target, {replace: true});
         }
-    }, [isAuthenticated, authLoading, navigate]);
+    }, [isAuthenticated, authLoading, navigate, target]);
 
     const {
         register,
@@ -55,7 +73,7 @@ export default function Login() {
         setIsLoading(true);
 
         try {
-            await login({ ...(data as LoginRequest), remember: rememberMe }, () => navigate('/ui/dashboard'));
+            await login({ ...(data as LoginRequest), remember: rememberMe }, () => navigate(target));
             try {
                 toast.success('Login successful!');
             } catch {
