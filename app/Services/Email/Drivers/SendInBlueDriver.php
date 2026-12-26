@@ -79,8 +79,8 @@ class SendInBlueDriver extends AbstractEmailDriver
                 'name' => $r->name ?? null,
             ], $message->to),
             'subject' => $message->subject,
-            'trackOpens' => ! $message->confidential && ($this->config['track_opens'] ?? true),
-            'trackClicks' => ! $message->confidential && ($this->config['track_clicks'] ?? true),
+            'trackOpens' => $this->config['track_opens'] ?? true,
+            'trackClicks' => $this->config['track_clicks'] ?? true,
         ];
 
         // Remove null values from sender

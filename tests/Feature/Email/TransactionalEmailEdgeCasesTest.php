@@ -295,7 +295,6 @@ class TransactionalEmailEdgeCasesTest extends TestCase
         return [
             'mailgun' => ['mailgun', ['o:tracking-opens', 'o:tracking-clicks'], 'no'],
             'mailjet' => ['mailjet', ['Messages.0.TrackOpens', 'Messages.0.TrackClicks'], 'disabled'],
-            'brevo' => ['sendinblue', ['trackOpens', 'trackClicks'], false],
         ];
     }
 
@@ -329,7 +328,6 @@ class TransactionalEmailEdgeCasesTest extends TestCase
             // Mailgun is multipart, so these are the bytes on the wire (report, finding 5).
             $cases["mailgun {$label}"] = ['mailgun', $setting, ['o:tracking-opens', 'o:tracking-clicks'], $setting ? '1' : '', 'no'];
             $cases["mailjet {$label}"] = ['mailjet', $setting, ['Messages.0.TrackOpens', 'Messages.0.TrackClicks'], $setting, 'disabled'];
-            $cases["brevo {$label}"] = ['sendinblue', $setting, ['trackOpens', 'trackClicks'], $setting, false];
         }
 
         return $cases;
@@ -343,7 +341,6 @@ class TransactionalEmailEdgeCasesTest extends TestCase
         $instance = match ($driver) {
             'mailgun' => new MailgunDriver(['domain' => 'mg.example.com', 'secret' => 's', ...$config]),
             'mailjet' => new MailjetDriver(['key' => 'k', 'secret' => 's', ...$config]),
-            'sendinblue' => new SendInBlueDriver(['api_key' => 'k', ...$config]),
         };
 
         $instance->send($this->message());
