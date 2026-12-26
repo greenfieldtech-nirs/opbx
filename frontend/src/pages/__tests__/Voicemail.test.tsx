@@ -308,6 +308,31 @@ describe('playing', () => {
     expect(screen.getByRole('button', { name: `Stop playing ${label(1)}` })).toBeInTheDocument();
   });
 
+  it('stops the audio on leaving the page', async () => {
+    serve([message(1)]);
+    const view = renderPage();
+    fireEvent.click(await button(`Play ${label(1)}`));
+    await button(`Stop playing ${label(1)}`);
+
+    view.unmount();
+
+    expect(audios[0].pause).toHaveBeenCalled();
+  });
+
+  it('does not start a download that finishes after leaving the page', async () => {
+    serve([message(1)]);
+    let finish!: (blob: Blob) => void;
+    api.audio.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const view = renderPage();
+    fireEvent.click(await button(`Play ${label(1)}`));
+
+    view.unmount();
+    await act(async () => finish(new Blob(['late'])));
+
+    expect(audios).toHaveLength(0);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
   it.each([
     [409, 'The audio of this message is not available.'],
     [404, 'This message is not available.'],
