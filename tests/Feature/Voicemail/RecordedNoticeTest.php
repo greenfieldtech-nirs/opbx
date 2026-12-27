@@ -6,6 +6,7 @@ namespace Tests\Feature\Voicemail;
 
 use App\Enums\ExtensionType;
 use App\Enums\VoicemailStatus;
+use App\Jobs\DownloadVoicemailJob;
 use App\Models\CloudonixSettings;
 use App\Models\Extension;
 use App\Models\Organization;
@@ -111,10 +112,18 @@ final class RecordedNoticeTest extends TestCase
         return substr($url, strlen(self::BASE_URL));
     }
 
-    /** The notice as Cloudonix sends it: a form body, every field repeated in the query. */
+    /** The notice as Cloudonix sends it: a JSON body, every field repeated in the query. */
     private function notice(string $url, array $changes = [], array $headers = []): TestResponse
     {
-        $body = array_filter($changes + [
+        $body = $this->noticeBody($changes);
+
+        return $this->postJson($this->path($url).'&'.http_build_query($body), $body, $headers);
+    }
+
+    /** @return array<string, mixed> */
+    private function noticeBody(array $changes = []): array
+    {
+        return array_filter($changes + [
             'AccountSid' => 'AC-1',
             'CallSid' => 'CA-session-1',
             'RecordingChannels' => '1',
@@ -126,8 +135,30 @@ final class RecordedNoticeTest extends TestCase
             'RecordingUrl' => self::ADDRESS,
             'Session' => 'session-1',
         ], fn (mixed $value): bool => $value !== null);
+    }
 
-        return $this->post($this->path($url).'&'.http_build_query($body), $body, $headers);
+    private function downloadJobs(): int
+    {
+        return DB::table('jobs')->where('payload', 'like', '%DownloadVoicemailJob%')->count();
+    }
+
+    /** Fakes the recording and the email provider; counts the emails in $emails. */
+    private function fakeRecordingAndEmail(int &$emails, int $recordingStatus = 200): void
+    {
+        config([
+            'services.transactional_email.provider' => 'mailgun',
+            'services.transactional_email.providers.mailgun.enabled' => true,
+            'services.transactional_email.providers.mailgun.domain' => 'mail.example.com',
+            'services.transactional_email.providers.mailgun.secret' => 'test-secret',
+        ]);
+        Http::fake([
+            'api.mailgun.net/*' => function () use (&$emails) {
+                $emails++;
+
+                return Http::response([]);
+            },
+            '*' => fn () => Http::response('audio', $recordingStatus),
+        ]);
     }
 
     private function work(int $times = 1): void
@@ -236,9 +267,117 @@ final class RecordedNoticeTest extends TestCase
         $this->work();
         $this->notice($url);
 
-        $this->assertSame(0, DB::table('jobs')->count());
+        $this->assertSame(0, $this->downloadJobs());
         $this->assertSame(VoicemailStatus::AVAILABLE, $this->message()->status);
         Http::assertSentCount(1);
+    }
+
+    public function test_a_repeated_notice_gives_one_email(): void
+    {
+        $emails = 0;
+        $this->fakeRecordingAndEmail($emails);
+        $url = $this->missedCall();
+
+        $this->notice($url);
+        $this->notice($url);
+        $this->work();
+        $this->notice($url);
+        $this->work(3);
+
+        $this->assertSame(1, $emails);
+    }
+
+    public function test_every_download_attempt_failed_gives_one_email(): void
+    {
+        $emails = 0;
+        $this->fakeRecordingAndEmail($emails, 500);
+
+        $this->notice($this->missedCall());
+        $this->work(2);
+        $this->assertSame(0, $emails);
+        $this->work(3);
+
+        $this->assertSame(VoicemailStatus::UNAVAILABLE, $this->message()->status);
+        $this->assertSame(1, $emails);
+    }
+
+    public function test_a_run_again_on_a_settled_message_only_repeats_the_email(): void
+    {
+        $emails = 0;
+        $this->fakeRecordingAndEmail($emails);
+        $this->notice($this->missedCall());
+        $this->work();
+        DB::table('jobs')->delete();
+
+        DownloadVoicemailJob::dispatch($this->message()->id);
+        $this->work(2);
+
+        $this->assertSame(1, $emails);
+        Http::assertSentCount(2);
+    }
+
+    public function test_a_retry_that_works_logs_no_error(): void
+    {
+        $attempts = 0;
+        Http::fake(['*' => function () use (&$attempts) {
+            return ++$attempts === 1 ? Http::response('', 500) : Http::response('audio');
+        }]);
+        $errors = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$errors): void {
+            if ($event->level === 'error') {
+                $errors[] = $event->message;
+            }
+        });
+
+        $this->notice($this->missedCall());
+        $this->work(2);
+
+        $this->assertSame(VoicemailStatus::AVAILABLE, $this->message()->status);
+        $this->assertSame([], $errors);
+    }
+
+    public function test_an_extension_deleted_before_a_retry_takes_the_stored_file_with_it(): void
+    {
+        Http::fake(['*' => fn () => Http::response('audio')]);
+        $this->notice($this->missedCall());
+        DB::connection()->beforeExecuting(function (string $query): void {
+            if (str_contains($query, '`mime_type` = ?')) {
+                throw new QueryException('mysql', $query, [], new PDOException('gone'));
+            }
+        });
+        $this->work();
+        $this->assertCount(1, $this->files());
+        $this->extension->delete();
+
+        $this->work();
+
+        $this->assertSame([], $this->files());
+        $this->assertNull($this->message()->storage_path);
+    }
+
+    public function test_an_empty_answer_leaves_a_message_another_run_stored(): void
+    {
+        Http::fake(['*' => function () {
+            $message = $this->message();
+            Storage::disk('recordings')->put($this->path_($message), 'audio');
+            $message->update(['status' => VoicemailStatus::AVAILABLE, 'storage_path' => $this->path_($message)]);
+
+            return Http::response('');
+        }]);
+
+        $this->notice($this->missedCall());
+        $this->work();
+
+        $this->assertSame([$this->path_($this->message())], $this->files());
+    }
+
+    public function test_a_form_body_is_accepted_too(): void
+    {
+        $url = $this->missedCall();
+
+        $this->post($this->path($url), $this->noticeBody())->assertOk();
+
+        $this->assertSame(VoicemailStatus::PENDING, $this->message()->status);
     }
 
     public function test_a_record_action_changes_nothing_before_or_after_the_notice(): void
@@ -257,7 +396,7 @@ final class RecordedNoticeTest extends TestCase
         $this->notice($url, $action + ['RecordingUrl' => 'https://api.cloudonix.io/recordings/other']);
 
         $this->assertSame($stored, $this->message()->getRawOriginal());
-        $this->assertSame(0, DB::table('jobs')->count());
+        $this->assertSame(0, $this->downloadJobs());
     }
 
     /** @return array<string, array{array<string, mixed>}> */
@@ -286,7 +425,7 @@ final class RecordedNoticeTest extends TestCase
         ], fn (mixed $value): bool => $value !== null);
 
         // Without the query copies: the long address would not fit in a request line.
-        $this->post($this->path($url), $body)->assertOk();
+        $this->postJson($this->path($url), $body)->assertOk();
 
         $this->assertSame(VoicemailStatus::RECORDING, $this->message()->status);
         $this->assertSame(0, DB::table('jobs')->count());
@@ -431,7 +570,7 @@ final class RecordedNoticeTest extends TestCase
         $this->work();
 
         $this->assertSame([VoicemailStatus::UNAVAILABLE, null], [$this->message()->status, $this->message()->source_url]);
-        $this->assertSame(0, DB::table('jobs')->count() + DB::table('failed_jobs')->count());
+        $this->assertSame(0, $this->downloadJobs() + DB::table('failed_jobs')->count());
         Http::assertNothingSent();
     }
 
