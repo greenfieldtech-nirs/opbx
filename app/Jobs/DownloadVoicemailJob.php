@@ -43,11 +43,18 @@ class DownloadVoicemailJob implements ShouldQueue
         $message = $this->database(fn (): ?VoicemailMessage => $this->query()->first());
 
         if ($message?->status !== VoicemailStatus::PENDING) {
+            // A run again on a settled message only repeats its email (ADR-0008 decision 1).
+            if ($message !== null && $message->status !== VoicemailStatus::RECORDING && $message->email_settled_at === null) {
+                SendVoicemailEmailJob::dispatch($this->messageId);
+            }
+
             return;
         }
 
         if ($this->isDeleted($message)) {
-            $this->database(fn (): int => $this->query()->update(['source_url' => null]));
+            // An earlier attempt may have stored a file.
+            $leftOver = $this->removeStoredAudio($this->target($message));
+            $this->database(fn (): int => $this->query()->update(['source_url' => null, 'storage_path' => $leftOver]));
 
             return;
         }
@@ -67,12 +74,19 @@ class DownloadVoicemailJob implements ShouldQueue
                 'error' => $e->getMessage(),
             ]);
 
-            throw $e;
+            // Thrown only on the last attempt: the worker reports every throw as an error.
+            if ($this->attempts() >= $this->tries) {
+                throw $e;
+            }
+
+            $this->release($this->backoff[$this->attempts() - 1]);
+
+            return;
         }
 
         if ($file === null) {
             Log::warning('DownloadVoicemailJob: empty recording, no message kept', ['voicemail_message_id' => $this->messageId]);
-            $this->database(fn () => $this->drop($target));
+            $this->database(fn () => DB::transaction(fn () => $this->drop($target)));
 
             return;
         }
@@ -92,8 +106,8 @@ class DownloadVoicemailJob implements ShouldQueue
             'error' => $exception::class,
         ]);
 
-        $this->database(function (): void {
-            $message = $this->query()->first();
+        $this->database(fn () => DB::transaction(function (): void {
+            $message = $this->query()->lockForUpdate()->first();
 
             if ($message?->status !== VoicemailStatus::PENDING) {
                 return;
@@ -102,7 +116,7 @@ class DownloadVoicemailJob implements ShouldQueue
             $leftOver = $this->removeStoredAudio($this->target($message));
 
             $this->settle(VoicemailStatus::UNAVAILABLE, ['storage_path' => $leftOver]);
-        });
+        }));
     }
 
     /**
@@ -110,6 +124,13 @@ class DownloadVoicemailJob implements ShouldQueue
      */
     private function drop(string $target): void
     {
+        $message = $this->query()->lockForUpdate()->first();
+
+        // Settled meanwhile by another run: its audio stays.
+        if ($message !== null && $message->status !== VoicemailStatus::PENDING) {
+            return;
+        }
+
         $leftOver = $this->removeStoredAudio($target);
 
         if ($leftOver === null) {
@@ -165,7 +186,8 @@ class DownloadVoicemailJob implements ShouldQueue
             ->update($attributes + ['status' => $status, 'source_url' => null]);
 
         if ($changed === 1) {
-            // T-110 dispatches the email here, after commit: one caller holds a transaction.
+            SendVoicemailEmailJob::dispatch($this->messageId)->afterCommit();
+
             Log::info('DownloadVoicemailJob: message settled', [
                 'voicemail_message_id' => $this->messageId,
                 'status' => $status->value,
