@@ -1011,6 +1011,8 @@ def voicemail():
         found = wait(new, 60, 'no new message was listed within 60 seconds')
         check(len(found) == 1, f'{len(found)} new messages instead of one')
         message = found[0]
+        # Before any other check: a failure deletes the message, and a message not yet sent is then never emailed.
+        attempts = emailed(message['id']) if address else None
         check(message['caller_number'] == '1004', 'the message does not name 1004 as the caller')
         check(message['state'] == 'new' and message['audio_available'], f'the message is "{message["state"]}", audio available: {message["audio_available"]}')
         check(6 <= message['duration_seconds'] <= 20, f'the message is {message["duration_seconds"]} seconds long')
@@ -1026,7 +1028,7 @@ def voicemail():
              'the call record is not marked as voicemail')
         note = 'no email, 1005 had no user'
         if address:
-            note = f'email handed to {provider} at attempt {emailed(message["id"])}; arrival and attachment are checked by a person'
+            note = f'email handed to {provider} at attempt {attempts}; arrival and attachment are checked by a person'
         leaks = len(AUDIO_ADDRESS.findall(logs_since(log_start, started)))
         check(not leaks, f'the logs hold {leaks} audio addresses, RecordingSids or signatures')
         return f'message of {message["duration_seconds"]} s, {note}'

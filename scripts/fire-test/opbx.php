@@ -45,7 +45,7 @@ if ($app->environment('production')) {
 const PHONE_ROLES = ['1004' => 'pbx_user', '1005' => 'pbx_user', '1008' => 'supervisor', '1009' => 'pbx_user'];
 /** A voicemail switch left on would change what a missed call does, so a run starts with all of them off. */
 const VOICEMAIL_PHONES = ['1004', '1005', '1008', '1009', '2001'];
-const RESTORE_FILE =__DIR__.'/../../storage/app/fire-test-restore.json';
+const RESTORE_FILE = __DIR__.'/../../storage/app/fire-test-restore.json';
 
 [, $command, $a, $b, $c] = $argv + [null, '', '', '', ''];
 $org = (int) CloudonixSettings::withoutGlobalScopes()->where('domain_name', getenv('SIP_DOMAIN'))->value('organization_id');
@@ -73,6 +73,10 @@ $change = function (string $name, mixed $value) use ($org, $extensionId): void {
 };
 
 $cleanup = function () use ($org, $change): void {
+    // Linking a temporary user gives it the mailbox's unassigned messages: take them back before it is deleted.
+    DB::table('voicemail_messages')->where('organization_id', $org)
+        ->whereIn('left_for_user_id', User::where('organization_id', $org)->where('name', 'like', 'FIRE %')->pluck('id'))
+        ->update(['left_for_user_id' => null]);
     if (is_file(RESTORE_FILE)) {
         foreach (json_decode(file_get_contents(RESTORE_FILE), true) as $name => $value) {
             $change($name, $value);
