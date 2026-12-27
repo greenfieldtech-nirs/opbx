@@ -108,17 +108,17 @@ class VoicemailMessageTest extends TestCase
         $this->assertDatabaseHas('voicemail_messages', ['id' => $message->id, 'left_for_user_id' => $user->id]);
     }
 
-    public function test_deleting_the_extension_keeps_the_row_without_an_extension(): void
+    public function test_deleting_the_extension_soft_deletes_the_row_without_an_extension(): void
     {
         $message = VoicemailMessage::factory()->create(['left_for_user_id' => 7]);
 
         OrganizationScope::bypass(fn () => Extension::findOrFail($message->extension_id)->delete());
 
-        $this->assertDatabaseHas('voicemail_messages', [
+        // The row stays until voicemail:cleanup has removed its audio.
+        $this->assertSoftDeleted('voicemail_messages', [
             'id' => $message->id,
             'extension_id' => null,
             'left_for_user_id' => 7,
-            'deleted_at' => null,
         ]);
     }
 

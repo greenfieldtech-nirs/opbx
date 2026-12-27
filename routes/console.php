@@ -67,6 +67,13 @@ Schedule::command('recordings:expire')
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/cdr-tier.log'));
 
+// Voicemail: finish deletions, apply VOICEMAIL_RETENTION_DAYS, restart stuck downloads.
+Schedule::command('voicemail:cleanup')
+    ->hourly()
+    ->withoutOverlapping(60)
+    ->onOneServer()
+    ->appendOutputTo(storage_path('logs/voicemail-cleanup.log'));
+
 // Auto Dialer campaign scheduler - checks for campaigns that should auto-start
 // Runs every minute to process scheduled campaigns
 Schedule::command('auto-dialer:check-campaigns')

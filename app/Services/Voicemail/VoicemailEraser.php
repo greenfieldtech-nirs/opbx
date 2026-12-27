@@ -18,8 +18,15 @@ class VoicemailEraser
     {
         $message->delete();
 
-        // The disk returns false instead of throwing. The row then stays, so the cleanup can try again.
-        if ($message->storage_path !== null && ! Storage::disk('recordings')->delete($message->storage_path)) {
+        // Both names too: a download can store a file and fail to save its path on the row.
+        $name = "{$message->organization_id}/voicemail/{$message->id}";
+        $paths = array_unique(array_filter(["{$name}.wav", "{$name}.mp3", $message->storage_path]));
+        $disk = Storage::disk('recordings');
+        // A missing file counts as deleted. The disk returns false instead of throwing.
+        $left = array_filter($paths, fn (string $path): bool => ! $disk->delete($path));
+
+        if ($left !== []) {
+            // The row stays, so the cleanup can try again.
             Log::warning('Voicemail audio could not be removed', ['voicemail_message_id' => $message->id]);
 
             return;

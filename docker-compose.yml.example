@@ -91,6 +91,7 @@ services:
       - MINIO_USE_PATH_STYLE=true
       - STORAGE_WAIT_TIMEOUT=${STORAGE_WAIT_TIMEOUT:-120}  # seconds storage:initialize waits for SeaweedFS at start
       - MCP_PORT=${MCP_PORT:-8080}
+      - VOICEMAIL_RETENTION_DAYS=${VOICEMAIL_RETENTION_DAYS:-}
       # Auto Dialer Worker authentication (must match DIALER_WORKER_API_TOKEN env var)
       - DIALER_WORKER_API_TOKEN=${DIALER_WORKER_API_TOKEN:?set DIALER_WORKER_API_TOKEN}
     depends_on:
@@ -285,6 +286,7 @@ services:
       - ./:/var/www/html
     environment:
       - OPCACHE_VALIDATE_TIMESTAMPS=${OPCACHE_VALIDATE_TIMESTAMPS:-1}
+      - VOICEMAIL_RETENTION_DAYS=${VOICEMAIL_RETENTION_DAYS:-}
       # Structured JSON logs to stdout for the optional log stack (alloy/loki).
       - LOG_STACK=${OPBX_LOG_STACK:-single,json}
       - APP_ENV=${APP_ENV:-production}
