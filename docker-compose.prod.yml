@@ -13,6 +13,10 @@
 
 services:
   frontend:
+    # Own image name: the dev build (Dockerfile.dev) is tagged opbx-frontend too, and
+    # `up -d` (no --build) reuses whatever image has that name. Running the dev image
+    # with the nginx command below fails ("nginx: not found") and restarts forever.
+    image: opbx-frontend-prod
     build:
       context: ./frontend
       # Production multi-stage build: `npm run build` then nginx serving dist/.
@@ -27,9 +31,9 @@ services:
         VITE_WS_PORT: ${VITE_WS_PORT:-443}
         VITE_WS_SCHEME: ${VITE_WS_SCHEME:-https}
     # The production image is a self-contained static nginx on port 80.
-    # `!reset` drops the values inherited from the base compose file (Compose
-    # spec override tag) so no dev-only settings leak into production.
-    expose: !reset
+    # `!override` replaces the values inherited from the base compose file
+    # (`!reset` would discard the list given here too).
+    expose: !override
       - "80"
     # The base file publishes the Vite dev port (3000); the static image listens
     # on 80 and is reached only through the nginx reverse proxy.
