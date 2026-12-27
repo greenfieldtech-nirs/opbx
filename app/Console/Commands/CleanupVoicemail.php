@@ -106,14 +106,17 @@ class CleanupVoicemail extends Command
         $dayAgo = now()->subDay();
 
         foreach ($unsent->lazyById() as $message) {
-            if ($message->created_at->gt($dayAgo)) {
-                SendVoicemailEmailJob::dispatch($message->id);
+            if ($message->created_at->lte($dayAgo)) {
+                $message->update(['email_settled_at' => now()]);
+                Log::warning('voicemail:cleanup: email given up', ['voicemail_message_id' => $message->id]);
 
                 continue;
             }
 
-            $message->update(['email_settled_at' => now()]);
-            Log::warning('voicemail:cleanup: email given up', ['voicemail_message_id' => $message->id]);
+            // Every attempt and rate-limit wait updates the row: that job is not lost.
+            if ($message->updated_at->lt(now()->subHour())) {
+                SendVoicemailEmailJob::dispatch($message->id);
+            }
         }
     }
 

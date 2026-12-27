@@ -253,12 +253,13 @@ class VoicemailCleanupTest extends TestCase
     public function test_a_lost_email_is_queued_again_from_one_hour_to_one_day(): void
     {
         $this->freezeSecond();
-        $unsent = ['email_settled_at' => null];
+        // Untouched for long enough, so that each row is in or out for its own reason.
+        $unsent = ['email_settled_at' => null, 'updated_at' => now()->subHours(2)];
         $this->message($unsent + ['created_at' => now()->subHour()]);
         $first = $this->message($unsent + ['created_at' => now()->subHour()->subSecond()]);
         $last = $this->message(['created_at' => now()->subDay()->addSecond()] + $unsent, ['unavailable']);
         $this->message($unsent + ['created_at' => now()->subHours(2), 'deleted_at' => now()]);
-        $this->message(['created_at' => now()->subHours(2)]);
+        $this->message(['created_at' => now()->subHours(2), 'updated_at' => now()->subHours(2)]);
         $this->message($unsent + ['created_at' => now()->subHours(2)], ['recording']);
         $this->message($unsent + ['created_at' => now()->subHours(2)], ['pending']);
 
@@ -271,10 +272,25 @@ class VoicemailCleanupTest extends TestCase
         }
     }
 
+    /** Its job sends or waits: a copy now could use up the remaining attempts within minutes. */
+    public function test_a_recently_updated_message_is_not_queued_again(): void
+    {
+        $this->message([
+            'email_settled_at' => null,
+            'created_at' => now()->subHours(2),
+            'updated_at' => now()->subMinutes(10),
+        ]);
+
+        $this->cleanup();
+
+        Queue::assertNotPushed(SendVoicemailEmailJob::class);
+    }
+
     public function test_a_message_unsettled_after_a_day_gets_no_email_and_one_log_line(): void
     {
         $this->freezeSecond();
-        $message = $this->message(['email_settled_at' => null, 'created_at' => now()->subDay()]);
+        // Recently updated: that delays a new copy, never the giving up.
+        $message = $this->message(['email_settled_at' => null, 'created_at' => now()->subDay(), 'updated_at' => now()->subMinute()]);
         Log::spy();
 
         $this->cleanup();
@@ -294,6 +310,7 @@ class VoicemailCleanupTest extends TestCase
             'left_for_user_id' => $user->id,
             'email_settled_at' => null,
             'created_at' => now()->subHours(2),
+            'updated_at' => now()->subHours(2),
         ]);
         $this->mock(ProviderConfigurationValidator::class)->shouldReceive('hasAnyProvider')->andReturnTrue();
         $email = $this->mock(TransactionalEmailInterface::class);
