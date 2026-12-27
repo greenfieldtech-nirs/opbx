@@ -91,7 +91,8 @@ class LogVoiceRequests
         $masked = [];
         foreach ($values as $key => $value) {
             $name = strtolower(str_replace(['_', '-'], '', (string) $key));
-            $keyIsSecret = $secret || in_array($name, self::SECRET_KEYS, true);
+            // As text, SessionData cannot be masked key by key, and it may hold a recording's address.
+            $keyIsSecret = $secret || in_array($name, self::SECRET_KEYS, true) || ($name === 'sessiondata' && is_string($value));
             $keyIsReadable = $readable || $this->isIdOrExtensionKey((string) $key, $name);
 
             // The secret arms come first: nothing under a secret key stays readable, call ids included.

@@ -7,7 +7,10 @@ namespace App\Http\Controllers\Webhooks;
 use App\Enums\ExtensionType;
 use App\Enums\VoicemailStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\VerifyCloudonixSignature;
 use App\Http\Requests\Voice\NormalizesHiddenCaller;
+use App\Jobs\DownloadVoicemailJob;
+use App\Models\CloudonixSettings;
 use App\Models\Extension;
 use App\Models\VoicemailMessage;
 use App\Scopes\OrganizationScope;
@@ -34,6 +37,9 @@ final class VoicemailWebhookController extends Controller
 
     /** The width of voicemail_messages.session_token. */
     private const MAX_SESSION_TOKEN_LENGTH = 191;
+
+    /** What voicemail_messages.source_url (TEXT) holds. */
+    private const MAX_ADDRESS_BYTES = 65535;
 
     public function __construct(private readonly VoicemailCallbackUrl $urls) {}
 
@@ -84,11 +90,74 @@ final class VoicemailWebhookController extends Controller
     }
 
     /**
-     * The Record verb's action and status callback. Stores nothing yet.
+     * The Record verb's action and status callback. Only the notice of a completed recording stores anything.
      */
-    public function recorded(): Response
+    public function recorded(Request $request, VerifyCloudonixSignature $bearer): Response
     {
+        $context = $this->urls->verify(VoicemailCallbackUrl::PURPOSE_RECORDED, $request->query('sd'), $request->query('sig'));
+
+        if ($context === null) {
+            Log::warning('VoicemailWebhookController: invalid or expired recorded signature');
+
+            return $this->hangup();
+        }
+
+        // The key is compared only when one is sent; without it the signature stands alone (SR-34).
+        if ($request->headers->has('Authorization')) {
+            $settings = CloudonixSettings::forOrganization($context['organization_id']);
+
+            if ($settings === null || ! $bearer->authenticateRequest($request, $settings)['success']) {
+                Log::warning('VoicemailWebhookController: wrong key on a recorded notice', ['organization_id' => $context['organization_id']]);
+
+                return $this->hangup()->setStatusCode(401);
+            }
+        }
+
+        // The body only: Cloudonix repeats every field in the query, which is ignored.
+        $notice = $request->isJson() ? $request->json()->all() : $request->request->all();
+        $address = $notice['RecordingUrl'] ?? null;
+        $seconds = $notice['RecordingDuration'] ?? null;
+
+        if (($notice['RecordingStatus'] ?? null) === 'completed'
+            && is_string($address) && $address !== '' && strlen($address) <= self::MAX_ADDRESS_BYTES
+            && is_numeric($seconds) && $seconds > 0
+        ) {
+            $this->acceptRecording($context['organization_id'], $context['message_id'], $address, (int) $seconds);
+        }
+
         return $this->hangup();
+    }
+
+    /**
+     * One guarded update, so only the first notice of a live message starts a download.
+     */
+    private function acceptRecording(
+        int $organizationId,
+        int $messageId,
+        #[\SensitiveParameter] string $address,
+        int $seconds,
+    ): void {
+        try {
+            // The soft delete scope stays on: a deleted message takes no recording.
+            $changed = VoicemailMessage::withoutGlobalScope(OrganizationScope::class)
+                ->whereKey($messageId)
+                ->where('organization_id', $organizationId)
+                ->where('status', VoicemailStatus::RECORDING)
+                ->whereNotNull('extension_id')
+                ->update(['status' => VoicemailStatus::PENDING, 'source_url' => $address, 'duration_seconds' => $seconds]);
+        } catch (PDOException $e) {
+            // The original holds the bound values, the recording address among them (SR-40): it is not chained.
+            throw new RuntimeException(sprintf(
+                'Recording of voicemail message %d not saved: %s (SQLSTATE %s)',
+                $messageId,
+                $e::class,
+                $e->getCode(),
+            ));
+        }
+
+        if ($changed === 1) {
+            DownloadVoicemailJob::dispatch($messageId);
+        }
     }
 
     /**
