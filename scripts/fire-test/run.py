@@ -7,6 +7,7 @@
 
 Needs the test phones (docker/sip-phones), and OPBX_KEY and FIRE_OUTSIDE in .env.click-to-call.
 """
+import base64
 import datetime
 import json
 import math
@@ -16,6 +17,7 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -916,21 +918,127 @@ def recording_is_kept():
     return 'the file is stored; the sound in it has to be judged by a person'
 
 
+APP_LOG = ROOT / 'storage/logs/laravel.log'
+LOGGING = ('opbx_nginx', 'opbx_app', 'opbx_queue_worker', 'opbx_queue_worker_long')
+# A field name with its value hidden by OPBX ("[redacted]") is fine; a value or a recording address is not.
+AUDIO_ADDRESS = re.compile(r'''(?:Recording(?:Sid|Url)["']?\s*[:=]\s*["']?(?!\[redacted\]|null)[\w/]|raw-recordings|[?&]sig=(?!\[redacted\]))''')
+TEST_SUITE_LINE = re.compile(r'^\[[^\]]+\] testing\..*$', re.M)    # ./run-tests.sh writes to the same laravel.log
+
+
+def opbx_api(who, method, path):
+    """The OPBX API as the owner or as the user of a phone: the status and the body in bytes."""
+    answer = opbx('api', who, method, path)
+    return answer['status'], base64.b64decode(answer['body'])
+
+
+def mailbox(who):
+    """The newest voicemail messages of extension 1005 that this user may see."""
+    status, body = opbx_api(who, 'GET', '/api/v1/voicemail-messages')
+    check(status == 200, f'the voicemail list answered {status}')
+    return [m for m in json.loads(body)['data'] if m['extension']['extension_number'] == '1005']
+
+
+def beeped(file):
+    """A tenth of a second of the 700 Hz beep is somewhere in the recording."""
+    rate, seconds = sound_of(file)
+    samples, step = [s for second in seconds for s in second], rate // 10
+    tenths = (samples[i:i + step] for i in range(0, len(samples) - step + 1, step))
+    return any(max(map(abs, tenth)) >= 300 and loudness_at(700, tenth, rate) > 0.6 for tenth in tenths)
+
+
+def seconds_of_tone(audio, hz):
+    with tempfile.TemporaryDirectory() as folder:
+        source, decoded = pathlib.Path(folder, 'message'), pathlib.Path(folder, 'message.wav')
+        source.write_bytes(audio)
+        done = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', str(source), '-ac', '1', '-ar', '8000', '-c:a', 'pcm_s16le', str(decoded)],
+                              capture_output=True, text=True)
+        check(done.returncode == 0, 'the audio of the message does not open')
+        rate, seconds = sound_of(decoded)
+    return sum(max(map(abs, second)) >= 300 and loudness_at(hz, second, rate) > 0.4 for second in seconds)
+
+
+def logs_since(offset, moment):
+    """What the app, nginx and the queue workers wrote since then."""
+    with APP_LOG.open('rb') as file:
+        file.seek(offset if offset <= APP_LOG.stat().st_size else 0)    # 0: the log was rotated
+        texts = [TEST_SUITE_LINE.sub('', file.read().decode(errors='replace'))]
+    for name in LOGGING:
+        done = subprocess.run(['docker', 'logs', '--since', utc(moment).replace(' ', 'T') + 'Z', name], capture_output=True, text=True, errors='replace')
+        check(done.returncode == 0, f'the log of {name} cannot be read')
+        texts.append(done.stdout + done.stderr)
+    return '\n'.join(texts)
+
+
+def emailed(message):
+    """Waits until OPBX is done with the email of the message."""
+    state = {}
+
+    def settled():
+        state.update(opbx('email', str(message)))
+        return state['email_settled_at']
+    wait(settled, 60, 'the email was not sent within 60 seconds')
+    check(state['email_attempts'] >= 1, 'OPBX skipped the email')
+    return state['email_attempts']
+
+
 @test('M3')
 def voicemail():
-    opbx('set', 'voicemail', '1')
-    tell('1005', '/answermode manual')
+    """One call: 1005 declines (busy), 1004 leaves its tone as the message. With FIRE_EMAIL set, the message is also
+    emailed to that address. Without it 1005 has no user during the call, so no email can be sent."""
+    address = os.environ.get('FIRE_EMAIL', '')
+    log_start = APP_LOG.stat().st_size
+    who = '1005' if address else 'owner'
+    provider = temporary = None
+    if address:
+        provider = opbx('email-provider')
+        check(provider, 'FIRE_EMAIL is set, but OPBX has no email provider')
+        opbx('mailto', address)
+    else:
+        temporary = opbx('set', 'user_1005', '')
+    before, new = set(), lambda: []
     try:
+        before = {m['id'] for m in mailbox(who)}
+        new = lambda: [m for m in mailbox(who) if m['id'] not in before]
+        opbx('set', 'voicemail_1005', '1')
+        tell('1005', '/answermode manual')
         dial('1004', '1005')
         rang('1005')
-        time.sleep(45)
-        check(not events('1004', 'ended'), 'the call ended, there is no voicemail')
-        hang_up()
+        tell('1005', '/hangup')    # declines the call: busy
+        answered('1004', 10)
+        time.sleep(15)    # the greeting, the beep, then about 8 seconds of 1004's tone as the message
+        hang_up('1004')
         ended('1004')
-        time.sleep(1)
+        found = wait(new, 60, 'no new message was listed within 60 seconds')
+        check(len(found) == 1, f'{len(found)} new messages instead of one')
+        message = found[0]
+        check(message['caller_number'] == '1004', 'the message does not name 1004 as the caller')
+        check(message['state'] == 'new' and message['audio_available'], f'the message is "{message["state"]}", audio available: {message["audio_available"]}')
+        check(6 <= message['duration_seconds'] <= 20, f'the message is {message["duration_seconds"]} seconds long')
         hears('1004', 'v', 2)
+        check(beeped(RECORDINGS / '1004-heard.wav'), '1004 heard no beep')
+        path = f'/api/v1/voicemail-messages/{message["id"]}'
+        status, audio = opbx_api(who, 'GET', f'{path}/audio')
+        check(status == 200, f'the audio answered {status}')
+        tone = seconds_of_tone(audio, TONES['4'])
+        check(tone >= 3, f'the audio holds {tone} seconds of the tone of 1004')
+        check(json.loads(opbx_api(who, 'GET', path)[1])['data']['state'] == 'heard', 'playing did not mark the message as heard')
+        wait(lambda: any(c['from'] == '1004' and c['to'] == '1005' and c['went_to_voicemail'] for c in call_log()['calls']), 20,
+             'the call record is not marked as voicemail')
+        note = 'no email, 1005 had no user'
+        if address:
+            note = f'email handed to {provider} at attempt {emailed(message["id"])}; arrival and attachment are checked by a person'
+        leaks = len(AUDIO_ADDRESS.findall(logs_since(log_start, started)))
+        check(not leaks, f'the logs hold {leaks} audio addresses, RecordingSids or signatures')
+        return f'message of {message["duration_seconds"]} s, {note}'
     finally:
-        opbx('set', 'voicemail', '0')
+        try:
+            for message in new():    # only what this test made
+                status = opbx_api(who, 'DELETE', f'/api/v1/voicemail-messages/{message["id"]}')[0]
+                check(status == 204, f'deleting the test message answered {status}')
+        finally:
+            opbx('set', 'voicemail_1005', '0')
+            if temporary:
+                opbx('set', 'user_1005', str(temporary))
 
 
 # --- N. Click-to-call API -------------------------------------------------------------------------------------------
@@ -1099,10 +1207,13 @@ NOT_RUN = {
 }
 
 
+ONCE = {'M3'}    # a second try would be a second paid call, and maybe a second email
+
+
 def run_call(name):
-    """Runs one test with real calls; a failed one gets a second try."""
+    """Runs one test with real calls; a failed one gets a second try, unless it is in ONCE."""
     global started
-    for attempt in (1, 2):
+    for attempt in (1,) if name in ONCE else (1, 2):
         started = time.time()
         try:
             note = TESTS[name]() or ''
