@@ -5,11 +5,11 @@
     "test-ws": "ts-node test-websocket.ts"
   },
   "dependencies": {
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^20.17.0",
-    "@types/ws": "^8.5.13",
+    "@types/ws": "^8.18.2",
     "ts-node": "^10.9.2",
     "typescript": "^5.7.0"
   }
