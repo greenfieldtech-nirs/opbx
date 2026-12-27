@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Enums\VoicemailStatus;
 use App\Jobs\DownloadVoicemailJob;
+use App\Jobs\SendVoicemailEmailJob;
 use App\Models\Organization;
 use App\Models\PlatformAuditLog;
 use App\Models\VoicemailMessage;
@@ -23,7 +24,7 @@ class CleanupVoicemail extends Command
 {
     protected $signature = 'voicemail:cleanup';
 
-    protected $description = 'Finish voicemail deletions, apply retention, restart stuck downloads and remove audio of deleted organizations';
+    protected $description = 'Finish voicemail deletions, apply retention, restart stuck downloads and lost emails, and remove audio of deleted organizations';
 
     public function handle(VoicemailEraser $eraser): int
     {
@@ -31,6 +32,7 @@ class CleanupVoicemail extends Command
         $this->erase($eraser, $this->deleted());
         $this->erase($eraser, $this->abandonedRecordings());
         $this->restartStuckDownloads();
+        $this->queueLostEmails();
         // Last, so that a failure here does not stop the steps above.
         $this->removeDeletedOrganizationFolders();
 
@@ -59,7 +61,6 @@ class CleanupVoicemail extends Command
     private function deleted(): Builder
     {
         return $this->messages()
-            ->whereIn('status', VoicemailStatus::cases())
             ->where(fn (Builder $query) => $query->whereNotNull('deleted_at')->orWhereNull('extension_id'))
             // A download of a pending message may still be running.
             ->where(fn (Builder $query) => $query
@@ -88,6 +89,31 @@ class CleanupVoicemail extends Command
             // Touched first, so the next runs leave this download alone for an hour.
             $message->touch();
             DownloadVoicemailJob::dispatch($message->id);
+        }
+    }
+
+    /**
+     * A settled message whose email job was lost (ADR-0008 decision 1). The job itself prevents a
+     * second email, so one that is only waiting may be queued again.
+     */
+    private function queueLostEmails(): void
+    {
+        $unsent = $this->messages()
+            ->whereIn('status', [VoicemailStatus::AVAILABLE, VoicemailStatus::UNAVAILABLE])
+            ->whereNull('deleted_at')
+            ->whereNull('email_settled_at')
+            ->where('created_at', '<', now()->subHour());
+        $dayAgo = now()->subDay();
+
+        foreach ($unsent->lazyById() as $message) {
+            if ($message->created_at->gt($dayAgo)) {
+                SendVoicemailEmailJob::dispatch($message->id);
+
+                continue;
+            }
+
+            $message->update(['email_settled_at' => now()]);
+            Log::warning('voicemail:cleanup: email given up', ['voicemail_message_id' => $message->id]);
         }
     }
 

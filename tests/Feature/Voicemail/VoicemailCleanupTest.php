@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Voicemail;
 
+use App\Enums\ExtensionType;
 use App\Enums\UserRole;
 use App\Jobs\DownloadVoicemailJob;
+use App\Jobs\SendVoicemailEmailJob;
 use App\Models\Extension;
 use App\Models\Organization;
 use App\Models\PlatformAuditLog;
 use App\Models\User;
 use App\Models\VoicemailMessage;
+use App\Services\Email\Contracts\TransactionalEmailInterface;
+use App\Services\Email\DTOs\EmailSendResult;
+use App\Services\Email\Validation\ProviderConfigurationValidator;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\QueryException;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -57,6 +62,7 @@ class VoicemailCleanupTest extends TestCase
         $message = $factory->create($attributes + [
             'organization_id' => $this->organization->id,
             'extension_id' => $this->extension->id,
+            'email_settled_at' => now(),
         ]);
 
         if ($message->storage_path !== null) {
@@ -242,6 +248,66 @@ class VoicemailCleanupTest extends TestCase
 
         Queue::assertPushed(DownloadVoicemailJob::class, 1);
         $this->assertKept($stuck);
+    }
+
+    public function test_a_lost_email_is_queued_again_from_one_hour_to_one_day(): void
+    {
+        $this->freezeSecond();
+        $unsent = ['email_settled_at' => null];
+        $this->message($unsent + ['created_at' => now()->subHour()]);
+        $first = $this->message($unsent + ['created_at' => now()->subHour()->subSecond()]);
+        $last = $this->message(['created_at' => now()->subDay()->addSecond()] + $unsent, ['unavailable']);
+        $this->message($unsent + ['created_at' => now()->subHours(2), 'deleted_at' => now()]);
+        $this->message(['created_at' => now()->subHours(2)]);
+        $this->message($unsent + ['created_at' => now()->subHours(2)], ['recording']);
+        $this->message($unsent + ['created_at' => now()->subHours(2)], ['pending']);
+
+        $this->cleanup();
+
+        Queue::assertPushed(SendVoicemailEmailJob::class, 2);
+        foreach ([$first, $last] as $message) {
+            Queue::assertPushed(fn (SendVoicemailEmailJob $job): bool => str_contains(serialize($job), "messageId\";i:{$message->id};"));
+            $this->assertNull($message->fresh()->email_settled_at);
+        }
+    }
+
+    public function test_a_message_unsettled_after_a_day_gets_no_email_and_one_log_line(): void
+    {
+        $this->freezeSecond();
+        $message = $this->message(['email_settled_at' => null, 'created_at' => now()->subDay()]);
+        Log::spy();
+
+        $this->cleanup();
+        $this->cleanup();
+
+        Queue::assertNotPushed(SendVoicemailEmailJob::class);
+        $this->assertNotNull($message->fresh()->email_settled_at);
+        Log::shouldHaveReceived('warning')->once()
+            ->with('voicemail:cleanup: email given up', ['voicemail_message_id' => $message->id]);
+    }
+
+    public function test_a_lost_email_queued_twice_is_sent_once(): void
+    {
+        $user = User::factory()->create(['organization_id' => $this->organization->id]);
+        $this->extension->update(['user_id' => $user->id, 'type' => ExtensionType::USER]);
+        $message = $this->message([
+            'left_for_user_id' => $user->id,
+            'email_settled_at' => null,
+            'created_at' => now()->subHours(2),
+        ]);
+        $this->mock(ProviderConfigurationValidator::class)->shouldReceive('hasAnyProvider')->andReturnTrue();
+        $email = $this->mock(TransactionalEmailInterface::class);
+        $email->shouldReceive('supportsAttachments')->andReturnTrue();
+        $email->shouldReceive('send')->once()->andReturn(EmailSendResult::success('mailgun', 'id'));
+
+        // A job that is only waiting, for the rate limit say, leaves the message unsettled too.
+        $this->cleanup();
+        $this->cleanup();
+
+        $jobs = Queue::pushed(SendVoicemailEmailJob::class);
+        $this->assertCount(2, $jobs);
+        $jobs->each(fn (SendVoicemailEmailJob $job) => app()->call([$job, 'handle']));
+        $this->assertNotNull($message->fresh()->email_settled_at);
     }
 
     public function test_an_organization_deleted_while_storage_fails_leaves_no_file_after_one_good_run(): void
