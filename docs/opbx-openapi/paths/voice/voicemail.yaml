@@ -1,5 +1,5 @@
 paths:
-  /voice/voicemail-dial-result:
+  /callbacks/voice/voicemail-dial-result:
     post:
       tags:
       - Voice Routing
@@ -32,7 +32,7 @@ paths:
             application/xml:
               schema:
                 $ref: ../../components/schemas/cxml/CxmlResponse.yaml
-  /voice/voicemail-recorded:
+  /callbacks/voice/voicemail-recorded:
     post:
       tags:
       - Voice Routing

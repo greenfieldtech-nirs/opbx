@@ -45,12 +45,12 @@ Voicemail is **never** used for:
 - an inactive extension;
 - an extension that forwards the call to another number.
 
-The caller hears "The person you called is not available. Please leave a message after the beep." and then the beep. Recording stops when the caller hangs up, or after 10 seconds of silence.
+The caller hears "The person you called is not available. Please leave a message after the beep." and then the beep. Recording stops when the caller hangs up or presses a key, or after 10 seconds of silence.
 
 - A caller who hangs up during the greeting leaves no message.
 - A silent caller can leave a message with no speech in it.
 
-In [Call Logs](/opbx/modules/call-logs#voicemail-calls) the call shows as answered, with connected time, and carries a **Voicemail** badge.
+In [Call Logs](/opbx/modules/call-logs#voicemail-calls) a call that reached the greeting shows as answered, with billed time. When the caller gave up while the phone rang, the call shows as cancelled with no billed time. Both carry the **Voicemail** badge.
 
 ## Who can hear messages
 

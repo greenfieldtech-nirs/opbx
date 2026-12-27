@@ -137,7 +137,7 @@ or Redoc. Validate it with the Redocly command under [Validation](#validation).
 | `/callbacks/voice/transfer` | Web Phone blind transfer: routes the destination for the moved call (signed URL) |
 | `/callbacks/voice/campaign-route` | Answered auto-dialer call routed to a ring group or call queue (signed URL) |
 | `/callbacks/voice/campaign-reroute` | Auto-dialer call sent to its destination again after a voicemail beep (signed URL) |
-| `/voice/voicemail-dial-result`, `/voice/voicemail-recorded` | Voicemail greeting after an unanswered call, and the finished recording (signed URLs) |
+| `/callbacks/voice/voicemail-dial-result`, `/callbacks/voice/voicemail-recorded` | Voicemail greeting after an unanswered call, and the finished recording (signed URLs) |
 
 ### Platform Manager
 

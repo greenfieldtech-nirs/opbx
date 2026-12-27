@@ -170,7 +170,7 @@ The export uses the applied filters (not the sort order; it is always newest fir
 
 A **Voicemail** badge next to the **Disposition** (and in the call's details) means the call was **sent to voicemail**, also when the caller gave up while the phone rang or left no message. The API field is `went_to_voicemail`. The CSV export does not include it.
 
-A voicemail call shows as answered, with billed (connected) time, because the greeting answers the call. Use the badge to tell it apart from a call a person answered.
+A call that reached the greeting shows as answered, with billed (connected) time, because the greeting answers the call. When the caller gave up while the phone rang, the call shows as cancelled with no billed time, and still carries the badge. Use the badge to tell a voicemail call apart from a call a person answered.
 
 The raw data of a call no longer contains `session.profile.raw-recordings`, `session.profile.recordings` or `session.profile.app-call-data`. Records stored before this release are not changed.
 
