@@ -157,6 +157,8 @@ final class VoicemailWebhookController extends Controller
 
         if ($changed === 1) {
             DownloadVoicemailJob::dispatch($messageId);
+        } else {
+            Log::info('VoicemailWebhookController: recording notice ignored', ['voicemail_message_id' => $messageId]);
         }
     }
 

@@ -382,6 +382,31 @@ final class VoicemailEmailTest extends TestCase
         $this->assertSame([], $this->sent);
     }
 
+    public function test_a_recording_that_cannot_be_read_is_tried_again(): void
+    {
+        $this->freezeSecond();
+        $message = $this->message();
+        $readable = Storage::disk('recordings');
+        $unreadable = $this->createStub(FilesystemAdapter::class);
+        $unreadable->method('exists')->willReturn(true);
+        $unreadable->method('size')->willReturn(strlen(self::AUDIO));
+        $unreadable->method('get')->willReturn(null);
+        Storage::set('recordings', $unreadable);
+
+        $this->work();
+
+        $this->assertSame([], $this->sent);
+        $this->assertSame([0, null], [$this->fresh($message)->email_attempts, $this->fresh($message)->email_settled_at]);
+        $this->assertSame(300, $this->delay());
+        Storage::set('recordings', $readable);
+        $this->travel(301)->seconds();
+        $this->work();
+
+        $this->assertCount(1, $this->sent);
+        $this->assertSame(self::AUDIO, $this->sent[0]['attachment']);
+        $this->assertNotNull($this->fresh($message)->email_settled_at);
+    }
+
     /** @return array<string, array{array<string, mixed>}> */
     public static function providersThatSendNothing(): array
     {

@@ -229,7 +229,10 @@ class SendVoicemailEmailJob implements ShouldQueue
             pathinfo($path, PATHINFO_EXTENSION),
         );
 
-        return [new EmailAttachment($name, (string) $disk->get($path), $message->mime_type), self::ATTACHED];
+        // The disk returns null instead of throwing; the job is tried again.
+        $audio = $disk->get($path) ?? throw new RuntimeException('audio not read');
+
+        return [new EmailAttachment($name, $audio, $message->mime_type), self::ATTACHED];
     }
 
     private function compose(

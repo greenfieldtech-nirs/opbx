@@ -649,6 +649,10 @@ final class RecordedNoticeTest extends TestCase
         $this->assertSame(0, DB::table('jobs')->count());
         $this->assertNull($this->message()->source_url);
         Http::assertNothingSent();
+        $lines = array_values(array_filter($this->logged, fn (string $line): bool => str_contains($line, 'recording notice ignored')));
+        $this->assertCount(1, $lines);
+        $this->assertStringContainsString('"voicemail_message_id":'.$this->message()->id, $lines[0]);
+        $this->assertNoSecretIn($lines[0]);
     }
 
     public function test_an_extension_deleted_before_the_download_starts_downloads_nothing(): void
