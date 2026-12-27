@@ -25,6 +25,7 @@ use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\AlbsDistributionService;
 use App\Services\VoiceRouting\Strategies\AiLoadBalancerRoutingStrategy;
 use App\Services\VoiceRouting\Strategies\IvrRoutingStrategy;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
@@ -61,15 +62,21 @@ class AlbsFollowThroughController extends Controller
      */
     public function handle(Request $request): Response
     {
+        // A webhook has no user: strategies run unscoped, like VoiceRoutingController does.
+        return OrganizationScope::bypass(fn () => $this->followThrough($request));
+    }
+
+    private function followThrough(Request $request): Response
+    {
         $requestId = $this->getRequestId();
 
-        // Log all incoming request data for debugging
+        // Keys and path only: values hold numbers and the signed query. LogVoiceRequests logs the request with numbers masked.
         Log::info('ALBS Follow Through: Raw request received', [
             'request_id' => $requestId,
-            'url' => $request->fullUrl(),
+            'path' => $request->path(),
             'method' => $request->method(),
-            'all_inputs' => $request->all(),
-            'query_string' => $request->getQueryString(),
+            'input_keys' => array_keys($request->all()),
+            'query_keys' => array_keys($request->query()),
             'headers' => [
                 'X-Cx-Session' => $request->header('X-Cx-Session'),
                 'Authorization' => $request->header('Authorization') ? 'present' : 'missing',
@@ -90,12 +97,17 @@ class AlbsFollowThroughController extends Controller
             ?? $request->input('Session')
             ?? $request->input('session');
 
+        // The ring group switch cap reads CallSid from the request, so a header-only id must reach it there.
+        if (! $request->input('CallSid') && $callSid) {
+            $request->merge(['CallSid' => $callSid]);
+        }
+
         $metadata = $this->getMetadataFromCallSid($callSid, (int) $request->input('_organization_id'));
 
         Log::info('ALBS Follow Through: Loaded destination metadata', [
             'request_id' => $requestId,
             'call_sid' => $callSid,
-            'metadata' => $metadata,
+            'metadata_keys' => array_keys($metadata),
         ]);
 
         // Get albs_id from query string or body
@@ -452,7 +464,7 @@ class AlbsFollowThroughController extends Controller
         Log::info('ALBS Follow Through: Routing to SIP assistant', [
             'ai_assistant_id' => $aiAssistant->id,
             'provider' => $provider,
-            'phone_number' => $phoneNumber,
+            'phone_number' => PhoneNumberMask::mask($phoneNumber),
         ]);
 
         $headers = MetadataHelper::toSipHeaders($metadata);

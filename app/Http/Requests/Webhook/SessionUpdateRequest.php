@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Webhook;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 
 /**
  * Validation for Cloudonix session-update webhook payloads.
@@ -24,6 +25,18 @@ class SessionUpdateRequest extends FormRequest
     }
 
     /**
+     * Drop the recording details before anything stores or logs the payload (SR-31).
+     */
+    protected function prepareForValidation(): void
+    {
+        $profile = $this->input('profile');
+
+        if (is_array($profile)) {
+            $this->merge(['profile' => Arr::except($profile, ['raw-recordings', 'recordings', 'app-call-data'])]);
+        }
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      *
      * @return array<string, array<int, string>>
@@ -32,7 +45,7 @@ class SessionUpdateRequest extends FormRequest
     {
         return [
             'id' => ['required', 'integer'],
-            'token' => ['nullable', 'string'],
+            'token' => ['nullable', 'string', 'max:255'],
             'eventId' => ['nullable', 'string'],
             'domainId' => ['nullable', 'integer'],
             'domain' => ['nullable', 'string'],

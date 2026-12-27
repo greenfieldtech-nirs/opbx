@@ -20,10 +20,12 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+// A job killed mid-run never releases its overlap lock (default: 24 hours), so frequent jobs set a short expiry.
+
 // Mark session_updates stuck in an active state as deleted (no CDR/delete webhook arrived).
 Schedule::command('session-updates:cleanup --force')
     ->everyFifteenMinutes()
-    ->withoutOverlapping()
+    ->withoutOverlapping(10)
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/session-updates-cleanup.log'));
 
@@ -65,11 +67,18 @@ Schedule::command('recordings:expire')
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/cdr-tier.log'));
 
+// Voicemail: finish deletions, apply VOICEMAIL_RETENTION_DAYS, restart stuck downloads.
+Schedule::command('voicemail:cleanup')
+    ->hourly()
+    ->withoutOverlapping(60)
+    ->onOneServer()
+    ->appendOutputTo(storage_path('logs/voicemail-cleanup.log'));
+
 // Auto Dialer campaign scheduler - checks for campaigns that should auto-start
 // Runs every minute to process scheduled campaigns
 Schedule::command('auto-dialer:check-campaigns')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(5)
     ->runInBackground()
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/auto-dialer-scheduler.log'));
@@ -77,13 +86,19 @@ Schedule::command('auto-dialer:check-campaigns')
 // Laravel owns the CAC count: heal drift from missed or duplicate CDRs every minute.
 Schedule::command('dialer:reconcile-cac')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(5)
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/auto-dialer-scheduler.log'));
 
 // Platform Status: probe every component and store history (pruned by model:prune, see retention.php).
 Schedule::command('platform:health-check')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(5)
     ->onOneServer()
     ->appendOutputTo(storage_path('logs/platform-health.log'));
+
+// Queued call originations never stay queued past max_queue_seconds, even when their job was lost (ADR-0005).
+Schedule::command('call-origination:expire-queued')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->onOneServer();

@@ -1,0 +1,16 @@
+type: object
+description: The two ends of the call to place. Each value is an extension number of the organization or an E.164 number.
+required:
+- origin
+- destination
+properties:
+  origin:
+    type: string
+    maxLength: 32
+    description: Extension number of the organization, or an E.164 number. The origin is called first.
+    example: '101'
+  destination:
+    type: string
+    maxLength: 32
+    description: Extension number of the organization (any type), or an E.164 number. It is dialed after the origin answers.
+    example: '+12025550102'

@@ -9,6 +9,7 @@ use App\Enums\UserRole;
 use App\Models\Extension;
 use App\Scopes\OrganizationScope;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -83,7 +84,7 @@ final class CoachRoutingService
         if (! $authorized) {
             Log::warning('CoachRoutingService: unauthorized coaching attempt', [
                 'org_id' => $orgId,
-                'from' => $from,
+                'from' => PhoneNumberMask::mask($from),
                 'policy' => $policy,
                 'token_prefix' => substr($token, 0, 6),
                 'security_event' => true,
@@ -94,7 +95,7 @@ final class CoachRoutingService
 
         Log::info('CoachRoutingService: authorized coaching', [
             'org_id' => $orgId,
-            'from' => $from,
+            'from' => PhoneNumberMask::mask($from),
             'extension_id' => $extension->id,
             'policy' => $policy,
             'whisper_direction' => $whisperDirection,

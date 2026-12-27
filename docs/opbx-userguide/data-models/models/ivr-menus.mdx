@@ -31,7 +31,7 @@ An IVR menu: a prompt and the digits a caller can press.
 | `max_timeout` | tinyint unsigned | No | `3` | Seconds to wait for the first digit |
 | `inter_digit_timeout` | tinyint unsigned | No | `2` | Seconds to wait between digits |
 | `max_turns` | tinyint unsigned | No | `3` | Times the prompt repeats before the failover |
-| `failover_destination_type` | enum | No | `hangup` | Where the call goes after `max_turns` without a valid choice. Values: `extension`, `ring_group`, `conference_room`, `ivr_menu`, `ai_assistant`, `ai_load_balancer`, `hangup`, `call_queue`, `unavailable` (cast to `IvrDestinationType`) |
+| `failover_destination_type` | enum | No | `hangup` | Where the call goes after `max_turns` without a valid choice. Values: `extension`, `ring_group`, `conference_room`, `ivr_menu`, `ai_assistant`, `ai_load_balancer`, `business_hours`, `hangup`, `call_queue`, `unavailable` (cast to `IvrDestinationType`) |
 | `failover_destination_id` | bigint unsigned | Yes | null | Failover target ID (no foreign key) |
 | `status` | enum | No | `active` | Active or inactive. Values: `active`, `inactive` (cast to `IvrMenuStatus`) |
 | `created_at` | timestamp | Yes | null |  |
@@ -70,8 +70,8 @@ A digit choice in an IVR menu.
 | `ivr_menu_id` | bigint unsigned | No | - | Menu. Foreign key to `ivr_menus`, on delete cascade |
 | `input_digits` | varchar(10) | No | - | Digits the caller presses |
 | `description` | varchar(255) | Yes | null | Label |
-| `destination_type` | enum | No | - | Destination kind. Values: `extension`, `ring_group`, `conference_room`, `ivr_menu`, `business_hours`, `ai_assistant`, `ai_load_balancer`, `call_queue`, `unavailable` (cast to `IvrDestinationType`) |
-| `destination_id` | bigint unsigned | No | - | Destination ID (no foreign key) |
+| `destination_type` | enum | No | - | Destination kind. Values: `extension`, `ring_group`, `conference_room`, `ivr_menu`, `business_hours`, `ai_assistant`, `ai_load_balancer`, `call_queue`, `hangup`, `unavailable` (cast to `IvrDestinationType`) |
+| `destination_id` | bigint unsigned | Yes | - | Destination ID (no foreign key); null for `hangup` |
 | `priority` | tinyint unsigned | No | `1` | Sort order |
 | `created_at` | timestamp | Yes | null |  |
 | `updated_at` | timestamp | Yes | null |  |
@@ -88,7 +88,7 @@ A digit choice in an IVR menu.
 $ivrMenuOption->ivrMenu() → IvrMenu (ivr_menu_id) [BelongsTo]
 ```
 
-**Methods:** `destination()`, `getDestinationWithFallback()`, `getDestinationName()`, `isValidDestination()`, `getValidatedDestination()`  
+**Methods:** `destination()`, `getDestinationWithFallback()`, `getDestinationName()`  
 
 `destination()` loads the target by `destination_type`. The IVR request validates a `business_hours` destination against the `business_hours_schedules` table.
 

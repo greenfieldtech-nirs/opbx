@@ -12,6 +12,7 @@ use App\Models\CallQueue;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\User;
+use App\Rules\NotSipForwardTarget;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
@@ -125,23 +126,12 @@ class UpdateExtensionRequest extends FormRequest
                 'integer',
                 Rule::exists('ai_assistant_load_balancers', 'id')->where('organization_id', $this->user()?->organization_id),
             ],
-            'configuration.container_application_name' => [
-                Rule::requiredIf(fn () => $this->input('type') === ExtensionType::CUSTOM_LOGIC->value),
-                'nullable',
-                'string',
-                'max:255',
-            ],
-            'configuration.container_block_name' => [
-                Rule::requiredIf(fn () => $this->input('type') === ExtensionType::CUSTOM_LOGIC->value),
-                'nullable',
-                'string',
-                'max:255',
-            ],
             'configuration.forward_to' => [
                 Rule::requiredIf(fn () => $this->input('type') === ExtensionType::FORWARD->value),
                 'nullable',
                 'string',
                 'max:50',
+                new NotSipForwardTarget,
             ],
         ];
     }
@@ -165,8 +155,6 @@ class UpdateExtensionRequest extends FormRequest
             'configuration.ai_assistant_id.exists' => 'The selected AI assistant does not exist.',
             'configuration.ai_load_balancer_id.required_if' => 'AI Load Balancer selection is required for AI Load Balancer extensions.',
             'configuration.ai_load_balancer_id.exists' => 'The selected AI Load Balancer does not exist.',
-            'configuration.container_application_name.required_if' => 'Container application name is required for custom logic extensions.',
-            'configuration.container_block_name.required_if' => 'Container block name is required for custom logic extensions.',
             'configuration.forward_to.required_if' => 'Forward to destination is required for forward extensions.',
         ];
     }
@@ -207,6 +195,14 @@ class UpdateExtensionRequest extends FormRequest
                     $validator->errors()->add(
                         'status',
                         'You do not have permission to change the extension status.'
+                    );
+                }
+
+                // PBX Users cannot switch voicemail; the request may hold true, 1 or "1"
+                if ($this->has('voicemail_enabled') && $this->boolean('voicemail_enabled') !== (bool) $extension?->voicemail_enabled) {
+                    $validator->errors()->add(
+                        'voicemail_enabled',
+                        'You do not have permission to change voicemail.'
                     );
                 }
             }

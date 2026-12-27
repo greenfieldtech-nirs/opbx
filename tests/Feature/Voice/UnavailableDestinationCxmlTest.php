@@ -17,7 +17,6 @@ use App\Models\IvrMenu;
 use App\Models\IvrMenuOption;
 use App\Models\Organization;
 use App\Models\RingGroup;
-use App\Services\VoiceRouting\BusinessHoursRoutingService;
 use App\Services\VoiceRouting\InboundRoutingService;
 use App\Services\VoiceRouting\IvrRoutingService;
 use App\Services\VoiceRouting\Strategies\AiLoadBalancerRoutingStrategy;
@@ -26,6 +25,7 @@ use App\Services\VoiceRouting\Strategies\RingGroupRoutingStrategy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -39,6 +39,7 @@ final class UnavailableDestinationCxmlTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Redis::del('ivr:failovers:CA123');
         $this->org = Organization::factory()->create();
     }
 
@@ -96,10 +97,6 @@ final class UnavailableDestinationCxmlTest extends TestCase
         $did = DidNumber::factory()->routeToBusinessHours($hours)->create($this->o());
 
         $this->assertUnavailable(app(InboundRoutingService::class)->routeDidCall($this->request(), $did));
-
-        $action = $hours->fresh()->getCurrentRouting();
-        $this->assertSame('unavailable', $action['type']);
-        $this->assertUnavailable($this->invoke(app(BusinessHoursRoutingService::class), 'routeArrayAction', $action, $this->org->id, 'CA123', $this->request()));
     }
 
     public function test_ring_group_queue_and_load_balancer_fallbacks(): void

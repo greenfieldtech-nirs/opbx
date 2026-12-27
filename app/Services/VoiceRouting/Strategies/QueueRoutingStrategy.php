@@ -12,6 +12,7 @@ use App\Models\QueueCall;
 use App\Scopes\OrganizationScope;
 use App\Services\CallQueue\AcdWorkerClient;
 use App\Services\CallQueue\MohSegmentationService;
+use App\Services\CallQueue\QueueCallLifecycleService;
 use App\Services\CallQueue\QueueDialOfferService;
 use App\Services\CloudonixSettingsResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
@@ -75,6 +76,11 @@ class QueueRoutingStrategy implements RoutingStrategy
             ]
         );
 
+        $reentry = $request->attributes->get('queue_reentry') && ! $queueCall->wasRecentlyCreated;
+        if ($reentry) {
+            app(QueueCallLifecycleService::class)->restartWait($callQueue, $queueCall);
+        }
+
         // Enqueue in the ACD worker (Redis). Failure is tolerated: the poll endpoint
         // re-enqueues on worker recovery.
         app(AcdWorkerClient::class)->enqueue($organizationId, $callQueue->id, $callId);
@@ -90,9 +96,9 @@ class QueueRoutingStrategy implements RoutingStrategy
         // the initial routing response. Returning the hold CXML and THEN switching
         // the application races the in-flight <Play> - the caller keeps hearing
         // MOH until the track ends while the agent is already ringing.
-        // Only fresh entries dial immediately; a route() retry for a call that
-        // is already ringing (or finalized) must fall through to the hold path.
-        if ($callQueue->immediate_connect && $queueCall->wasRecentlyCreated) {
+        // Only fresh and re-entered calls dial immediately; a route() retry for a call
+        // that is already ringing (or finalized) must fall through to the hold path.
+        if ($callQueue->immediate_connect && ($queueCall->wasRecentlyCreated || $reentry)) {
             $dialOffer = app(QueueDialOfferService::class);
             $result = app(AcdWorkerClient::class)->poll(
                 $organizationId,
@@ -188,7 +194,7 @@ class QueueRoutingStrategy implements RoutingStrategy
         return [$this->signedRecordingUrl($request, $callQueue, $recording->file_path), null];
     }
 
-    private function signedRecordingUrl(Request $request, CallQueue $callQueue, string $filename): string
+    private function signedRecordingUrl(Request $request, CallQueue $callQueue, string $filename): ?string
     {
         return RecordingsController::generateSignedRecordingUrl(
             $this->baseUrl($request),

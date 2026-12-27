@@ -77,7 +77,7 @@ final class CoachRoutingServiceTest extends TestCase
         $this->assertStringContainsString('>abc123def4567890</Coach>', $body);
     }
 
-    public function test_whisper_callee_maps_to_calee(): void
+    public function test_whisper_callee_sends_callee(): void
     {
         $ext = $this->supervisorExtension();
 
@@ -86,7 +86,7 @@ final class CoachRoutingServiceTest extends TestCase
         );
 
         $this->assertStringContainsString('policy="whisper"', $result->getContent());
-        $this->assertStringContainsString('whisperDirection="calee"', $result->getContent());
+        $this->assertStringContainsString('whisperDirection="callee"', $result->getContent());
     }
 
     public function test_barge_from_supervisor_emits_barge(): void

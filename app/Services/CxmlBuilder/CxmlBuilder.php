@@ -51,9 +51,13 @@ class CxmlBuilder
      * @param  string|null  $record  Recording mode: "record-from-answer" or "record-from-ringing" (omit for no recording)
      * @param  string|null  $recordingStatusCallback  URL Cloudonix notifies once the recording is ready
      */
-    public function dial(string|array $targets, ?int $timeout = null, ?string $action = null, ?string $trunks = null, ?string $callerId = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null): self
+    public function dial(string|array $targets, ?int $timeout = null, ?string $action = null, ?string $trunks = null, ?string $callerId = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null, ?int $timeLimit = null): self
     {
         $dial = $this->document->createElement('Dial');
+
+        if ($timeLimit !== null) {
+            $dial->setAttribute('timeLimit', (string) $timeLimit);
+        }
 
         if ($timeout !== null) {
             $dial->setAttribute('timeout', (string) $timeout);
@@ -162,6 +166,20 @@ class CxmlBuilder
     }
 
     /**
+     * End the response after a Dial; without a verb after it Cloudonix retries its next route ("182 We are retrying").
+     *
+     * The pause before the Hangup lets the Dial action callback win the race when the Dial has one.
+     */
+    public function endCallAfterDial(bool $dialHasAction = false): self
+    {
+        if ($dialHasAction) {
+            $this->pause(3);
+        }
+
+        return $this->hangup();
+    }
+
+    /**
      * Add Redirect verb to transfer control to another URL.
      */
     public function redirect(string $url): self
@@ -173,21 +191,18 @@ class CxmlBuilder
     }
 
     /**
-     * Add Voicemail verb to send call to voicemail.
+     * Add Record verb: a beep, then a recording that ends on 10 seconds of silence, a key or hang up.
+     * The URL is both the action (which would otherwise default to this document) and the status callback,
+     * the only one Cloudonix calls when the caller hangs up.
      */
-    public function voicemail(?string $transcribe = null, ?string $action = null): self
+    public function record(string $url): self
     {
-        $voicemail = $this->document->createElement('Voicemail');
-
-        if ($transcribe !== null) {
-            $voicemail->setAttribute('transcribe', $transcribe);
-        }
-
-        if ($action !== null) {
-            $voicemail->setAttribute('action', $action);
-        }
-
-        $this->response->appendChild($voicemail);
+        $record = $this->document->createElement('Record');
+        $record->setAttribute('action', $url);
+        $record->setAttribute('recordingStatusCallback', $url);
+        $record->setAttribute('timeout', '10');
+        $record->setAttribute('playBeep', 'true');
+        $this->response->appendChild($record);
 
         return $this;
     }
@@ -294,6 +309,7 @@ class CxmlBuilder
      * @param  bool  $prompts  Voice prompts when participants join or leave
      * @param  bool  $record  Record the conference from its start
      * @param  bool  $endOnExit  Ending the conference when this participant leaves (the host)
+     * @param  int|null  $timeLimit  Seconds after which Cloudonix ends the Dial
      */
     public function dialConferenceRoom(
         string $room,
@@ -304,9 +320,14 @@ class CxmlBuilder
         bool $prompts = false,
         bool $record = false,
         ?string $recordingStatusCallback = null,
-        bool $endOnExit = false
+        bool $endOnExit = false,
+        ?int $timeLimit = null
     ): self {
         $dial = $this->document->createElement('Dial');
+
+        if ($timeLimit !== null) {
+            $dial->setAttribute('timeLimit', (string) $timeLimit);
+        }
 
         $conference = $this->document->createElement('Conference', htmlspecialchars($room, self::XML_ENCODING, 'UTF-8'));
         $conference->setAttribute('startConferenceOnEnter', $startOnEnter ? 'true' : 'false');
@@ -374,11 +395,13 @@ class CxmlBuilder
      * @param  int|null  $timeout  Timeout in seconds
      * @param  string|null  $record  Recording mode: "record-from-answer" or "record-from-ringing" (omit for no recording)
      * @param  string|null  $recordingStatusCallback  URL Cloudonix notifies once the recording is ready
+     * @param  string|null  $action  Callback URL when the dial completes
      */
-    public static function dialExtension(string $sipUri, ?int $timeout = null, ?string $record = null, ?string $recordingStatusCallback = null): string
+    public static function dialExtension(string $sipUri, ?int $timeout = null, ?string $record = null, ?string $recordingStatusCallback = null, ?string $action = null): string
     {
         $builder = new self;
-        $builder->dial($sipUri, $timeout ?? config('cloudonix.cxml.default_timeout', 30), null, null, null, null, $record, $recordingStatusCallback);
+        $builder->dial($sipUri, $timeout ?? config('cloudonix.cxml.default_timeout', 30), $action, null, null, null, $record, $recordingStatusCallback);
+        $builder->endCallAfterDial($action !== null);
 
         return $builder->build();
     }
@@ -396,6 +419,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->dial($sipUris, $timeout ?? config('cloudonix.cxml.default_timeout', 30), $action, null, null, null, $record, $recordingStatusCallback);
+        $builder->endCallAfterDial($action !== null);
 
         return $builder->build();
     }
@@ -408,17 +432,6 @@ class CxmlBuilder
         $builder = new self;
         $builder->say($message)
             ->hangup();
-
-        return $builder->build();
-    }
-
-    /**
-     * Build a voicemail response.
-     */
-    public static function sendToVoicemail(?string $action = null): string
-    {
-        $builder = new self;
-        $builder->voicemail(action: $action);
 
         return $builder->build();
     }
@@ -485,10 +498,11 @@ class CxmlBuilder
      * @param  string|null  $record  Recording mode: "record-from-answer" or "record-from-ringing" (omit for no recording)
      * @param  string|null  $recordingStatusCallback  URL Cloudonix notifies once the recording is ready
      */
-    public static function simpleDial(string $destination, ?string $callerId = null, ?int $timeout = null, ?string $trunks = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null): string
+    public static function simpleDial(string $destination, ?string $callerId = null, ?int $timeout = null, ?string $trunks = null, ?string $callerName = null, ?string $record = null, ?string $recordingStatusCallback = null, ?int $timeLimit = null): string
     {
         $builder = new self;
-        $builder->dial($destination, $timeout, null, $trunks, $callerId, $callerName, $record, $recordingStatusCallback);
+        $builder->dial($destination, $timeout, null, $trunks, $callerId, $callerName, $record, $recordingStatusCallback, $timeLimit);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -522,8 +536,8 @@ class CxmlBuilder
      *
      * @param  string  $sessionToken  Target Cloudonix session token (ringing/connected).
      * @param  string  $policy  listen | whisper | barge
-     * @param  string|null  $whisperDirection  caller | callee | both (mapped to Cloudonix "calee")
-     * @param  string|null  $spyDirection  caller | callee | both (mapped to Cloudonix "calee")
+     * @param  string|null  $whisperDirection  caller | callee | both
+     * @param  string|null  $spyDirection  caller | callee | both
      * @param  string  $finishOnKey  DTMF key(s) that end the coach session
      */
     public static function coach(
@@ -543,24 +557,15 @@ class CxmlBuilder
         $coach->setAttribute('finishOnKey', $finishOnKey);
 
         if ($whisperDirection !== null) {
-            $coach->setAttribute('whisperDirection', self::mapCoachDirection($whisperDirection));
+            $coach->setAttribute('whisperDirection', $whisperDirection);
         }
         if ($spyDirection !== null) {
-            $coach->setAttribute('spyDirection', self::mapCoachDirection($spyDirection));
+            $coach->setAttribute('spyDirection', $spyDirection);
         }
 
         $builder->response->appendChild($coach);
 
         return $builder->build();
-    }
-
-    /**
-     * Map our clean direction value to Cloudonix's spelling.
-     * Cloudonix uses "calee" (their typo) for the callee side.
-     */
-    private static function mapCoachDirection(string $direction): string
-    {
-        return $direction === 'callee' ? 'calee' : $direction;
     }
 
     /**
@@ -629,6 +634,7 @@ class CxmlBuilder
     {
         $builder = new self;
         $builder->addDialService($serviceUrl, $serviceToken, $params, $headers);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -658,6 +664,7 @@ class CxmlBuilder
         $service->setAttribute('provider', $provider);
         $dial->appendChild($service);
         $builder->response->appendChild($dial);
+        $builder->endCallAfterDial();
 
         return $builder->build();
     }
@@ -694,6 +701,7 @@ class CxmlBuilder
 
         $dial->appendChild($service);
         $builder->response->appendChild($dial);
+        $builder->endCallAfterDial(true);
 
         return $builder->build();
     }

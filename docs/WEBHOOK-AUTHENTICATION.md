@@ -146,7 +146,7 @@ Status and CDR webhooks are asynchronous events from Cloudonix. The authenticati
 
 ### Unified Authentication Flow
 
-1. **Extract domain** from the payload:
+1. **Extract domain** from the request input (JSON or form body plus query string; the body wins, and a body with another content type is not read). A missing or non-string domain returns 400:
    - `payload.domain` (session-update, call-status)
    - `payload.owner.domain.name` (CDR)
    - `payload.owner.domain.uuid` (CDR fallback)

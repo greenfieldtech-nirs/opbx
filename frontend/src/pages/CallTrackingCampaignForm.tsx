@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm, type FieldPath } from 'react-hook-form';
 import { z } from 'zod';
 import { toast } from 'sonner';
+import { showSaveWarnings } from '@/lib/saveWarnings';
 import { Target, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -120,11 +121,13 @@ export default function CallTrackingCampaignForm() {
       const payload = toPayload(data, isEdit ? campaign : undefined);
 
       if (isEdit) {
-        await updateMutation.mutateAsync({ id: id!, data: payload });
+        const response = await updateMutation.mutateAsync({ id: id!, data: payload });
         toast.success('Campaign updated successfully');
+        showSaveWarnings(response.warnings);
       } else {
-        await createMutation.mutateAsync(payload);
+        const response = await createMutation.mutateAsync(payload);
         toast.success('Campaign created successfully');
+        showSaveWarnings(response.warnings);
       }
       navigate('/ui/call-tracking/campaigns');
     } catch (err) {

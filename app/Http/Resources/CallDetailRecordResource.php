@@ -49,6 +49,7 @@ class CallDetailRecordResource extends JsonResource
             'call_end_time' => $this->call_end_time?->toIso8601String(),
             'call_answer_time' => $this->call_answer_time?->toIso8601String(),
             'status' => $this->status,
+            'went_to_voicemail' => $this->went_to_voicemail,
 
             // Routing information
             'domain' => $this->domain,
@@ -82,6 +83,18 @@ class CallDetailRecordResource extends JsonResource
             'raw_cdr' => $this->when(
                 $request->input('include') === 'raw_cdr',
                 $this->raw_cdr
+            ),
+
+            // API-originated call (T-020); null for a normal CDR
+            'call_origination' => $this->when(
+                $this->resource->relationLoaded('callOrigination'),
+                fn () => $this->callOrigination === null ? null : [
+                    'id' => $this->callOrigination->uuid,
+                    'api_key_id' => $this->callOrigination->api_key_id,
+                    'origin' => ['type' => $this->callOrigination->origin_type->value, 'number' => $this->callOrigination->origin],
+                    'destination' => ['type' => $this->callOrigination->destination_type->value, 'number' => $this->callOrigination->destination],
+                    'outcome' => $this->callOrigination->outcome?->value,
+                ]
             ),
 
             // Timestamps

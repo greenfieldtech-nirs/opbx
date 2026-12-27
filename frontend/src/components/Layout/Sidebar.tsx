@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
-import opbxLogo from '@/assets/opbx_logo.png';
+import { OpbxLogo } from '@/components/OpbxLogo';
 
 // VSCode Codicons
 import '@vscode/codicons/dist/codicon.css';
@@ -53,6 +53,7 @@ const sidebarSections: SidebarSection[] = [
     accentColor: 'default',
     items: [
       { name: 'Dashboard', href: '/ui/dashboard', icon: 'codicon-dashboard' },
+      { name: 'Voicemail', href: '/ui/voicemail', icon: 'codicon-mail' },
     ],
   },
   {
@@ -89,12 +90,6 @@ const sidebarSections: SidebarSection[] = [
       { name: 'AI Assistants', href: '/ui/ai-assistants', icon: 'codicon-copilot', roles: ['owner', 'pbx_admin', 'pbx_user', 'reporter'] },
       { name: 'AI Load Balancers', href: '/ui/ai-assistant-load-balancers', icon: 'codicon-layers', roles: ['owner', 'pbx_admin', 'reporter'] },
       { name: 'Real Time Monitor', href: '/ui/ai-monitor', icon: 'codicon-pulse', roles: ['owner', 'pbx_admin'] },
-      { name: 'Call Tracking', href: '', icon: '', isHeader: true },
-      { name: 'Dashboard', href: '/ui/call-tracking/dashboard', icon: 'codicon-dashboard', roles: ['owner', 'pbx_admin', 'reporter'] },
-      { name: 'Campaigns', href: '/ui/call-tracking/campaigns', icon: 'codicon-target', roles: ['owner', 'pbx_admin', 'reporter'] },
-      { name: 'Sessions', href: '/ui/call-tracking/sessions', icon: 'codicon-call-incoming', roles: ['owner', 'pbx_admin', 'reporter'] },
-      { name: 'DNI Snippet', href: '/ui/call-tracking/dni-snippet', icon: 'codicon-code', roles: ['owner', 'pbx_admin'] },
-      { name: 'Integrations', href: '/ui/call-tracking/integrations', icon: 'codicon-plug', roles: ['owner', 'pbx_admin'] },
       { name: 'Security', href: '', icon: '', isHeader: true },
       { name: 'Inbound Blacklist', href: '/ui/inbound-blacklist', icon: 'codicon-circle-slash', roles: ['owner', 'pbx_admin'] },
       { name: 'Outbound Whitelist', href: '/ui/outbound-whitelist', icon: 'codicon-pass', roles: ['owner', 'pbx_admin'] },
@@ -128,6 +123,7 @@ const supervisorSection: SidebarSection = {
     { name: 'Dashboard', href: '/ui/dashboard', icon: 'codicon-dashboard' },
     { name: 'Live Calls', href: '/ui/live-calls', icon: 'codicon-debug-rerun' },
     { name: 'Call Logs', href: '/ui/call-logs', icon: 'codicon-list-flat' },
+    { name: 'Voicemail', href: '/ui/voicemail', icon: 'codicon-mail' },
     { name: 'Users', href: '/ui/users', icon: 'codicon-account' },
     { name: 'Ring Groups', href: '/ui/ring-groups', icon: 'codicon-call-incoming' },
     { name: 'Call Queues', href: '/ui/call-queues', icon: 'codicon-list-ordered' },
@@ -257,12 +253,14 @@ export function Sidebar() {
     };
   }, [isResizing]);
 
-  // Filter items based on user role
+  // Filter items based on user role, then drop headers left with no items under them
   const getVisibleItems = (items: NavItem[]) => {
-    return items.filter((item) => {
-      if (!item.roles) return true;
-      return user?.role && item.roles.includes(user.role);
-    });
+    return items
+      .filter((item) => {
+        if (!item.roles) return true;
+        return user?.role && item.roles.includes(user.role);
+      })
+      .filter((item, i, visible) => !item.isHeader || (visible[i + 1] && !visible[i + 1].isHeader));
   };
 
   // Check if item is active
@@ -323,12 +321,7 @@ export function Sidebar() {
         className="flex items-center justify-center bg-[#1e1e1e] border-b border-[#3c3c3c]"
         style={{ height: LOGO_HEADER_HEIGHT, width: totalWidth }}
       >
-        <img
-          src={opbxLogo}
-          alt="OPBX"
-          className="h-20 w-auto opacity-95"
-          style={{ maxWidth: totalWidth - 32 }}
-        />
+        <OpbxLogo className="text-[#f5f5f5]" />
       </div>
 
       {/* Navigation Panels */}

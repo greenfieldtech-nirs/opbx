@@ -1,0 +1,25 @@
+type: object
+title: SaveWarning
+description: >-
+  A non-blocking notice returned with a successful save. The resource is saved; the warning
+  tells the caller about a setting that will not take effect as configured. It is returned
+  only to callers who may read the outbound whitelist.
+required:
+  - code
+  - field
+  - message
+properties:
+  code:
+    type: string
+    description: >-
+      Machine-readable warning code. `forward_target_not_whitelisted`: no active outbound
+      whitelist rule matches the forward target, so calls will not be forwarded to it.
+    example: forward_target_not_whitelisted
+  field:
+    type: string
+    description: The request field the warning is about
+    example: configuration.forward_to
+  message:
+    type: string
+    description: Human-readable explanation
+    example: No active outbound whitelist rule matches this number, so calls will not be forwarded to it. Add a rule on the Outbound Whitelist page.

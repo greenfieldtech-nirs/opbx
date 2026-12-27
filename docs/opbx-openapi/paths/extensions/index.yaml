@@ -37,7 +37,6 @@ paths:
           - ring_group
           - ivr
           - ai_assistant
-          - custom_logic
           - forward
           - queue
           - ai_load_balancer
@@ -115,7 +114,6 @@ paths:
                   - ring_group
                   - ivr
                   - ai_assistant
-                  - custom_logic
                   - forward
                   - queue
                   - ai_load_balancer
@@ -131,7 +129,10 @@ paths:
                 voicemail_enabled:
                   type: boolean
                   default: false
-                  description: Can be true only on `user` extensions.
+                  description: >-
+                    Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX
+                    User cannot change it (422). Changing `type` away from `user` clears it and
+                    `user_id`.
                 configuration:
                   type: object
                   description: Type-specific settings. The key for the extension's type is required.
@@ -166,24 +167,12 @@ paths:
                       - integer
                       - 'null'
                       description: Required for `ai_load_balancer`. Must be an AI load balancer of the organization.
-                    container_application_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
-                    container_block_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
                     forward_to:
                       type:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:
@@ -207,6 +196,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':
@@ -286,7 +280,6 @@ paths:
                   - ring_group
                   - ivr
                   - ai_assistant
-                  - custom_logic
                   - forward
                   - queue
                   - ai_load_balancer
@@ -300,7 +293,10 @@ paths:
                   example: active
                 voicemail_enabled:
                   type: boolean
-                  description: Can be true only on `user` extensions.
+                  description: >-
+                    Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX
+                    User cannot change it (422). Changing `type` away from `user` clears it and
+                    `user_id`.
                 configuration:
                   type: object
                   description: >-
@@ -337,24 +333,12 @@ paths:
                       - integer
                       - 'null'
                       description: Required for `ai_load_balancer`. Must be an AI load balancer of the organization.
-                    container_application_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
-                    container_block_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
                     forward_to:
                       type:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:
@@ -375,6 +359,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':
@@ -420,7 +409,6 @@ paths:
                   - ring_group
                   - ivr
                   - ai_assistant
-                  - custom_logic
                   - forward
                   - queue
                   - ai_load_balancer
@@ -434,7 +422,10 @@ paths:
                   example: active
                 voicemail_enabled:
                   type: boolean
-                  description: Can be true only on `user` extensions.
+                  description: >-
+                    Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX
+                    User cannot change it (422). Changing `type` away from `user` clears it and
+                    `user_id`.
                 configuration:
                   type: object
                   description: >-
@@ -471,24 +462,12 @@ paths:
                       - integer
                       - 'null'
                       description: Required for `ai_load_balancer`. Must be an AI load balancer of the organization.
-                    container_application_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
-                    container_block_name:
-                      type:
-                      - string
-                      - 'null'
-                      maxLength: 255
-                      description: Required for `custom_logic`
                     forward_to:
                       type:
                       - string
                       - 'null'
                       maxLength: 50
-                      description: Required for `forward`
+                      description: 'Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422.'
                   additionalProperties: true
                 default_caller_id_did_id:
                   type:
@@ -509,6 +488,11 @@ paths:
                     type: string
                   data:
                     $ref: ../../components/schemas/Extension.yaml
+                  warnings:
+                    type: array
+                    description: Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist.
+                    items:
+                      $ref: ../../components/schemas/SaveWarning.yaml
         '401':
           $ref: ../../components/responses/Unauthorized.yaml
         '403':

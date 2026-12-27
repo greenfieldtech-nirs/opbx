@@ -6,11 +6,13 @@ namespace App\Http\Controllers;
 
 use App\Enums\AiCallAttemptSource;
 use App\Enums\DestinationStatus;
+use App\Exceptions\DestinationNotWhitelistedException;
 use App\Http\Resources\AutoDialerCampaignResource;
 use App\Http\Resources\ListDestinationResource;
 use App\Models\AutoDialerCallSession;
 use App\Models\AutoDialerCampaign;
 use App\Models\AutoDialerDestination;
+use App\Scopes\OrganizationScope;
 use App\Services\AiMonitor\AiCallRecorder;
 use App\Services\AutoDialer\AutoDialerCloudonixService;
 use App\Services\AutoDialer\CallSessionService;
@@ -163,6 +165,11 @@ class DialerWorkerController extends Controller
             ], 422);
         }
 
+        // The destination must belong to this campaign and its organization, or its number would be dialed on another account.
+        if (! $this->destinationService->belongsToCampaign($destination, $campaign)) {
+            return response()->json(['message' => 'Destination not found for this campaign'], 404);
+        }
+
         // A replayed request (lost response) gets the original answer, not a second call.
         $idemKey = $request->header('Idempotency-Key');
         $idemCacheKey = $idemKey ? 'dialer:initiate:'.$destination->id.':'.hash('sha256', $idemKey) : null;
@@ -211,6 +218,16 @@ class DialerWorkerController extends Controller
             $validated['caller_id'] ?? null,
             $validated['caller_did_id'] ?? null
         );
+
+        if (! $result['success'] && $result['error'] === DestinationNotWhitelistedException::REASON) {
+            // Final, never retried. The worker treats 409 as "skip", and an invalid destination is not fetched again.
+            OrganizationScope::bypass(fn () => $destination->markAsInvalid(DestinationNotWhitelistedException::REASON));
+
+            return response()->json([
+                'message' => 'Destination is not allowed by any outbound whitelist rule',
+                'reason' => DestinationNotWhitelistedException::REASON,
+            ], 409);
+        }
 
         if (! $result['success']) {
             if ($this->destinationService->releaseClaim($destination->id, (string) $result['error'])) {

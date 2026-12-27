@@ -17,6 +17,7 @@ use App\Models\RingGroup;
 use App\Scopes\OrganizationScope;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\Strategies\CallTrackingRoutingStrategy;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -65,7 +66,7 @@ class InboundRoutingService
     public function handleDidRouting(Request $request, string $to, int $orgId): ?Response
     {
         Log::debug('InboundRoutingService: Checking for DID', [
-            'to' => $to,
+            'to' => PhoneNumberMask::mask($to),
             'org_id' => $orgId,
         ]);
 
@@ -78,7 +79,7 @@ class InboundRoutingService
         Log::info('InboundRoutingService: DID lookup result', [
             'did_found' => $did !== null,
             'did_id' => $did?->id,
-            'did_phone_number' => $did?->phone_number,
+            'did_phone_number' => PhoneNumberMask::mask($did?->phone_number),
             'did_routing_type' => $did?->routing_type,
         ]);
 
@@ -105,7 +106,7 @@ class InboundRoutingService
     {
         Log::info('InboundRoutingService: routeDidCall started', [
             'did_id' => $did->id,
-            'did_phone_number' => $did->phone_number,
+            'did_phone_number' => PhoneNumberMask::mask($did->phone_number),
             'routing_type' => $did->routing_type,
         ]);
 
@@ -138,6 +139,21 @@ class InboundRoutingService
 
         if (! $extensionType) {
             return $this->createErrorResponse('Unsupported routing configuration');
+        }
+
+        if (isset($destination['extension'])) {
+            // Dialing and business hours never reach an inactive extension; most strategies do not check it themselves.
+            if (! $destination['extension']->isActive()) {
+                return $this->createErrorResponse('Destination not configured');
+            }
+
+            // The strategies need the room, group, menu or queue behind the extension, as when it is dialed directly.
+            $destination = $this->extensionRoutingService->resolveExtensionDestination($destination['extension'], (int) $did->organization_id);
+
+            $validationError = $this->extensionRoutingService->validateDestinationEntities($extensionType, $destination);
+            if ($validationError) {
+                return $this->createErrorResponse($validationError);
+            }
         }
 
         return $this->strategyExecutor->executeStrategy($extensionType, $request, $did, $destination);

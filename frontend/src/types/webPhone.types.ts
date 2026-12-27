@@ -4,14 +4,20 @@ export interface WebPhoneSettings {
   auto_answer: boolean;
   /** Re-register every 60 seconds. */
   keep_alive: boolean;
-  /** Re-register after a call ends. */
+  /** Re-register after a call, at most once a minute. */
   refresh_on_hangup: boolean;
+  /** Send a SIP OPTIONS ping every this many seconds; 0 is off. */
+  options_ping: OptionsPingInterval;
 }
+
+export const OPTIONS_PING_INTERVALS = [0, 30, 60] as const;
+export type OptionsPingInterval = (typeof OPTIONS_PING_INTERVALS)[number];
 
 export const DEFAULT_WEBPHONE_SETTINGS: WebPhoneSettings = {
   auto_answer: false,
   keep_alive: true,
   refresh_on_hangup: true,
+  options_ping: 60,
 };
 
 export interface WebPhoneConfig {

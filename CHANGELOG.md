@@ -7,6 +7,187 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Upgrade notes for voicemail**
+
+- Upgrade with `./opbx.sh upgrade`, or run `docker compose exec app php artisan migrate` right after `git pull`. The migrations must run before the new code serves webhooks: until then call records fail and are lost. Confirm that they ran (`docker compose exec app php artisan migrate:status` shows none pending), because the container start only prints a message when they fail.
+- **Check your extensions before upgrading.** Extensions whose voicemail setting is already on start taking messages, and their users get the audio by email. The extension form used to turn the setting off on save.
+- To use `VOICEMAIL_RETENTION_DAYS`, add it to `.env` and copy the line from `docker-compose.yml.example` into your `docker-compose.yml`.
+- The recording webhook logs fewer fields. Part of this is in the nginx configuration, so recreate the nginx container after the upgrade: `docker compose up -d --force-recreate --no-deps nginx`. A reload is not enough.
+
+### Added - Extension voicemail
+
+- A **PBX User** extension with voicemail on takes a message when it is busy, does not answer or is not registered. Ring group members, queue agents and the origin of a click-to-call never go to voicemail. See **Voicemail** in the user guide.
+- New **Voicemail** page (`/ui/voicemail`) to play, mark and delete messages. Only the extension's user can open them; Owners and PBX Admins can when the extension has no user.
+- New messages are emailed with the recording (Mailgun, Mailjet, Brevo). MailerLite sends no voicemail email. Open and click tracking is off for voicemail emails sent through Mailgun and Mailjet. Brevo adds open and click tracking to voicemail emails. OPBX cannot turn this off. In Brevo, switch on Anonymous email tracking for transactional email. Brevo offers full removal only to Enterprise customers, on request. If you need no tracking, use Mailgun or Mailjet.
+- New API: `GET /v1/voicemail-messages`, `GET`, `PATCH` and `DELETE /v1/voicemail-messages/{id}`, `GET /v1/voicemail-messages/{id}/audio`. API keys are refused.
+- Call records have a new field, `went_to_voicemail`, and Call Logs shows a **Voicemail** badge. It means the call was sent to voicemail, also when the caller gave up while the phone rang. A call that reached the greeting shows as answered, with billed time. When the caller gave up while the phone rang, the call shows as cancelled with no billed time, and still carries the Voicemail badge.
+- Messages are kept until deleted; `VOICEMAIL_RETENTION_DAYS` (off by default, 1 to 99999) deletes older ones.
+
+### Documentation - 2026-12-27
+
+- The user guide and API reference describe what happens when a blind transfer is not answered, and outside numbers written without "+". The home page, README and MCP tool text cover voicemail.
+
+### Changed - Extension voicemail
+
+- Changing an extension's type away from PBX User now clears the assigned user and the voicemail setting. After changing back, choose the user again.
+- A PBX User cannot change the voicemail setting through the API.
+- An unanswered blind transfer to an extension with voicemail on goes to voicemail instead of coming back.
+- Stored and logged call data no longer contains `raw-recordings`, `recordings` or `app-call-data` from the session profile. Records stored earlier are not changed.
+- Database errors in logs no longer show values.
+
+**Upgrade notes for the 2026-12-25 changes**
+
+- Run `docker compose exec app php artisan migrate` (it adds the new menu destination values).
+- Run `docker compose exec app php artisan schedule:clear-cache` once after installing. Old 24-hour job locks are not shortened.
+- A call now hangs up at its fourth menu failover.
+- A menu failover no longer forwards a call through an inactive forward extension.
+- The "custom logic" extension type is gone. The migration keeps any such extension as an inactive user extension; the application log records how many. Before using a converted extension again, switch it to another type and back to PBX User: that creates its phone password and Cloudonix subscriber.
+
+### Removed - 2026-12-25 (Custom logic extension type)
+
+The `custom_logic` extension type was never built: calls to it were not routed. The API now refuses it with 422, and ignores its `container_application_name` and `container_block_name` settings. On upgrade, existing extensions of this type become inactive user extensions. Their numbers and configuration are kept, and nothing is deleted. Rolling back the migration allows the value again but does not change the converted extensions back.
+
+### Fixed - 2026-12-25 (Phone numbers that point to an extension)
+
+A phone number that points to a ring group, conference room, menu or queue extension, directly or through business hours, said "... not found" and hung up. It now answers like dialing the extension. A number that points to an inactive extension is refused. An inactive menu is no longer played: dialing its extension, or calling a number that points to it, says the menu is not available.
+
+### Fixed - 2026-12-25 (Web Phone: answered calls that did not connect)
+
+Some calls answered in the Web Phone were cut off without connecting. The Web Phone now sends a shorter call description: it leaves out TCP and IPv6 network addresses when a UDP IPv4 address is available. Without one, nothing is left out.
+
+### Fixed - 2026-12-25 (Menus: every destination works from a key and from the failover)
+
+All destination types now work both from a menu key and from the failover. A key can now hang up, the failover can now use business hours, and key 0 counts as a key, not as no input. To stop endless loops, a call hangs up at its fourth failover. The failover now refuses an inactive destination, as keys already did (AI assistants and load balancers answer with their own message).
+
+### Fixed - 2026-12-25 (Forwarding to an allowed outside number written without "+")
+
+A forward to a number of 7 to 15 digits that does not start with 0, written without "+", is now dialed with "+" when an outbound rule allows it. This covers forward extensions, ring group members and call tracking. The stored number does not change.
+
+### Fixed - 2026-12-25 (Whisper coaching, blacklist torment mode and conference PIN wait)
+
+Whispering to the called side now works. Blacklist torment mode no longer fails: the caller is held in a conference with music until the configured time limit, then hung up. A conference caller who enters no PIN now waits 8 seconds, not about 30.
+
+### Changed - 2026-12-25 (An unanswered blind transfer comes back)
+
+When a blind transfer to a single destination is not answered, is busy or fails, the caller hears a short message and the extension that made the transfer rings for 30 seconds. If nobody answers there, the caller hears a message and the call ends. Ring groups, queues and menus behave as before.
+
+### Fixed - 2026-12-25 (Scheduled jobs recover quickly after a crash)
+
+A frequent scheduled job that was stopped mid-run (restart or crash) could stay blocked for 24 hours, so campaigns did not start or finish and the platform status went stale. The jobs that run every minute now recover after 5 minutes, and the 15-minute cleanup after 10.
+
+### Fixed - 2026-12-25 (Smaller app image)
+
+Worktree and agent scratch folders (`.claude/`, `.worktrees/`, `.software-factory-tmp/`) and nested env files are now left out of the Docker build context, so an image built from a working checkout is much smaller. `.env.example` files are still included.
+
+### Changed - 2026-12-24 (20 PHP workers instead of 5)
+
+The app now runs 20 PHP workers instead of 5, so a burst of webhooks no longer waits in a queue: on a 6-CPU test machine, 30 requests at once finished in about 1 second instead of 3. The app image must be rebuilt to get this; `./opbx.sh upgrade` rebuilds it.
+
+### Added - 2026-12-24 (Public pages for AI tools and search engines)
+
+The home and install pages now carry their own title, description, canonical address, structured data and a link to their Markdown version in the HTML, so tools that run no JavaScript can find them. Without JavaScript, both pages also show a short summary with links. The Markdown copies now also cover the animations, section headings and links, and a test compares them with the rendered pages.
+
+### Changed - 2026-12-24 (Home page: "What is OPBX?" for decision makers)
+
+The "What is OPBX?" section now leads with business results: three animated cards on capacity, running costs and control, and a short business case to share with the people who approve the purchase.
+
+### Changed - 2026-12-24 (Home page: Built for Developers)
+
+The "Built for Developers" section is now "Architected by Developers, Built by AI": three animated cards on building features with AI, and a panel on what open source means for OPBX.
+
+### Changed - 2026-12-24 (New logo and brand design)
+
+OPBX has a new logo: the "voice ring" mark with the OPBX wordmark, used in the app sidebar, the login and register pages, the browser and home-screen icons and the public pages. The ring and the letters are the same height and sit close together. The public pages also follow the new brand book: Sora headlines, Inter text, IBM Plex Mono labels, a charcoal background and a slightly deeper blue on buttons.
+
+### Added - 2026-12-24 (Home page: enlarge a gallery screenshot)
+
+Each screenshot in the feature gallery has a magnifier button that opens it in a large lightbox and pauses the slideshow.
+
+### Changed - 2026-12-24 (Home page: Auto Dialer section)
+
+A new animated "Auto Dialer" section replaces "AI agents that know when to hand off".
+
+### Changed - 2026-12-24 (Home page: Built Different)
+
+The "Built Different" section now explains what each strength means for the customer, with the same animated cards as "How It Works".
+
+### Changed - 2026-12-24 (Home page: How It Works)
+
+The "How It Works" section now sells the three steps from sign-up to answered calls, each with an animated scene that plays in turn.
+
+### Changed - 2026-12-24 (Home page: feature gallery)
+
+The "Everything You Need" section is now a gallery: pick a feature from the list to see its screenshot, status and description. The feature descriptions now lead with the business benefit, and Ring Groups no longer claims a weighted strategy that does not exist. Screenshots fade smoothly from one to the next. The gallery plays as a slideshow with previous, pause and next buttons; picking a feature pauses it.
+
+### Changed - 2026-12-24 (Home page: AI-first "What is OPBX?")
+
+The "What is OPBX?" section now presents OPBX as an AI-first phone system for AI agents and people, and shows an animation of voice agent platforms docking into OPBX. It replaces the separate "AI Voice Agents" section. The number of available platforms is now 70+, and the MCP server is marked production ready.
+
+### Changed - 2026-12-24 (Home page: new hero animation)
+
+The home page hero now shows one call travelling through OPBX, from the SIP trunk to an AI agent to a person, in place of the logo network. It also appears on phones and tablets, pauses when off screen, and is a still picture for visitors who prefer reduced motion.
+
+### Removed - 2026-12-17 (Call originations: no limit on calls in progress)
+
+`POST /api/v1/call-originations` no longer limits the number of calls in progress or the number of new calls per minute. The settings `CALL_ORIGINATION_MAX_CONCURRENT` and `CALL_ORIGINATION_MAX_PER_MINUTE` and the error codes `concurrent_call_limit` and `rate_limit` are removed; delete the two settings from your environment file. The call length caps, the `Idempotency-Key` handling and the organization's API request limit (which can still answer `429`) are unchanged.
+
+### Changed - 2026-12-16 (Call originations: one answer for an extension that cannot be used)
+
+`POST /api/v1/call-originations` now answers `422 unknown_extension` ("The origin or the destination is not a usable extension.") with `details` null whenever an extension cannot be used: the number is unknown, the extension is inactive, an origin extension is of a type that cannot place calls, or a Forward or Custom Logic destination is named by an API key without `call-originations-external`. The answer does not say which of the two numbers failed. It is decided after every other refusal (a reused idempotency key, missing voice settings, the limits), and an idempotent replay is answered before it. The error codes `extension_inactive` and `extension_type_cannot_originate` are removed. An external origin without that permission still answers `403 external_origin_not_permitted`.
+
+### Changed - 2026-12-15 (Forwards to outside numbers need an outbound whitelist rule)
+
+Call forwarding to an outside phone number now follows the Outbound Whitelist, the same as calls your users dial. This covers Forward extensions, a user extension's "forward to" number, Forward extensions in ring groups, and call-tracking campaigns that forward. When no active whitelist rule matches the number, the forward is skipped:
+
+- a user extension rings its own phones instead;
+- a ring group moves on to its next member or its fallback;
+- a Forward extension or a forwarding campaign plays the "unavailable" message.
+
+Forwards to `sip:` addresses are no longer dialed; change them to a phone number (with a whitelist rule) or an extension before upgrading.
+
+Saving a forward with no matching rule shows a warning. **Before you upgrade:** check every forward to an outside number and add a matching rule on the Outbound Whitelist page. Without a rule, those calls stop being forwarded.
+
+### Changed - 2026-12-12 (Auto-dialer dials only whitelisted numbers)
+
+- **Behavior change (toll-fraud control).** Campaigns now dial only numbers that an active outbound whitelist rule allows, using the rule's trunk (or Cloudonix default routing when the rule has no trunk). The check runs at dial time for each number, so a rule you deactivate or delete stops the remaining numbers of a running campaign. **Add outbound whitelist rules for the countries or prefixes your campaigns call before upgrading.** A refused number is shown in the campaign's destination list as **Invalid** with the reason `not_whitelisted`, is never retried, and no call is placed.
+
+### Changed - 2026-12-12 (Outbound whitelist: country rules match the number's own country)
+
+- **Behavior change (toll-fraud control).** A whitelist rule for a country (for example `US`) now matches only numbers of that country. A rule for the US no longer allows other +1 countries (Canada, the Caribbean), and a rule for `RU` no longer allows `KZ`. Add a rule for each country you call (for example `CA`), or a `+1` / `7` calling-code rule to keep matching the whole calling code. This applies to dialed calls as well as API calls. Rules for countries that share a calling code (for example `CA`, `JM`, `KZ`) now take effect on their own numbers, where before they never matched.
+
+### Added - 2026-12-09 (Web Phone attended transfer)
+
+- **Attended** during a Web Phone call: the user calls the transfer target while the first party waits on hold in the browser (as for a conference), talks to them, then **Transfer** connects the two and ends both of the user's calls. OPBX forks the consult call off the Web Phone to a signed callback where the target waits (`Pause` + `Redirect`, up to 15 s), then moves the first party the way a blind transfer would (switch, fork or conference) to a second callback; both meet in a two-party Cloudonix room (`endConferenceOnExit`), recorded from the start under the organization's call recording mode. The first outcome wins (Redis `SET NX`): joined, failed or abandoned. If the target stops waiting before the first party arrives, the first party is sent to the target as a blind transfer. If the target cannot be moved, nothing changes; if the first party cannot be moved, the target is told and hung up and the first party stays with the user. `POST /v1/webphone/transfer/attended` and `POST /v1/embed/transfer/attended` (`allow_transfer`); callbacks `/callbacks/voice/attended-transfer-consult` and `/callbacks/voice/attended-transfer-caller`. A transferred queue call is finalized as for a blind transfer.
+
+### Changed - 2026-12-09 (Web Phone call controls)
+
+- **Add call** is now **Conference**, in the top row next to **Hold**, and is only a conference (Merge). **Attended** sits to the right of the hang-up button, **Transfer** (blind) to its left. **Conference** and **Attended** are off while the call is on hold.
+
+### Fixed - 2026-12-09 (Web Phone transfer)
+
+- Blind transfer of a call the Web Phone placed: the fork sent the dialled party to `<Hangup/>` and the Web Phone's own leg to the destination, so the other party was dropped. Cloudonix runs `caller` on the leg where the voice application runs, which for a call the Web Phone placed is the Web Phone's leg (as for click-to-call); the fork now sends `caller` to `<Hangup/>` and `callee` to the destination in both cases.
+
+### Added - 2026-12-07 (Web Phone conference)
+
+- **Add call** during a Web Phone call: the user calls someone else while the first party waits, talks to them, then **Merge** joins the two calls into a three-way conference. The first party is held in the browser (two soft beeps every 6 s), with no SIP re-INVITE. The added party is an ordinary call from the extension (extension routing, outbound whitelist, caller ID, call log and recording as usual). Once merged, the browser sends each call the user's microphone and the other party's voice (Web Audio, `RTCRtpSender.replaceTrack`, no renegotiation), so the first call's recording includes the added party. Either party can be hung up from the list; the red button hangs up everyone; if the first party hangs up, the call goes on with the added one. Mute goes through the mix, so the other two keep hearing each other; the keypad sends tones to the added call. Hold and Transfer are disabled during a conference; not offered on coaching calls.
+
+### Fixed - 2026-12-03 (Web Phone transfer)
+
+- Transfer from the Web Phone works on click-to-call calls (`POST /calls/{domain}/application` to the extension, which then dials the other party). The transfer used to switch the session, moving the Web Phone's own leg: the other party was dropped and the destination never rang. Such a session is now forked: the Web Phone hangs up and the other party goes to the destination (PR #190). It is forked only when a party was dialled after the Web Phone; an application leg with no one after it (e.g. a queue agent leg whose conference link is gone) is switched as before.
+
+### Changed - 2026-11-26 (Web Phone)
+
+- New **OPTIONS ping** setting (Off / 30 s / 60 s, default 60 s): the Web Phone sends Cloudonix a SIP OPTIONS request on that interval. Any reply means the connection works; no reply at all (timeout or transport error) rebuilds the connection and registers again, except during a call or while one rings. It is not a REGISTER, so it does not count toward Cloudonix's 6 a minute. Stored as `webphone-options-ping` in the subscriber profile; `options_ping` (0, 30 or 60) is required by `PUT /v1/webphone/settings` and returned in `settings` by `GET /v1/webphone/config` and the embed config. The REGISTER keep-alive is unchanged.
+- The Web Phone re-registers after every call, answered or not, but only when its last successful REGISTER was more than 60 seconds ago; the Re-register button follows the same rule, silently. Cloudonix blocks a client that sends more than 6 REGISTERs a minute, which a run of short or unanswered calls could reach. Every successful REGISTER counts, including the keep-alive's and JsSIP's own silent refreshes.
+
+### Fixed - 2026-11-24 (Public homepage)
+
+- The homepage serves `/llms.txt` (a Markdown summary for AI agents) and `/robots.txt`; both returned the app's HTML before. Lighthouse Agentic Browsing on mobile goes from 22 to 100.
+- The announcement bar keeps a fixed one-line height, holding its space while loading and truncating long text, so the page no longer jumps when it loads or rotates (CLS 0.19 to 0.04).
+- Markdown for AI agents: `/index.html.md`, `/install.md` and `/terms.md` copy the homepage, install guide and Terms of Use, and `/llms-full.txt` combines them with `llms.txt` at build time. A test fails when a page's content is missing from its `.md` copy. An unknown `.txt` or `.md` path now returns 404 instead of the app's HTML.
+- Production: the OPBX logo (and any other image the frontend build emits under `/assets/`) returned 404. nginx served every `.png`/`.jpg` from Laravel's `public/` folder unless the path was excluded, and `/assets/` was not; those requests now go to the frontend container.
+- Accessibility: a `<main>` landmark, a name for the footer's GitHub icon link, footer headings in order, and lighter grey body text that meets 4.5:1 contrast. The dead `/vite.svg` favicon link is gone.
+
 ### Fixed - 2026-11-22 (Status page)
 
 - The public `/status` page shows the "OPBX Cloud is a demonstration service" disclaimer only on the hosted OPBX Cloud demo. New `OPBX_CLOUD` (default `false`); set `OPBX_CLOUD=true` on OPBX Cloud. `GET /v1/config/application` returns `opbx_cloud`.

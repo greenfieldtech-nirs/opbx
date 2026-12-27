@@ -126,8 +126,8 @@ class IvrMenuOption extends Model
      */
     public function getDestinationName(): string
     {
-        if ($this->destination_type === IvrDestinationType::UNAVAILABLE) {
-            return 'Destination unavailable';
+        if (in_array($this->destination_type, [IvrDestinationType::HANGUP, IvrDestinationType::UNAVAILABLE], true)) {
+            return $this->destination_type->label();
         }
 
         $destination = $this->destination()->first();
@@ -145,85 +145,5 @@ class IvrMenuOption extends Model
             IvrDestinationType::AI_LOAD_BALANCER => "AI Load Balancer: {$destination->name}",
             IvrDestinationType::BUSINESS_HOURS => "Business Hours: {$destination->name}",
         };
-    }
-
-    /**
-     * Validate that the destination exists and is accessible.
-     */
-    public function isValidDestination(?IvrMenu $ivrMenu = null): bool
-    {
-        Log::debug('IVR Option: Checking destination validity', [
-            'option_id' => $this->id,
-            'ivr_menu_id' => $this->ivr_menu_id,
-            'destination_type' => $this->destination_type->value,
-            'destination_id' => $this->destination_id,
-        ]);
-
-        $destination = $this->getDestinationWithFallback($ivrMenu);
-
-        if (! $destination) {
-            Log::warning('IVR Option: Destination model not found', [
-                'option_id' => $this->id,
-                'ivr_menu_id' => $this->ivr_menu_id,
-                'destination_type' => $this->destination_type->value,
-                'destination_id' => $this->destination_id,
-            ]);
-
-            return false;
-        }
-
-        Log::debug('IVR Option: Destination model found', [
-            'option_id' => $this->id,
-            'destination_model' => get_class($destination),
-            'destination_id' => $destination->id,
-        ]);
-
-        // Additional validation based on destination type
-        // All destination models implement isActive() method for consistency
-        $isValid = $destination->isActive();
-
-        Log::debug('IVR Option: Destination validation result', [
-            'option_id' => $this->id,
-            'destination_type' => $this->destination_type->value,
-            'destination_status' => $destination->status ?? 'no status',
-            'is_valid' => $isValid,
-        ]);
-
-        if (! $isValid) {
-            Log::warning('IVR Option: Destination exists but is not active', [
-                'option_id' => $this->id,
-                'ivr_menu_id' => $this->ivr_menu_id,
-                'destination_type' => $this->destination_type->value,
-                'destination_id' => $this->destination_id,
-                'destination_status' => $destination->status ?? 'unknown',
-            ]);
-        }
-
-        return $isValid;
-    }
-
-    /**
-     * Get destination model with error handling.
-     */
-    public function getValidatedDestination(?IvrMenu $ivrMenu = null)
-    {
-        Log::info('DEBUG: getValidatedDestination called', [
-            'option_id' => $this->id,
-            'ivr_menu_passed' => $ivrMenu !== null,
-            'ivr_menu_type' => $ivrMenu ? gettype($ivrMenu) : 'null',
-            'ivr_menu_class' => $ivrMenu ? get_class($ivrMenu) : 'null',
-            'ivr_menu_id' => $ivrMenu?->id,
-            'ivr_menu_org_id' => $ivrMenu?->organization_id,
-        ]);
-
-        if (! $this->isValidDestination($ivrMenu)) {
-            Log::debug('IvrMenuOption: Destination is not valid');
-
-            return null;
-        }
-
-        Log::debug('IvrMenuOption: Calling getDestinationWithFallback');
-
-        return $this->getDestinationWithFallback($ivrMenu);
     }
 }

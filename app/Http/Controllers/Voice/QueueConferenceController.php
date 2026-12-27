@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CallQueue;
 use App\Models\QueueCall;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
 use App\Services\CallQueue\ConferenceOfferService;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CxmlBuilder\CxmlBuilder;
@@ -130,7 +131,7 @@ class QueueConferenceController extends Controller
         $this->offers->markCallerJoined($queueCall->call_id);
 
         $recording = app(CallRecordingDecisionService::class)
-            ->resolve($callQueue->organization_id, 'inbound');
+            ->resolve($callQueue->organization_id, app(OriginationCategoryResolver::class)->forQueueCall($queueCall));
 
         return (new CxmlBuilder)
             ->dialQueueConference(

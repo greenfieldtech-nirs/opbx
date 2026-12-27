@@ -7,7 +7,6 @@ const extensionTypeEnum = z.enum([
   "ring_group",
   "ivr",
   "ai_assistant",
-  "custom_logic",
   "forward",
   "ai_load_balancer",
 ]);
@@ -26,10 +25,6 @@ const extensionConfigSchema = z
       .describe("Required when type=ai_assistant"),
     ai_load_balancer_id: z.number().int().positive().optional()
       .describe("Required when type=ai_load_balancer"),
-    container_application_name: z.string().max(255).optional()
-      .describe("Required when type=custom_logic"),
-    container_block_name: z.string().max(255).optional()
-      .describe("Required when type=custom_logic"),
     forward_to: z.string().max(50).optional()
       .describe("Required when type=forward (destination number/address)"),
   })
@@ -44,12 +39,12 @@ const extensionFields = {
     "Extension type. Conditional configuration key required per type: " +
     "user (user_id), conference (conference_room_id), ring_group (ring_group_id), " +
     "ivr (ivr_id), ai_assistant (ai_assistant_id), ai_load_balancer (ai_load_balancer_id), " +
-    "custom_logic (container_application_name + container_block_name), forward (forward_to).",
+    "forward (forward_to).",
   ),
   status: statusEnum.describe("Extension status"),
   user_id: z.number().int().positive().nullable().optional()
     .describe("Assigned user ID (required for type=user)"),
-  voicemail_enabled: z.boolean().optional().describe("Enable voicemail (default: true)"),
+  voicemail_enabled: z.boolean().optional().describe("Send unanswered calls to voicemail (default: false; only for type=user)"),
   default_caller_id_did_id: z.number().int().positive().nullable().optional()
     .describe("Default outbound caller ID (must be an active DID of the organization)"),
   configuration: extensionConfigSchema.optional()

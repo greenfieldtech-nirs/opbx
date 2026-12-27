@@ -42,6 +42,16 @@ class RetryTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_get_is_not_retried_after_a_non_throwing_3xx_and_raises_no_type_error(): void
+    {
+        Http::fake(['cx.test/*' => Http::response('moved', 302)]);
+
+        $result = (new CloudonixCallsClient($this->settings()))->getCallStatus('c1');
+
+        $this->assertNull($result);
+        Http::assertSentCount(1);
+    }
+
     public function test_get_is_not_retried_after_a_404(): void
     {
         Http::fake(['cx.test/*' => Http::response('nope', 404)]);

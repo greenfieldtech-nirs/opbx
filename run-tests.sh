@@ -48,6 +48,7 @@ echo "=========================================="
 export DB_PASSWORD="${DB_PASSWORD:-}"
 DB_ROOT_PASSWORD="${DB_ROOT_PASSWORD:-}"
 
+# Keep this -e list in step with scripts/run-tests-isolated.sh (ENV_ARGS).
 docker compose exec \
     -e APP_ENV=testing \
     -e DB_CONNECTION=mysql \

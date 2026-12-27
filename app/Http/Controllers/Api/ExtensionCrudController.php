@@ -9,11 +9,13 @@ use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Traits\ApiRequestHandler;
 use App\Http\Controllers\Traits\AppliesFilters;
+use App\Http\Controllers\Traits\GatesForwardWarnings;
 use App\Http\Requests\Extension\StoreExtensionRequest;
 use App\Http\Requests\Extension\UpdateExtensionRequest;
 use App\Http\Resources\ExtensionResource;
 use App\Models\Extension;
 use App\Services\CloudonixClient\CloudonixSubscriberService;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use App\Services\VoiceRouting\VoiceRoutingCacheService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -26,7 +28,7 @@ use Illuminate\Http\Request;
  */
 class ExtensionCrudController extends AbstractApiCrudController
 {
-    use ApiRequestHandler, AppliesFilters;
+    use ApiRequestHandler, AppliesFilters, GatesForwardWarnings;
 
     private ?ExtensionType $typeBeforeUpdate = null;
 
@@ -34,8 +36,23 @@ class ExtensionCrudController extends AbstractApiCrudController
      * Constructor.
      */
     public function __construct(
-        protected CloudonixSubscriberService $subscriberService
+        protected CloudonixSubscriberService $subscriberService,
+        private readonly ForwardTargetPolicy $forwardTargetPolicy
     ) {}
+
+    protected function saveWarnings(Model $model): array
+    {
+        if (! in_array($model->type, [ExtensionType::FORWARD, ExtensionType::USER], true)) {
+            return [];
+        }
+
+        return $this->forwardWarningsForCaller(
+            $this->forwardTargetPolicy,
+            $model->organization_id,
+            $model->configuration['forward_to'] ?? null,
+            'configuration.forward_to'
+        );
+    }
 
     /**
      * Get the form request class for store operations.
@@ -269,6 +286,9 @@ class ExtensionCrudController extends AbstractApiCrudController
 
             // Changing TO USER type
             if ($newType === ExtensionType::USER && $oldType !== ExtensionType::USER) {
+                // A user_id left on the old row is never restored: the request has to choose one.
+                $validated['user_id'] = $validated['user_id'] ?? null;
+
                 // Generate password if not already present
                 if (empty($extension->password)) {
                     $validated['password'] = $extension->generateSecurePassword();
@@ -287,7 +307,11 @@ class ExtensionCrudController extends AbstractApiCrudController
                 // Clear password
                 $validated['password'] = null;
 
-                \Log::info('Cleared password for extension type change from USER', [
+                // Only a user extension has a mailbox user and voicemail (ADR-0007 decision 4).
+                $validated['user_id'] = null;
+                $validated['voicemail_enabled'] = false;
+
+                \Log::info('Cleared password, user and voicemail for extension type change from USER', [
                     'extension_id' => $extension->id,
                     'extension_number' => $extension->extension_number,
                     'old_type' => $oldType->value,

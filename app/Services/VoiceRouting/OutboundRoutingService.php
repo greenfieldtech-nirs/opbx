@@ -10,6 +10,7 @@ use App\Scopes\OrganizationScope;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\PhoneNumberService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -43,8 +44,8 @@ class OutboundRoutingService
         Log::info('OutboundRoutingService: ========== OUTBOUND ROUTING START ==========');
         Log::info('OutboundRoutingService: Checking for outbound whitelist routing', [
             'direction' => $request->input('Direction', 'unknown'),
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
             'org_id' => $orgId,
         ]);
 
@@ -53,7 +54,7 @@ class OutboundRoutingService
         $toDigits = preg_replace('/[^0-9]/', '', $to);
         if (strlen($toDigits) < 7) {
             Log::debug('OutboundRoutingService: Destination appears to be internal extension, skipping outbound routing', [
-                'to' => $to,
+                'to' => PhoneNumberMask::mask($to),
                 'to_digits' => $toDigits,
                 'digit_count' => strlen($toDigits),
             ]);
@@ -66,7 +67,7 @@ class OutboundRoutingService
 
         if (! $fromExtension || ! $fromExtension->isActive()) {
             Log::info('OutboundRoutingService: Outbound routing not allowed - caller is not an active internal extension', [
-                'from' => $from,
+                'from' => PhoneNumberMask::mask($from),
                 'extension_found' => $fromExtension !== null,
                 'extension_active' => $fromExtension?->isActive(),
             ]);
@@ -75,7 +76,7 @@ class OutboundRoutingService
         }
 
         Log::info('OutboundRoutingService: Caller is active internal extension, checking outbound whitelist', [
-            'from' => $from,
+            'from' => PhoneNumberMask::mask($from),
             'extension_found' => $fromExtension !== null,
             'extension_active' => $fromExtension->isActive(),
         ]);
@@ -85,8 +86,8 @@ class OutboundRoutingService
 
         if (! $whitelistEntry) {
             Log::warning('OutboundRoutingService: Call rejected - destination not in outbound whitelist', [
-                'to' => $to,
-                'from' => $from,
+                'to' => PhoneNumberMask::mask($to),
+                'from' => PhoneNumberMask::mask($from),
                 'org_id' => $orgId,
             ]);
 
@@ -101,7 +102,7 @@ class OutboundRoutingService
 
         if (empty($trunkName)) {
             Log::error('OutboundRoutingService: Whitelist entry has no trunk configured', [
-                'to' => $to,
+                'to' => PhoneNumberMask::mask($to),
                 'org_id' => $orgId,
                 'whitelist_entry_id' => $whitelistEntry->id,
             ]);
@@ -114,39 +115,50 @@ class OutboundRoutingService
         }
 
         Log::info('OutboundRoutingService: Routing outbound call via trunk', [
-            'to' => $to,
-            'from' => $from,
+            'to' => PhoneNumberMask::mask($to),
+            'from' => PhoneNumberMask::mask($from),
             'org_id' => $orgId,
             'trunk_name' => $trunkName,
             'whitelist_entry_id' => $whitelistEntry->id,
         ]);
 
+        return response(
+            $this->dialViaRule($orgId, $to, $whitelistEntry, $fromExtension),
+            200,
+            ['Content-Type' => 'application/xml']
+        );
+    }
+
+    /**
+     * The CXML that dials $to on the rule's trunk, with the caller ID and recording the organization configured.
+     * The caller must already have decided the call may go (rule found, trunk set, number not blocked).
+     * A null $from (an external origin, T-017a) skips the extension's own caller ID.
+     */
+    public function dialViaRule(int $orgId, string $to, OutboundWhitelist $rule, ?Extension $from, ?int $timeLimit = null): string
+    {
         // Resolve the outbound caller ID to present.
-        // Precedence: extension's selected DID -> whitelist rule's selected DID -> "Unknown".
+        // Precedence: extension's selected DID -> whitelist rule's selected DID -> organization default DID -> "Unknown".
         // ponytail: callerName always null now, kept for the simpleDial() signature.
-        $resolved = $this->callerIdResolver->resolve($fromExtension, $whitelistEntry, $orgId);
+        $resolved = $this->callerIdResolver->resolve($from, $rule, $orgId);
 
         Log::info('OutboundRoutingService: Resolved outbound caller ID', [
-            'from' => $from,
+            'from_extension_id' => $from?->id,
             'org_id' => $orgId,
-            'caller_id' => $resolved['callerId'],
+            'caller_id' => PhoneNumberMask::mask($resolved['callerId']),
             'caller_name' => $resolved['callerName'],
         ]);
 
         $recording = $this->recordingDecision->resolve($orgId, 'outbound');
 
-        return response(
-            CxmlBuilder::simpleDial(
-                $to,
-                $resolved['callerId'],
-                null,
-                $trunkName,
-                $resolved['callerName'],
-                $recording->record,
-                $recording->recordingStatusCallback,
-            ),
-            200,
-            ['Content-Type' => 'application/xml']
+        return CxmlBuilder::simpleDial(
+            $to,
+            $resolved['callerId'],
+            null,
+            $rule->outbound_trunk_name,
+            $resolved['callerName'],
+            $recording->record,
+            $recording->recordingStatusCallback,
+            $timeLimit,
         );
     }
 
@@ -173,7 +185,7 @@ class OutboundRoutingService
 
         Log::debug('OutboundRoutingService: Checking active outbound whitelist entries', [
             'organization_id' => $organizationId,
-            'destination_number' => $destinationNumber,
+            'destination_number' => PhoneNumberMask::mask($destinationNumber),
             'whitelist_entries_count' => $whitelistEntries->count(),
         ]);
 
@@ -193,11 +205,12 @@ class OutboundRoutingService
 
         // Extract country calling code from destination number
         $callingCode = $normalizedNumber ? $this->phoneNumberService->extractCallingCode($normalizedNumber) : null;
-        $countryCode = $callingCode ? $this->phoneNumberService->callingCodeToCountryCode($callingCode) : null;
+        // The number's own region: a US rule never covers CA/Caribbean +1, nor RU covers KZ (SR-07, T-024).
+        $countryCode = $normalizedNumber ? $this->phoneNumberService->regionOfNumber($normalizedNumber) : null;
 
         Log::debug('OutboundRoutingService: Extracted calling code and country code', [
-            'destination_number' => $destinationNumber,
-            'normalized_number' => $normalizedNumber,
+            'destination_number' => PhoneNumberMask::mask($destinationNumber),
+            'normalized_number' => PhoneNumberMask::mask($normalizedNumber),
             'calling_code' => $callingCode,
             'country_code' => $countryCode,
         ]);
@@ -252,15 +265,15 @@ class OutboundRoutingService
                 Log::debug('OutboundRoutingService: Checking prefix', [
                     'entry_id' => $entry->id,
                     'prefix' => $normalizedPrefix,
-                    'destination' => $destinationNumber,
-                    'dest_without_plus' => $destWithoutPlus,
+                    'destination' => PhoneNumberMask::mask($destinationNumber),
+                    'dest_without_plus' => PhoneNumberMask::mask($destWithoutPlus),
                 ]);
 
                 if (str_starts_with($normalizedPrefix, '+')) {
                     // Full international prefix (e.g., +12123)
                     $checkResult = str_starts_with($destinationNumber, $normalizedPrefix);
                     Log::debug('OutboundRoutingService: Checking +prefixed prefix', [
-                        'destinationNumber' => $destinationNumber,
+                        'destinationNumber' => PhoneNumberMask::mask($destinationNumber),
                         'normalizedPrefix' => $normalizedPrefix,
                         'checkResult' => $checkResult,
                     ]);
@@ -283,8 +296,8 @@ class OutboundRoutingService
 
                     $checkResult = str_starts_with($numberAfterCountryCode, $normalizedPrefix);
                     Log::debug('OutboundRoutingService: Checking prefix after country code', [
-                        'destWithoutPlus' => $destWithoutPlus,
-                        'numberAfterCountryCode' => $numberAfterCountryCode,
+                        'destWithoutPlus' => PhoneNumberMask::mask($destWithoutPlus),
+                        'numberAfterCountryCode' => PhoneNumberMask::mask($numberAfterCountryCode),
                         'normalizedPrefix' => $normalizedPrefix,
                         'checkResult' => $checkResult,
                     ]);
@@ -301,7 +314,7 @@ class OutboundRoutingService
                     Log::debug('OutboundRoutingService: Entry prefix did not match - rejecting', [
                         'entry_id' => $entry->id,
                         'prefix' => $normalizedPrefix,
-                        'destination' => $destinationNumber,
+                        'destination' => PhoneNumberMask::mask($destinationNumber),
                     ]);
 
                     continue;

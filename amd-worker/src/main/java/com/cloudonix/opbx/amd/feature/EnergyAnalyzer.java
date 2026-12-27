@@ -3,40 +3,39 @@ package com.cloudonix.opbx.amd.feature;
 import org.jtransforms.fft.DoubleFFT_1D;
 
 public class EnergyAnalyzer {
-    public record EnergyBands(double totalEnergy, double targetBandEnergy, double otherEnergy, double ratio, double peakConcentration) {}
+    /** Strongest frequency of a window, the energy around it, and that energy over all the rest. */
+    public record Peak(double frequency, double energy, double ratio) {}
 
-    public static EnergyBands computeEnergyBands(double[] pcmData, int sampleRate, int lowFreq, int highFreq) {
+    /** Holds the main lobe of a pure tone in a Hann-windowed 20 ms window. */
+    private static final double PEAK_HALF_WIDTH_HZ = 125;
+
+    public static Peak strongestPeak(double[] pcmData, int sampleRate) {
         int n = (int) Math.pow(2, Math.ceil(Math.log(pcmData.length) / Math.log(2)));
         double[] padded = new double[n];
-        System.arraycopy(pcmData, 0, padded, 0, pcmData.length);
+        for (int i = 0; i < pcmData.length; i++) {
+            // Hann window: without it a short tone leaks across the whole spectrum.
+            padded[i] = pcmData[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (pcmData.length - 1)));
+        }
+        new DoubleFFT_1D(n).realForward(padded);
 
-        DoubleFFT_1D fft = new DoubleFFT_1D(n);
-        fft.realForward(padded);
-
-        double binSize = (double) sampleRate / n;
-        double totalEnergy = 0;
-        double targetBandEnergy = 0;
-        double peakEnergy = 0;
-
-        int numBins = n / 2 + 1;
-        for (int i = 0; i < numBins; i++) {
-            double real = (i == 0 || i == n / 2) ? padded[i] : padded[2 * i];
-            double imag = (i == 0 || i == n / 2) ? 0 : padded[2 * i + 1];
-            double magnitude = Math.sqrt(real * real + imag * imag);
-            double energy = magnitude * magnitude;
-            totalEnergy += energy;
-            double freq = i * binSize;
-            if (freq >= lowFreq && freq <= highFreq) {
-                targetBandEnergy += energy;
-                if (energy > peakEnergy) {
-                    peakEnergy = energy;
-                }
+        double[] energies = new double[n / 2];
+        double total = 0;
+        int peak = 1;
+        for (int i = 1; i < energies.length; i++) { // skip DC
+            energies[i] = padded[2 * i] * padded[2 * i] + padded[2 * i + 1] * padded[2 * i + 1];
+            total += energies[i];
+            if (energies[i] > energies[peak]) {
+                peak = i;
             }
         }
 
-        double otherEnergy = totalEnergy - targetBandEnergy;
-        double ratio = otherEnergy > 0 ? targetBandEnergy / otherEnergy : targetBandEnergy;
-        double peakConcentration = targetBandEnergy > 0 ? peakEnergy / targetBandEnergy : 0;
-        return new EnergyBands(totalEnergy, targetBandEnergy, otherEnergy, ratio, peakConcentration);
+        double binSize = (double) sampleRate / n;
+        int halfWidth = (int) Math.round(PEAK_HALF_WIDTH_HZ / binSize);
+        double near = 0;
+        for (int i = Math.max(1, peak - halfWidth); i <= Math.min(energies.length - 1, peak + halfWidth); i++) {
+            near += energies[i];
+        }
+        double other = total - near;
+        return new Peak(peak * binSize, near, other > 0 ? near / other : near);
     }
 }

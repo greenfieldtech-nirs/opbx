@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BusinessHoursController;
 use App\Http\Controllers\Api\CallDetailRecordController;
 use App\Http\Controllers\Api\CallNotificationsSettingsController;
+use App\Http\Controllers\Api\CallOriginationController;
 use App\Http\Controllers\Api\CallQueueAgentController;
 use App\Http\Controllers\Api\CallQueueController;
 use App\Http\Controllers\Api\CallTrackingAdPlatformIntegrationController;
@@ -50,6 +51,7 @@ use App\Http\Controllers\Api\TrunkController;
 use App\Http\Controllers\Api\UserEmbedTokenController;
 use App\Http\Controllers\Api\UserInvitationController;
 use App\Http\Controllers\Api\UsersController;
+use App\Http\Controllers\Api\VoicemailMessageController;
 use App\Http\Controllers\Api\WebPhoneCallsLogController;
 use App\Http\Controllers\Api\WebPhoneConfigController;
 use App\Http\Controllers\Api\WebPhoneSettingsController;
@@ -243,6 +245,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('config', [EmbedConfigController::class, 'config'])->name('embed.config');
             Route::get('calls-log', [EmbedConfigController::class, 'callsLog'])->name('embed.calls-log');
             Route::post('transfer', [EmbedConfigController::class, 'transfer'])->name('embed.transfer');
+            Route::post('transfer/attended', [EmbedConfigController::class, 'attendedTransfer'])->name('embed.transfer.attended');
             Route::get('directory', [EmbedConfigController::class, 'directory'])->name('embed.directory');
             Route::get('session', [EmbedConfigController::class, 'session'])->name('embed.session');
         });
@@ -324,6 +327,24 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('throttle:sensitive')
                 ->name('profile.organization');
         });
+
+        Route::post('call-originations', [CallOriginationController::class, 'store'])
+            ->name('call-originations.store');
+        Route::get('call-originations/{callOrigination}', [CallOriginationController::class, 'show'])
+            ->name('call-originations.show');
+
+        // Voicemail messages. No model binding: who may reach a message is decided by VoicemailAccess.
+        // The names get no GrantableResource case, so API keys are refused.
+        Route::controller(VoicemailMessageController::class)
+            ->prefix('voicemail-messages')
+            ->name('voicemail-messages.')
+            ->group(function (): void {
+                Route::get('/', 'index')->name('index');
+                Route::get('{id}', 'show')->whereNumber('id')->name('show');
+                Route::patch('{id}', 'update')->whereNumber('id')->name('update');
+                Route::delete('{id}', 'destroy')->whereNumber('id')->name('destroy');
+                Route::get('{id}/audio', 'audio')->whereNumber('id')->name('audio');
+            });
 
         // Users
         Route::apiResource('users', UsersController::class);
@@ -471,6 +492,9 @@ Route::prefix('v1')->group(function (): void {
         // Web Phone blind transfer, and the extensions its transfer field suggests
         Route::post('webphone/transfer', [WebPhoneTransferController::class, 'transfer'])
             ->name('webphone.transfer');
+        // Attended transfer
+        Route::post('webphone/transfer/attended', [WebPhoneTransferController::class, 'attended'])
+            ->name('webphone.transfer.attended');
         Route::get('webphone/directory', [WebPhoneTransferController::class, 'directory'])
             ->name('webphone.directory');
         // Cloudonix session token of the Web Phone's call, for the in-call screen

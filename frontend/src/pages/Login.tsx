@@ -6,7 +6,7 @@
  */
 
 import {useState, useEffect} from 'react';
-import {useNavigate} from 'react-router-dom';
+import {useLocation, useNavigate} from 'react-router-dom';
 import {useForm} from 'react-hook-form';
 import {zodResolver} from '@hookform/resolvers/zod';
 import {z} from 'zod';
@@ -20,7 +20,9 @@ import {Card, CardContent, CardDescription, CardHeader, CardTitle} from '@/compo
 import {Checkbox} from '@/components/ui/checkbox';
 import {AuroraBackgroundProvider} from '@nauverse/react-aurora-background';
 import {SocialAuthButtons} from '@/components/Auth/SocialAuthButtons';
-import opbxLogo from '@/assets/opbx_logo.png';
+import { OpbxLogo } from '@/components/OpbxLogo';
+import {clearReturnTo, readReturnTo, saveReturnTo} from '@/utils/returnTo';
+import {storage} from '@/utils/storage';
 
 // Form validation schema
 const loginSchema = z.object({
@@ -35,13 +37,30 @@ export default function Login() {
     const [rememberMe, setRememberMe] = useState(false);
     const {login, isAuthenticated, isLoading: authLoading} = useAuth();
     const navigate = useNavigate();
+    const {state} = useLocation();
 
-    // Redirect to dashboard if already authenticated
+    // Held in state: the navigation below must not read it again after it is cleared.
+    const [target] = useState(() => {
+        if (state?.from) {
+            saveReturnTo(state.from);
+        }
+        return readReturnTo();
+    });
+
+    // Leaving this page with a session means the user arrived, so the target is used up.
+    useEffect(() => () => {
+        if (storage.getToken()) {
+            clearReturnTo();
+        }
+    }, []);
+
+    // Leave the sign-in page once authenticated. The only navigation: a second one after the form's
+    // sign-in could override where the user went next.
     useEffect(() => {
         if (!authLoading && isAuthenticated) {
-            navigate('/ui/dashboard', {replace: true});
+            navigate(target, {replace: true});
         }
-    }, [isAuthenticated, authLoading, navigate]);
+    }, [isAuthenticated, authLoading, navigate, target]);
 
     const {
         register,
@@ -55,7 +74,7 @@ export default function Login() {
         setIsLoading(true);
 
         try {
-            await login({ ...(data as LoginRequest), remember: rememberMe }, () => navigate('/ui/dashboard'));
+            await login({ ...(data as LoginRequest), remember: rememberMe });
             try {
                 toast.success('Login successful!');
             } catch {
@@ -105,7 +124,7 @@ export default function Login() {
                             <div className="relative z-10 max-w-lg mx-auto space-y-8">
                                 {/* Logo */}
                                 <div className="flex items-center justify-center mb-8">
-                                    <img src={opbxLogo} alt="OPBX Logo" className="h-32 w-auto"/>
+                                    <OpbxLogo size={72} className="text-white" markClassName="text-white"/>
                                 </div>
 
                                 {/* Welcome Message */}

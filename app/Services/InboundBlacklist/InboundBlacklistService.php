@@ -8,10 +8,14 @@ use App\Enums\InboundBlacklistRejectionStrategy;
 use App\Enums\InboundBlacklistStatus;
 use App\Models\BlockedCallLog;
 use App\Models\InboundBlacklist;
+use App\Scopes\OrganizationScope;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
+use libphonenumber\NumberParseException;
+use libphonenumber\PhoneNumberFormat;
+use libphonenumber\PhoneNumberUtil;
 
 class InboundBlacklistService
 {
@@ -39,6 +43,41 @@ class InboundBlacklistService
         }
 
         return null;
+    }
+
+    /**
+     * Find any active entry of the organization, global or DID-scoped, that matches the number in any stored
+     * form: with "+", digits only, or national (SR-08). Unlike isBlacklisted, it counts nothing as blocked.
+     */
+    // shortcut: loads every active entry and filters in PHP, as isBlacklisted does; upgrade when an organization's blacklist grows large or a third caller appears.
+    public function findAnyActiveMatch(string $number, int $organizationId): ?InboundBlacklist
+    {
+        $forms = $this->normalizedForms($number);
+
+        return InboundBlacklist::withoutGlobalScope(OrganizationScope::class)
+            ->where('organization_id', $organizationId)
+            ->where('status', InboundBlacklistStatus::ACTIVE)
+            ->get()
+            ->first(fn (InboundBlacklist $entry) => collect($forms)->contains(fn (string $form) => $entry->matches($form)));
+    }
+
+    /** @return list<string> */
+    private function normalizedForms(string $number): array
+    {
+        $digits = ltrim($number, '+');
+        $forms = ['+'.$digits, $digits, '00'.$digits];
+
+        try {
+            $util = PhoneNumberUtil::getInstance();
+            $parsed = $util->parse('+'.$digits, null);
+            $forms[] = $util->getNationalSignificantNumber($parsed);
+            // The national dialing form keeps the trunk prefix (UK 0207...), which entries are often stored with.
+            $forms[] = preg_replace('/\D/', '', $util->format($parsed, PhoneNumberFormat::NATIONAL));
+        } catch (NumberParseException) {
+            // No national forms for a number the library cannot parse; the others still apply.
+        }
+
+        return array_values(array_unique($forms));
     }
 
     /**
@@ -112,22 +151,15 @@ class InboundBlacklistService
 
         $this->logBlockedCall($blacklist, $request, $roomId, null);
 
-        // Use Dial + Conference for torment mode with a long timeout
-        // This puts the caller in a conference room with hold music
-        return response(
-            CxmlBuilder::dialConference(
-                $roomId,
-                true, // startOnEnter
-                false, // endOnExit
-                100, // maxParticipants (high to allow multiple spammers in same trap)
-                null, // waitUrl - use default hold music
-                false, // muteOnEntry
-                false, // announceJoinLeave
-                $blacklist->torment_music_timeout
-            ),
-            200,
-            ['Content-Type' => 'application/xml']
-        );
+        // The column is NOT NULL (default 300); a value of 0 or less sets no time limit.
+        $timeLimit = $blacklist->torment_music_timeout > 0 ? $blacklist->torment_music_timeout : null;
+
+        $cxml = (new CxmlBuilder)
+            ->dialConferenceRoom($roomId, maxParticipants: 100, timeLimit: $timeLimit)
+            ->endCallAfterDial()
+            ->build();
+
+        return response($cxml, 200, ['Content-Type' => 'application/xml']);
     }
 
     /**
@@ -138,7 +170,7 @@ class InboundBlacklistService
         $prefix = $blacklist->torment_room_prefix ?? 'blacklist';
         $hash = substr(md5(uniqid((string) rand(), true)), 0, 12);
 
-        return "{$prefix}-{$hash}";
+        return "{$prefix}_{$hash}";
     }
 
     /**

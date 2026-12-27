@@ -11,6 +11,7 @@ use App\Http\Requests\Voice\VoiceRoutingRequest;
 use App\Scopes\OrganizationScope;
 use App\Services\VoiceRouting\Strategies\ConferenceRoutingStrategy;
 use App\Services\VoiceRouting\VoiceRoutingManager;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -41,8 +42,8 @@ class VoiceRoutingController extends Controller
 
         Log::info('VoiceRoutingController: Handling inbound request', [
             'session_token' => $request->input('Session') ?? $request->input('token'),
-            'to' => $request->input('To'),
-            'from' => $request->input('From'),
+            'to' => PhoneNumberMask::mask($request->input('To')),
+            'from' => PhoneNumberMask::mask($request->input('From')),
             'domain' => $request->input('Domain'),
             'organization_id' => $orgId,
             'has_org_id' => $orgId !== null,

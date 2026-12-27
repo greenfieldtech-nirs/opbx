@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Webhooks\AutoDialerWebhookController;
 use App\Http\Controllers\Webhooks\CloudonixWebhookController;
 use App\Http\Controllers\Webhooks\DialerWebhookProxyController;
+use App\Http\Controllers\Webhooks\VoicemailWebhookController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -53,7 +54,10 @@ Route::prefix('webhooks/cloudonix')->middleware('log.callflow')->group(function 
 
 use App\Http\Controllers\Voice\AlbsFollowThroughController;
 use App\Http\Controllers\Voice\AmdActionController;
+use App\Http\Controllers\Voice\AttendedTransferController;
+use App\Http\Controllers\Voice\CallOriginationCallbackController;
 use App\Http\Controllers\Voice\CallTransferController;
+use App\Http\Controllers\Voice\CampaignRerouteController;
 use App\Http\Controllers\Voice\CampaignRouteController;
 use App\Http\Controllers\Voice\QueueConferenceController;
 use App\Http\Controllers\Voice\QueueDialCallbackController;
@@ -70,8 +74,14 @@ Route::prefix('voice')->middleware(['log.callflow', 'log.voice'])->group(functio
 
     // IVR digit input callback
     Route::post('/ivr-input', [VoiceRoutingController::class, 'handleIvrInput'])
-        ->middleware(['voice.webhook.auth'])
+        ->middleware(['voice.webhook.auth', 'origination.category'])
         ->name('voice.ivr-input');
+
+    // API-originated calls: authenticated by a purpose-bound HMAC signed URL, not the voice bearer token
+    Route::post('/call-origination/connect', [CallOriginationCallbackController::class, 'connect'])
+        ->name('voice.call-origination-connect');
+    Route::post('/call-origination/status', [CallOriginationCallbackController::class, 'status'])
+        ->name('voice.call-origination-status');
 
     // Voice routing health check
     Route::get('/health', [VoiceRoutingController::class, 'health'])
@@ -90,7 +100,7 @@ Route::prefix('voice')->middleware(['log.callflow', 'log.voice'])->group(functio
 Route::prefix('callbacks')->middleware(['log.callflow', 'log.voice'])->group(function (): void {
     // Ring group callback for sequential routing (round robin, priority, etc.)
     Route::post('/voice/ring-group-callback', [VoiceRoutingController::class, 'handleRingGroupCallback'])
-        ->middleware(['voice.webhook.auth'])
+        ->middleware(['voice.webhook.auth', 'origination.category'])
         ->name('voice.ring-group-callback');
 
     // Conference room PIN / host PIN digits
@@ -136,10 +146,28 @@ Route::prefix('callbacks')->middleware(['log.callflow', 'log.voice'])->group(fun
     // Blind transfer from the Web Phone: the moved session routes the destination (signed URL, no Bearer auth).
     Route::any('/voice/transfer', CallTransferController::class)
         ->name('voice.transfer');
+    Route::any('/voice/transfer-result', [CallTransferController::class, 'result'])
+        ->name('voice.transfer-result');
+
+    // Attended transfer from the Web Phone (signed URLs, no Bearer auth).
+    Route::any('/voice/attended-transfer-consult', [AttendedTransferController::class, 'consult'])
+        ->name('voice.attended-transfer-consult');
+    Route::any('/voice/attended-transfer-caller', [AttendedTransferController::class, 'caller'])
+        ->name('voice.attended-transfer-caller');
+
+    // Voicemail (signed URLs, no Bearer auth): the extension Dial's action, then the Record callbacks.
+    Route::post('/voice/voicemail-dial-result', [VoicemailWebhookController::class, 'dialResult'])
+        ->name('voice.voicemail-dial-result');
+    Route::post('/voice/voicemail-recorded', [VoicemailWebhookController::class, 'recorded'])
+        ->name('voice.voicemail-recorded');
 
     // Answered auto-dialer call routed to a ring group or call queue (signed URL, no Bearer auth).
     Route::any('/voice/campaign-route', CampaignRouteController::class)
         ->name('voice.campaign-route');
+
+    // Auto-dialer call sent to its destination again after a voicemail beep (signed URL, no Bearer auth).
+    Route::any('/voice/campaign-reroute', CampaignRerouteController::class)
+        ->name('voice.campaign-reroute');
 });
 
 /*

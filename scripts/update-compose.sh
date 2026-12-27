@@ -175,7 +175,7 @@ echo "    docker compose --profile dev up -d ngrok                    # if you u
 if in_list minio "$RETIRED_FOUND" && grep -q '^  minio:' "$LOCAL"; then
     echo
     echo "  MinIO -> SeaweedFS: storage content must be copied before the app switches over:"
-    echo "    docker compose stop minio app queue-worker queue-worker-long scheduler"
+    echo "    docker compose stop minio app queue-worker queue-worker-long queue-worker-origination scheduler"
     echo "    ./scripts/migrate-minio-to-seaweedfs.sh"
     echo "    # set MINIO_ENDPOINT=http://seaweedfs:8333 in .env, then: docker compose up -d"
     echo "    ./scripts/update-compose.sh      # once more, to remove the minio service"

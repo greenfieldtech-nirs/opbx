@@ -525,7 +525,6 @@ class AutoDialerCampaignController extends Controller
             'record_calls' => $data['record_calls'] ?? false,
             'wait_for_available_agents' => $data['wait_for_available_agents'] ?? false,
             'action_voicemail' => $data['action_voicemail'] ?? null,
-            'action_human' => $data['action_human'] ?? null,
             'action_unknown' => $data['action_unknown'] ?? null,
             'retry_on_voicemail' => $data['retry_on_voicemail'] ?? false,
             'retry_on_busy_no_answer' => $data['retry_on_busy_no_answer'] ?? false,

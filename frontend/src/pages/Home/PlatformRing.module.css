@@ -1,0 +1,87 @@
+.scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: "Inter", sans-serif;
+}
+
+.layer,
+.call,
+.countLabel {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  fill: #B3B3B3;
+}
+
+.layer {
+  text-anchor: end;
+}
+
+.main {
+  fill: #60A5FA;
+}
+
+.layer,
+.call,
+.name {
+  paint-order: stroke;
+  stroke: #262626;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.name {
+  text-anchor: middle;
+  font-size: 13px;
+  font-weight: 600;
+  fill: hsl(var(--foreground));
+}
+
+.count {
+  font-size: 52px;
+  font-weight: 700;
+  fill: #60A5FA;
+}
+
+/* On a phone the scene shrinks to about 40%: keep the few labels that matter and make them readable. */
+@media (max-width: 640px) {
+  .name,
+  .main {
+    display: none;
+  }
+
+  .layer,
+  .call,
+  .countLabel {
+    font-size: 27px;
+  }
+
+  .count {
+    font-size: 64px;
+  }
+
+  .countLabel {
+    transform: translateY(8px);
+  }
+}
+
+.flow {
+  stroke-dasharray: 3 15;
+  animation: flow 1.6s linear infinite;
+}
+
+.scene[data-paused] .flow {
+  animation-play-state: paused;
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow {
+    animation: none;
+  }
+}

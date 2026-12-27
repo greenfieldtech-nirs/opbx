@@ -114,6 +114,20 @@ class IvrStateService
     }
 
     /**
+     * Count one failover of this call. Kept outside the menu state, which resets when the menu changes.
+     *
+     * @return int Failovers so far in this call
+     */
+    public function countFailover(string $callSid): int
+    {
+        $key = "ivr:failovers:{$callSid}";
+        $count = (int) Redis::incr($key);
+        Redis::expire($key, self::CALL_STATE_TTL);
+
+        return $count;
+    }
+
+    /**
      * Check if a webhook event has already been processed (idempotency).
      *
      * @param  string  $eventId  Unique event identifier

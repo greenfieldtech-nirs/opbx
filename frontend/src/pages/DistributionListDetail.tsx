@@ -57,6 +57,7 @@ import { ArchiveListDialog } from './DistributionLists/components/ArchiveListDia
 import { DeleteListDialog } from './DistributionLists/components/DeleteListDialog';
 import { ListVersionHistory } from './DistributionLists/components/ListVersionHistory';
 import { ListParts } from './DistributionLists/components/ListParts';
+import { DestinationStatusCell } from './DistributionLists/components/DestinationStatusCell';
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/services/api';
 import { useResourceInUse } from '@/components/ResourceInUseDialog';
@@ -561,9 +562,10 @@ export default function DistributionListDetail() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge className={statusColors[destination.status] || 'bg-gray-100'}>
-                            {destination.status_label}
-                          </Badge>
+                          <DestinationStatusCell
+                            destination={destination}
+                            className={statusColors[destination.status] || 'bg-gray-100'}
+                          />
                         </TableCell>
                         <TableCell>{destination.dial_attempts}</TableCell>
                         <TableCell>

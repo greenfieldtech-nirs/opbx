@@ -443,12 +443,6 @@ paths:
                   - 'null'
                   enum: [HANGUP, CONTINUE, null]
                   description: What to do when the AMD worker detects a voicemail. With AMD on (any action set), an empty or null action means HANGUP at call time
-                action_human:
-                  type:
-                  - string
-                  - 'null'
-                  enum: [HANGUP, CONTINUE, null]
-                  description: What to do when a human answers. With AMD on (any action set), an empty or null action means HANGUP at call time
                 action_unknown:
                   type:
                   - string
@@ -904,12 +898,6 @@ paths:
                   - 'null'
                   enum: [HANGUP, CONTINUE, null]
                   description: What to do when the AMD worker detects a voicemail. With AMD on (any action set), an empty or null action means HANGUP at call time
-                action_human:
-                  type:
-                  - string
-                  - 'null'
-                  enum: [HANGUP, CONTINUE, null]
-                  description: What to do when a human answers. With AMD on (any action set), an empty or null action means HANGUP at call time
                 action_unknown:
                   type:
                   - string
@@ -1324,12 +1312,6 @@ paths:
                   - 'null'
                   enum: [HANGUP, CONTINUE, null]
                   description: What to do when the AMD worker detects a voicemail. With AMD on (any action set), an empty or null action means HANGUP at call time
-                action_human:
-                  type:
-                  - string
-                  - 'null'
-                  enum: [HANGUP, CONTINUE, null]
-                  description: What to do when a human answers. With AMD on (any action set), an empty or null action means HANGUP at call time
                 action_unknown:
                   type:
                   - string

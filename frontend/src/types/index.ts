@@ -51,7 +51,7 @@ export type Status = 'active' | 'inactive';
 export type UserRole = 'owner' | 'pbx_admin' | 'pbx_user' | 'reporter' | 'supervisor';
 
 // Extension Types
-export type ExtensionType = 'user' | 'virtual' | 'queue' | 'ai_assistant' | 'conference' | 'ring_group' | 'ivr' | 'custom_logic' | 'forward' | 'ai_load_balancer';
+export type ExtensionType = 'user' | 'virtual' | 'queue' | 'ai_assistant' | 'conference' | 'ring_group' | 'ivr' | 'forward' | 'ai_load_balancer';
 
 // Call Status
 export type CallStatus =
@@ -956,6 +956,8 @@ export interface WebhookUrlDetails {
 export interface CloudonixSettings {
   /** Set by the update endpoint when the settings were saved locally but the Cloudonix sync failed. */
   warning?: string;
+  /** Set by the update endpoint when the domain's webhook endpoints pointed at another URL (e.g. another OPBX installation) before the sync. */
+  endpoint_notice?: string;
   id: number;
   organization_id: number;
   domain_uuid: string | null;

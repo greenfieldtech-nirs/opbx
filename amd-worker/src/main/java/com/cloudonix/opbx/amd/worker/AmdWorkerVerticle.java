@@ -1,29 +1,36 @@
 package com.cloudonix.opbx.amd.worker;
 
 import com.cloudonix.opbx.amd.Config;
-import com.cloudonix.opbx.amd.detector.BeepMlDetector;
 import com.cloudonix.opbx.amd.metrics.MetricsService;
-import com.cloudonix.opbx.amd.model.OnnxModel;
+import com.cloudonix.opbx.amd.speech.SpeechChecker;
+import com.cloudonix.opbx.amd.speech.VoskTranscriber;
 import com.cloudonix.opbx.amd.stream.StreamHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.vertx.core.AbstractVerticle;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import io.vertx.core.WorkerExecutor;
 import io.vertx.core.http.HttpServer;
 import io.vertx.core.http.HttpServerOptions;
 import io.vertx.core.json.JsonObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Set;
+
 public class AmdWorkerVerticle extends AbstractVerticle {
     private static final Logger logger = LoggerFactory.getLogger(AmdWorkerVerticle.class);
+
+    /** In the image: /app/vosk-model (WORKDIR /app). */
+    private static final String SPEECH_MODEL_DIR = "vosk-model";
+    private static final Set<String> DETECTORS = Set.of("speech", "tone_energy");
 
     private final Config config;
     private final ObjectMapper mapper = new ObjectMapper();
     private final MetricsService metrics = new MetricsService();
     private HttpServer wsServer;
     private HttpServer httpServer;
-    private OnnxModel onnxModel;
+    private SpeechChecker speechChecker;
     private StreamHandler streamHandler;
 
     public AmdWorkerVerticle(Config config) {
@@ -34,24 +41,42 @@ public class AmdWorkerVerticle extends AbstractVerticle {
     public void start(Promise<Void> startPromise) {
         metrics.setMaxStreams(config.maxConcurrentStreams);
 
-        onnxModel = new OnnxModel(config.modelPath);
-        BeepMlDetector beepMlDetector = null;
-        try {
-            onnxModel.load();
-            metrics.setModelLoaded(true);
-            beepMlDetector = new BeepMlDetector(onnxModel);
-            logger.info("ONNX model loaded path={}", config.modelPath);
-        } catch (Exception e) {
-            metrics.setModelLoaded(false);
-            logger.error("Failed to load ONNX model, ML detector disabled path={} error={}", config.modelPath, e.getMessage());
-        }
+        config.detectors.stream().filter(name -> !DETECTORS.contains(name))
+            .forEach(name -> logger.warn("Unknown detector in AMD_DETECTORS ignored name={}", name));
 
+        loadSpeechChecker().onComplete(ar -> {
+            speechChecker = ar.result();
+            startServers(startPromise);
+        });
+    }
+
+    /** Loads off the event loop; completes with null (beep detector only) when off or not loadable. */
+    private Future<SpeechChecker> loadSpeechChecker() {
+        if (!config.detectors.contains("speech")) {
+            return Future.succeededFuture();
+        }
+        WorkerExecutor executor = vertx.createSharedWorkerExecutor("amd-speech", 1);
+        // Vert.x fails the future on any Throwable, so a missing native library lands in recover too.
+        return executor.executeBlocking(() -> new VoskTranscriber(SPEECH_MODEL_DIR))
+            .map(transcriber -> {
+                metrics.setModelLoaded(true);
+                logger.info("Speech model loaded path={}", SPEECH_MODEL_DIR);
+                return new SpeechChecker(executor, transcriber);
+            })
+            .recover(err -> {
+                logger.error("Failed to load speech model, speech detector disabled path={} error={}",
+                    SPEECH_MODEL_DIR, err.toString());
+                return executor.close().map(v -> (SpeechChecker) null);
+            });
+    }
+
+    private void startServers(Promise<Void> startPromise) {
         streamHandler = new StreamHandler(
             vertx,
             config.maxConcurrentStreams,
             config.defaultTimeoutSeconds * 1000,
             config.detectors,
-            beepMlDetector,
+            speechChecker,
             metrics,
             mapper,
             config.dumpAudio,
@@ -65,7 +90,7 @@ public class AmdWorkerVerticle extends AbstractVerticle {
             logger.error("No AMD session check URL (set AMD_SESSION_CHECK_URL or an AMD_ACTION_CALLBACK_URL ending in /amd-action); every stream will be rejected");
         }
 
-        wsServer = vertx.createHttpServer(new HttpServerOptions().setPort(config.websocketPort));
+        wsServer = vertx.createHttpServer(StreamHandler.serverOptions().setPort(config.websocketPort));
         wsServer.webSocketHandler(streamHandler::handleConnection);
 
         httpServer = vertx.createHttpServer(new HttpServerOptions().setPort(config.httpPort));
@@ -111,11 +136,7 @@ public class AmdWorkerVerticle extends AbstractVerticle {
         Future<? > wsClose = wsServer != null ? wsServer.close() : Future.succeededFuture();
         Future<? > httpClose = httpServer != null ? httpServer.close() : Future.succeededFuture();
         Future<Void> clientClose = streamHandler != null ? streamHandler.close() : Future.succeededFuture();
-        Future.all(wsClose, httpClose, clientClose).onComplete(ar -> {
-            if (onnxModel != null) {
-                onnxModel.close();
-            }
-            stopPromise.complete();
-        });
+        Future<Void> speechClose = speechChecker != null ? speechChecker.close() : Future.succeededFuture();
+        Future.all(wsClose, httpClose, clientClose, speechClose).onComplete(ar -> stopPromise.complete());
     }
 }

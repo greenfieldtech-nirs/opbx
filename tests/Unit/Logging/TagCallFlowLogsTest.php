@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Logging;
 
 use App\Http\Middleware\TagCallFlowLogs;
+use App\Services\CallOrigination\SessionTokenResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -18,7 +19,7 @@ class TagCallFlowLogsTest extends TestCase
             ->once()
             ->with(['log_type' => 'call_flow']);
 
-        $response = (new TagCallFlowLogs)->handle(Request::create('/x', 'POST'), fn () => response('ok'));
+        $response = (new TagCallFlowLogs(new SessionTokenResolver))->handle(Request::create('/x', 'POST'), fn () => response('ok'));
 
         $this->assertSame('ok', $response->getContent());
     }
@@ -34,7 +35,7 @@ class TagCallFlowLogsTest extends TestCase
             ->once()
             ->with(['log_type' => 'call_flow', 'session_token' => $expected]);
 
-        $response = (new TagCallFlowLogs)->handle(Request::create('/x', 'POST', $payload), fn () => response('ok'));
+        $response = (new TagCallFlowLogs(new SessionTokenResolver))->handle(Request::create('/x', 'POST', $payload), fn () => response('ok'));
 
         $this->assertSame('ok', $response->getContent());
     }

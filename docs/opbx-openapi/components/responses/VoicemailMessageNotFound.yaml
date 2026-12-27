@@ -1,0 +1,10 @@
+description: Unknown, deleted, unfinished, foreign or not yours. Always the same body.
+content:
+  application/json:
+    schema:
+      $ref: ../schemas/Error.yaml
+    example:
+      error:
+        code: voicemail_message_not_found
+        message: This message is not available.
+        details: null

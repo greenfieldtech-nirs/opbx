@@ -19,6 +19,7 @@ const SUPERVISOR_ALLOWED_PREFIXES = [
   '/ui/dashboard',
   '/ui/live-calls',
   '/ui/call-logs',
+  '/ui/voicemail',
   '/ui/users',
   '/ui/ring-groups',
 ];

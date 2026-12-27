@@ -1,0 +1,16 @@
+/* The slideshow clock: when the bar is full, the next feature shows. */
+.clock {
+  transform-origin: left;
+  animation: fill 7s linear both;
+}
+
+.clock[data-paused],
+[data-offscreen] .clock {
+  animation-play-state: paused;
+}
+
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}

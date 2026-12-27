@@ -101,7 +101,7 @@ export default function PublicStatus() {
   const banner = data ? BANNERS[bannerFor(data.groups)] : null;
 
   return (
-    <div className="min-h-screen bg-background text-foreground home-dark oranienbaum-regular flex flex-col">
+    <div className="min-h-screen bg-background text-foreground home-dark flex flex-col">
       <HomeHeader />
       <main className="container mx-auto px-4 py-12 flex-1 max-w-4xl">
         {config?.opbx_cloud && <ServiceDisclaimer />}
@@ -122,7 +122,7 @@ export default function PublicStatus() {
           <div className="space-y-6">
             <div role="status" className={cn('flex items-center gap-3 rounded-lg border-2 p-4', banner.box)}>
               <banner.Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
-              <p className="text-xl font-semibold">{banner.text}</p>
+              <p className="text-base font-semibold">{banner.text}</p>
             </div>
 
             <ul className="space-y-4">

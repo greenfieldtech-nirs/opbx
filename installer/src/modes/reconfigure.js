@@ -123,8 +123,8 @@ export async function runReconfigure({ ui, docker, repoDir, platform, steps = {}
     apply(pick(deriveEnv({ ...current, publicUrl }), OWNED_KEYS.domain));
     must(await docker.compose(['build', 'frontend']), 'Rebuilding the frontend');
     must(await docker.compose(['up', '-d']), 'Restarting the services');
-    // long-running workers read .env once at start and `up -d` does not recreate them
-    must(await docker.compose(['restart', 'queue-worker', 'queue-worker-long']), 'Restarting the queue workers');
+    // long-running workers read .env once at start and `up -d` does not recreate them: each finishes its job, exits, comes back
+    must(await docker.compose(['exec', '-T', 'app', 'php', 'artisan', 'queue:restart']), 'Restarting the queue workers');
     const a = fresh();
     await report(a);
     ui.note('New reverse proxy settings', `Point your proxy at OPBX like this and use a certificate for ${new URL(a.publicUrl).hostname}:\n\n${proxySnippet(a)}`);

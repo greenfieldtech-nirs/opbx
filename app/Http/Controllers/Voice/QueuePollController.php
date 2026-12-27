@@ -42,6 +42,12 @@ class QueuePollController extends Controller
 
     public function handle(QueueCallbackRequest $request): Response
     {
+        // A webhook has no user: strategies run unscoped, like VoiceRoutingController does.
+        return OrganizationScope::bypass(fn () => $this->poll($request));
+    }
+
+    private function poll(QueueCallbackRequest $request): Response
+    {
         Log::info('QueuePollController: hold-loop poll', [
             'session_token' => $request->input('Session') ?? $request->input('token'),
             'queue_id' => $request->input('queue_id'),
@@ -347,16 +353,15 @@ class QueuePollController extends Controller
             ->where('organization_id', $callQueue->organization_id)
             ->first();
 
-        if (! $fallbackExtension || ! $fallbackExtension->isActive()) {
+        // Like the call queue fallback: a queue that overflows into itself is refused, never re-entered.
+        $bouncesInPlace = $fallbackExtension?->type === ExtensionType::QUEUE
+            && (int) ($fallbackExtension->configuration['call_queue_id'] ?? 0) === $callQueue->id;
+
+        if (! $fallbackExtension || ! $fallbackExtension->isActive() || $bouncesInPlace) {
             return response(CxmlBuilder::unavailable('No agents available. Goodbye.'), 200, ['Content-Type' => 'application/xml']);
         }
 
-        return app(VoiceRoutingManager::class)->executeStrategy(
-            $fallbackExtension->type,
-            $request,
-            new DidNumber,
-            ['extension' => $fallbackExtension]
-        );
+        return app(VoiceRoutingManager::class)->executeForExtension($fallbackExtension, $request);
     }
 
     private function fallbackToRingGroup(CallQueue $callQueue, QueueCallbackRequest $request): Response

@@ -42,22 +42,20 @@ Use this module to:
 
 An Owner's extension is the PBX User extension assigned to an Owner account. A PBX Admin cannot open, toggle, delete or reset it, and does not see its password.
 
-A PBX User may change their own extension through the API but cannot change its type, its assigned user or its status.
+A PBX User may change their own extension through the API but cannot change its type, its assigned user, its status or its voicemail switch.
 
 ## Extension types
 
 | Type (page label) | API value | Links to |
 |-------------------|-----------|----------|
 | PBX User | `user` | A user in the organization (optional). Gets a SIP account |
-| Forward | `forward` | An outside number or SIP address, up to 50 characters |
+| Forward | `forward` | A number, up to 50 characters: an extension, or an outside number that matches an [Outbound Whitelist](/opbx/modules/outbound-whitelist) rule. SIP addresses are not dialed |
 | Ring Group | `ring_group` | A ring group |
 | Call Queue | `queue` | A call queue. The queue must be active |
 | Conference | `conference` | A conference room |
 | IVR Menu | `ivr` | An IVR menu |
 | AI Assistant | `ai_assistant` | An AI assistant |
 | AI Load Balancer | `ai_load_balancer` | An AI load balancer |
-
-The API also has a `custom_logic` type (a Cloudonix container application and block name, up to 255 characters each). The page does not offer it.
 
 A **Call Queue** extension lets agents transfer callers into a queue by number. See [Call Queues](/opbx/modules/call-queues).
 
@@ -67,11 +65,13 @@ A **Call Queue** extension lets agents transfer callers into a queue by number. 
 |-------|----------|--------|---------|
 | Extension Number | Yes | 3 to 5 digits, unique within the organization. Cannot be changed later | The number people dial |
 | Extension Type | Yes | See the table above | What the extension reaches |
-| Assignment | Yes, except for PBX User | One item of the chosen type, from your organization. Forward: a typed number or address, up to 50 characters. PBX User: leave it empty for an unassigned extension | The target |
+| Assignment | Yes, except for PBX User | One item of the chosen type, from your organization. Forward: a typed number, up to 50 characters. PBX User: leave it empty for an unassigned extension | The target |
 | Default Caller ID | No | **None** or a phone number of your organization; the list shows active numbers | Caller ID for outbound calls from this extension |
 | Status | Set in the list | Active or Inactive. Default: Active | Inactive extensions are not routed to |
 
-The API also accepts `voicemail_enabled` (PBX User only; any other type is refused with "Voicemail can only be enabled for user extensions."). The page always sends it as off.
+### Voicemail
+
+PBX User extensions have a **Voicemail** switch in the Create and Edit dialogs (API: `voicemail_enabled`; any other type is refused with "Voicemail can only be enabled for user extensions."). When it is on, unanswered calls to the extension go to voicemail. Owner and PBX Admin change it; a PBX User cannot, also not through the API. Changing the type away from PBX User clears the assigned user and the switch. See [Voicemail](/opbx/modules/voicemail).
 
 :::warning Extension numbers cannot be changed
 The number is fixed after creation. To use another number, create a new extension and delete the old one. The delete is refused while the old extension is still used in routing.
@@ -93,7 +93,9 @@ Who can do this: Owner and PBX Admin. Other roles do not see **Add Extension**.
 2. Click **Add Extension**. The **Create Extension** dialog opens with the next number after the highest existing one (1001 when there are none).
 3. Check or change the **Extension Number** (3 to 5 digits).
 4. Choose the **Extension Type**.
-5. Under **Assignment**, pick the target: the user, ring group, queue, conference room, IVR menu, AI assistant or load balancer. For **Forward**, type the outside number or SIP address. For **PBX User** you may leave it empty to create an unassigned extension.
+5. Under **Assignment**, pick the target: the user, ring group, queue, conference room, IVR menu, AI assistant or load balancer. For **Forward**, type the extension or outside number. For **PBX User** you may leave it empty to create an unassigned extension.
+
+   A forward goes to a number, either a user extension or an outside number that matches an [Outbound Whitelist](/opbx/modules/outbound-whitelist) rule. If no rule matches an outside number, the forward is saved with a warning and skipped when a call comes in. Forwards to SIP addresses are not dialed. You may leave out the `+`: a number of 7 to 15 digits that does not start with 0 is dialed with `+` in front, so include the country code.
 6. Optionally choose a **Default Caller ID**, or leave **None**.
 7. Click **Create Extension**.
 
@@ -118,6 +120,8 @@ Who can do this: Owner and PBX Admin (a PBX Admin not an Owner's extension). A P
 3. Click **Save Changes**.
 
 Result: the toast "Extension updated successfully" appears and the list shows the new values.
+
+A change of user or type also changes who can open the extension's voicemail messages. See [What happens when an extension changes](/opbx/modules/voicemail#what-happens-when-an-extension-changes).
 
 Changing the type **to** PBX User generates a SIP password and creates the Cloudonix subscriber; changing it **from** PBX User removes the password and the subscriber, so its SIP credentials stop working. Other edits of a PBX User extension do not call Cloudonix.
 
@@ -245,7 +249,7 @@ Deleting a user does **not** delete their extension. It is kept, unassigned, and
 | `user_id` | The assigned user. PBX User type only, may be empty |
 | `extension_number` | 3 to 5 digits, unique within the organization, fixed |
 | `password` | SIP password, PBX User only. 32 hexadecimal characters when created; a word passphrase after a reset. Never in list responses |
-| `type` | `user`, `forward`, `ring_group`, `queue`, `conference`, `ivr`, `ai_assistant`, `ai_load_balancer` or `custom_logic` |
+| `type` | `user`, `forward`, `ring_group`, `queue`, `conference`, `ivr`, `ai_assistant` or `ai_load_balancer` |
 | `status` | `active` or `inactive` |
 | `voicemail_enabled` | PBX User only |
 | `configuration` | The target id, for example `{"ring_group_id": 4}` or `{"forward_to": "+12025550180"}` |
@@ -283,4 +287,5 @@ See the [OPBX REST API reference](https://developers.cloudonix.com/opbxRestOpenA
 - [Ring Groups](/opbx/modules/ring-groups) — extensions are ring-group members
 - [Phone Numbers](/opbx/modules/phone-numbers) — route a number to an extension, and use a number as caller ID
 - [Web Phone](/opbx/modules/web-phone) — a browser phone that registers with a PBX User extension
+- [Voicemail](/opbx/modules/voicemail) — messages left on unanswered calls
 - [Outbound Calling Overview](/opbx/installation/outbound-calling-overview) — how the caller ID is chosen

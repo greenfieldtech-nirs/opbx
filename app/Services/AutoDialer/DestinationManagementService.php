@@ -119,6 +119,17 @@ class DestinationManagementService
     }
 
     /**
+     * Whether the destination sits in a list of this campaign and in the campaign's organization.
+     */
+    public function belongsToCampaign(AutoDialerDestination $destination, AutoDialerCampaign $campaign): bool
+    {
+        return $destination->organization_id === $campaign->organization_id
+            && OrganizationScope::bypass(
+                fn () => AutoDialerList::whereKey($destination->list_id)->where('campaign_id', $campaign->id)->exists()
+            );
+    }
+
+    /**
      * Atomically claim a pending destination for dialling.
      *
      * Returns false when another request already claimed it (or it is no longer

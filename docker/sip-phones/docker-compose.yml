@@ -1,0 +1,64 @@
+# SIP phones for testing calls with real audio. Passwords live in .env.sip-phones (git-ignored).
+# Start: docker compose --env-file .env.sip-phones -f docker/sip-phones/docker-compose.yml up -d --build
+name: opbx-sip-phones
+x-phone: &phone
+  build: .
+  image: opbx-sip-phone:local
+  command: -s  # print the SIP messages in the log
+  tty: true
+  stdin_open: true
+  network_mode: host  # the phones share the host's ports, so each has its own SIP and RTP ports
+  volumes:
+    - ./recordings:/recordings
+services:
+  phone-1004:
+    <<: *phone
+    environment:
+      SIP_DOMAIN: ${SIP_DOMAIN:?}
+      SIP_USER: "1004"
+      SIP_PASSWORD: ${SIP_1004_PASSWORD:?set SIP_1004_PASSWORD in .env.sip-phones}
+      TONE_HZ: "500"
+      CALL_MAX_SECONDS: ${CALL_MAX_SECONDS:-120}
+      SIP_PORT: "5064"
+      RTP_PORTS: 10000-10100
+  phone-1005:
+    <<: *phone
+    environment:
+      SIP_DOMAIN: ${SIP_DOMAIN:?}
+      SIP_USER: "1005"
+      SIP_PASSWORD: ${SIP_1005_PASSWORD:?set SIP_1005_PASSWORD in .env.sip-phones}
+      TONE_HZ: "800"
+      CALL_MAX_SECONDS: ${CALL_MAX_SECONDS:-120}
+      SIP_PORT: "5065"
+      RTP_PORTS: 10200-10300
+  phone-1008:
+    <<: *phone
+    environment:
+      SIP_DOMAIN: ${SIP_DOMAIN:?}
+      SIP_USER: "1008"
+      SIP_PASSWORD: ${SIP_1008_PASSWORD:?set SIP_1008_PASSWORD in .env.sip-phones}
+      TONE_HZ: "1100"
+      CALL_MAX_SECONDS: ${CALL_MAX_SECONDS:-120}
+      SIP_PORT: "5066"
+      RTP_PORTS: 10400-10500
+  phone-1009:
+    <<: *phone
+    environment:
+      SIP_DOMAIN: ${SIP_DOMAIN:?}
+      SIP_USER: "1009"
+      SIP_PASSWORD: ${SIP_1009_PASSWORD:?set SIP_1009_PASSWORD in .env.sip-phones}
+      TONE_HZ: "1400"
+      CALL_MAX_SECONDS: ${CALL_MAX_SECONDS:-120}
+      SIP_PORT: "5067"
+      RTP_PORTS: 10600-10700
+  phone-2001:
+    <<: *phone
+    environment:
+      SIP_DOMAIN: ${SIP_DOMAIN:?}
+      SIP_USER: "2001"
+      SIP_PASSWORD: ${SIP_2001_PASSWORD:?set SIP_2001_PASSWORD in .env.sip-phones}
+      TONE_HZ: "1700"
+      MAX_CALLS: "1"  # a second call gets a busy signal
+      CALL_MAX_SECONDS: ${CALL_MAX_SECONDS:-120}
+      SIP_PORT: "5068"
+      RTP_PORTS: 10800-10900

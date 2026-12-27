@@ -117,7 +117,6 @@ class UpdateCampaignRequest extends FormRequest
 
             // Answering Machine Detection (WebSocket-based)
             'action_voicemail' => ['sometimes', 'nullable', 'string', 'in:HANGUP,CONTINUE'],
-            'action_human' => ['sometimes', 'nullable', 'string', 'in:HANGUP,CONTINUE'],
             'action_unknown' => ['sometimes', 'nullable', 'string', 'in:HANGUP,CONTINUE'],
             'retry_on_voicemail' => ['sometimes', 'boolean'],
             'retry_on_busy_no_answer' => ['sometimes', 'boolean'],

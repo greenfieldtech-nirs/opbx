@@ -91,7 +91,9 @@ or Redoc. Validate it with the Redocly command under [Validation](#validation).
 | **AI Assistants** | AI assistant configuration, providers and the AI Real Time Monitor |
 | **AI Load Balancers** | Load balancer configuration |
 | **Call Detail Records** | CDR records, statistics, export and recording |
+| **Call Origination** | Place a call between two parties with an organization API key (click-to-call) and read its state |
 | **Recordings** | Recording management and download |
+| **Voicemail** | List, get, mark, delete and play the voicemail messages you may hear |
 | **Inbound Blacklist** | Blocked caller management |
 | **Outbound Whitelist** | Outbound dialing restrictions |
 | **Settings** | Cloudonix settings |
@@ -133,7 +135,10 @@ or Redoc. Validate it with the Redocly command under [Validation](#validation).
 | `POST /callbacks/voice/albs-follow-through` | AI load balancer failover routing |
 | `/callbacks/voice/queue-*` | Call queue polling, dialing and conference callbacks |
 | `/callbacks/voice/transfer` | Web Phone blind transfer: routes the destination for the moved call (signed URL) |
+| `/callbacks/voice/transfer-result` | Result of a blind transfer: an unanswered call rings the transferring extension again (signed URL) |
 | `/callbacks/voice/campaign-route` | Answered auto-dialer call routed to a ring group or call queue (signed URL) |
+| `/callbacks/voice/campaign-reroute` | Auto-dialer call sent to its destination again after a voicemail beep (signed URL) |
+| `/callbacks/voice/voicemail-dial-result`, `/callbacks/voice/voicemail-recorded` | Voicemail greeting after an unanswered call, and the finished recording (signed URLs) |
 
 ### Platform Manager
 

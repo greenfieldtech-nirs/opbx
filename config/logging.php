@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Logging\ApplyPhoneNumberMask;
 use App\Logging\CallSiteProcessor;
 use App\Logging\LogTypeEnricher;
 use App\Logging\MaskCredentialsProcessor;
+use App\Logging\MaskPhoneNumbersProcessor;
 use App\Logging\OpbxJsonFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
@@ -69,6 +71,8 @@ return [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            // The single and daily drivers read no processors list: a tap attaches the mask.
+            'tap' => [ApplyPhoneNumberMask::class],
         ],
 
         // Structured JSON to stdout - picked up by the log aggregation stack
@@ -83,6 +87,7 @@ return [
             'level' => env('LOG_LEVEL', 'info'),
             'processors' => [
                 PsrLogMessageProcessor::class,
+                MaskPhoneNumbersProcessor::class,
                 CallSiteProcessor::class,
                 MaskCredentialsProcessor::class,
                 LogTypeEnricher::class,
@@ -100,6 +105,7 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+            'tap' => [ApplyPhoneNumberMask::class],
         ],
 
         'slack' => [

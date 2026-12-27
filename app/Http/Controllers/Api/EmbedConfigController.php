@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\WebPhoneAttendedTransferRequest;
 use App\Http\Requests\WebPhoneTransferRequest;
+use App\Services\VoiceRouting\AttendedTransferService;
 use App\Services\VoiceRouting\CallTransferService;
 use App\Services\WebPhoneCallsLogBuilder;
 use App\Services\WebPhoneConfigBuilder;
@@ -55,6 +57,19 @@ final class EmbedConfigController extends Controller
         }
 
         return WebPhoneTransferController::performTransfer($request->attributes->get('embedUser'), $request->validated(), $transfers);
+    }
+
+    public function attendedTransfer(WebPhoneAttendedTransferRequest $request, CallTransferService $transfers, AttendedTransferService $attended): JsonResponse
+    {
+        if (! $this->fromWidget($request)) {
+            return response()->json(['message' => 'Origin required.'], 403);
+        }
+
+        if (! $request->attributes->get('embedToken')->allow_transfer) {
+            return response()->json(['message' => 'Call transfer is not enabled for this embedded dialer.'], 403);
+        }
+
+        return WebPhoneTransferController::performAttendedTransfer($request->attributes->get('embedUser'), $request->validated(), $transfers, $attended);
     }
 
     public function directory(Request $request): JsonResponse

@@ -100,6 +100,7 @@ graph TB
 | 1 | **app** | `docker/php/Dockerfile` (PHP 8.5-FPM) | Main Laravel API application server | None (FPM 9000 internal) |
 | 2 | **queue-worker** | Same as `app` | Laravel queue worker (`auto-dialer`, `default` queues) | None |
 | 3 | **queue-worker-long** | Same as `app` | Long jobs on the `auto-dialer-long` queue (list uploads, hold-music segmentation), 2-hour timeout | None |
+| 3b | **queue-worker-origination** | Same as `app` | Click-to-call placement on the `call-origination` queue; 2 replicas, no worker tokens | None |
 | 4 | **scheduler** | Same as `app` | Runs `schedule:run` every 60 seconds | None |
 | 5 | **frontend** | `frontend/Dockerfile.dev` (React/Vite); `frontend/Dockerfile` (static nginx) in production | React SPA development server with HMR | `3000` (`FRONTEND_PORT`; none in production) |
 | 6 | **nginx** | `nginx:1.27-alpine` (`opbx-nginx-waf:poc`, OpenResty, with the WAF overlay) | Reverse proxy; routes traffic to the right backend | `APP_PORT` (default `80`); WAF console `WAF_CONSOLE_PORT` (default `9443`) with the WAF overlay |
@@ -131,7 +132,7 @@ docker/
 │   ├── scheduler.sh        # Laravel scheduler loop (runs every 60s)
 │   ├── php.ini             # PHP runtime configuration
 │   ├── opcache.ini         # OPcache + JIT settings for production
-│   └── zz-custom.conf      # PHP-FPM pool listen configuration
+│   └── zz-custom.conf      # PHP-FPM pool size (static, 20 workers)
 ├── nginx/
 │   ├── nginx.conf          # Main Nginx configuration (gzip, logging, worker settings, embed header maps)
 │   ├── render.sh           # Renders the templates (resolver, trusted proxy, WAF hook, WAF console) and starts nginx
@@ -204,7 +205,9 @@ The PHP images are built from the repository root (`COPY . .`). `.dockerignore` 
 
 `app` runs the database migrations, the seeding check and `storage:initialize` before it starts php-fpm, so the first start after an upgrade can take minutes. Its health check has a 15-minute `start_period`: while it runs, `app` stays *starting* and nginx, the queue workers and the scheduler wait (they depend on `app` being healthy). It turns healthy within 10 seconds of php-fpm starting. Follow it with `docker compose logs -f app`, or run `./opbx.sh upgrade` (also `./scripts/upgrade.sh`), which builds the images with fresh base images (`build --pull`), runs `composer install` inside the app image, starts the stack in order (SafeLine first when the WAF is on) and shows the `app` log until it is ready. It uses `COMPOSE_FILE` from `.env`; `--prod` adds `docker-compose.prod.yml` only for a hand-made `.env` without it.
 
-The PHP image is pinned to an exact base (`php:8.5.12-fpm-alpine3.24` in `docker/php/Dockerfile`); Dependabot proposes the next patch release. A plain `docker compose build` reuses a cached base image, so use `docker compose build --pull` (or `./opbx.sh upgrade`) after a base image change.
+> **Upgrading an existing install:** the `queue-worker-origination` service (click-to-call) only appears in your `docker-compose.yml` after `./scripts/update-compose.sh`; then run `./opbx.sh upgrade` (or `docker compose up -d`). Without it, click-to-calls are queued but never placed. `./opbx.sh upgrade` warns when the service is missing, and asks the queue workers to restart after their current job (`php artisan queue:restart`). Each worker finishes its current job first, so `queue-worker-long` can keep running old code for up to 2 hours, and "Upgrade complete" can print before the workers have reloaded; this matters after an upgrade whose migration changes job payloads.
+
+The PHP image is pinned to an exact base (`php:8.5.13-fpm-alpine3.24` in `docker/php/Dockerfile`); Dependabot proposes the next patch release. A plain `docker compose build` reuses a cached base image, so use `docker compose build --pull` (or `./opbx.sh upgrade`) after a base image change.
 
 ---
 
@@ -227,7 +230,8 @@ The reverse proxy handles all inbound traffic and routes it based on path:
 
 ### PHP-FPM Configuration
 
-- **Base image**: `php:8.5.12-fpm-alpine3.24` (exact version; see [Rebuilding After Code Changes](#rebuilding-after-code-changes))
+- **Base image**: `php:8.5.13-fpm-alpine3.24` (exact version; see [Rebuilding After Code Changes](#rebuilding-after-code-changes))
+- **Worker pool**: 20 fixed workers (`docker/php/zz-custom.conf`); an installation short on memory can lower `pm.max_children` there and rebuild the image
 - **Extensions installed**: `pdo_mysql`, `mbstring`, `zip`, `exif`, `pcntl`, `bcmath`, `opcache`, `intl`, `redis`
 - **OPcache**: Enabled with JIT tracing (`opcache.jit=tracing`, `opcache.jit_buffer_size=128M`)
 - **Memory limit**: 256M per process
@@ -408,7 +412,7 @@ All critical services define Docker health checks:
 | Service | Check Method | Interval | Timeout | Retries |
 |---------|-------------|----------|---------|---------|
 | `app` | `pgrep php-fpm` (start period 15m, for migrations on the first start after an upgrade) | 10s | 5s | 5 |
-| `queue-worker`, `queue-worker-long` | `pgrep -f 'artisan queue:work'` (start after `app` is healthy) | 30s | 5s | 3 |
+| `queue-worker`, `queue-worker-long`, `queue-worker-origination` | `pgrep -f 'artisan queue:work'` (start after `app` is healthy) | 30s | 5s | 3 |
 | `scheduler` | heartbeat file touched within 3 minutes (starts after `app` is healthy) | 30s | 5s | 3 |
 | `mysql` | `mysqladmin ping` | 10s | 5s | 5 |
 | `redis` | `redis-cli ping` | 10s | 5s | 5 |
@@ -435,6 +439,7 @@ Memory limits are configured for select services to prevent container resource e
 | `app` | 512M | 256M |
 | `queue-worker` | 512M | 256M |
 | `queue-worker-long` | 1G | 256M |
+| `queue-worker-origination` (each of 2 replicas) | 256M | 128M |
 | `scheduler` | 256M | 128M |
 | `mysql` | 1G | 512M |
 | `redis` | 512M | 128M |

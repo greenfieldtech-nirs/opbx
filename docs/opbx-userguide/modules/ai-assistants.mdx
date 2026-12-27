@@ -156,7 +156,7 @@ Click the **Active** or **Inactive** badge in the **Status** column. The change 
 
 An inactive assistant stays configured but is not used:
 
-- every call sent to it is disconnected with a spoken message instead of reaching the provider. This holds on every path: a phone number, an AI Assistant extension, an IVR option or failover, a business-hours action, and a ring group, call queue or AI load balancer fallback. Most paths, including a ring group fallback, say "The AI assistant you are trying to reach is unavailable. Goodbye."; an IVR option says "Destination is no longer available." and a call-queue or AI load balancer fallback says that no agents or AI assistants are available;
+- every call sent to it is disconnected with a spoken message instead of reaching the provider. This holds on every path: a phone number, an AI Assistant extension, an IVR option or failover, a business-hours action, and a ring group, call queue or AI load balancer fallback. Most paths, including an IVR option or failover and a ring group fallback, say "The AI assistant you are trying to reach is unavailable. Goodbye."; a call-queue or AI load balancer fallback says that no agents or AI assistants are available;
 - an AI load balancer skips it as a member;
 - it cannot be added as a load-balancer member or chosen as a load-balancer fallback while it is inactive.
 

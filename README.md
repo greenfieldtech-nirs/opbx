@@ -39,13 +39,14 @@ A modern, containerized business PBX application built on top of the [Cloudonix 
 - **AI Load Balancers**: Distribute calls across multiple AI assistants with round-robin, priority, or percentage strategies and automatic failover
 - **Conference Rooms**: Multi-party conference calls with PIN protection, recording, and host waiting
 - **Call Queues (ACD)**: FIFO queues run by a dedicated Java worker, with agent states, ring-all, round-robin, least-talk-time and fewest-calls strategies, a live view, queue reports and a public wallboard
-- **Call Transfer**: Blind transfer from the Web Phone and the embedded dialer to an extension or number
+- **Voicemail**: Per-extension voicemail for missed calls, with a message list in the app and the recording sent by email
+- **Call Transfer**: Blind transfer from the Web Phone and the embedded dialer to an extension or number; an unanswered transfer rings the extension that made it
 
 ### Auto Dialer (Outbound Campaigns)
 - **Campaign Management**: Create, schedule, and monitor outbound calling campaigns
 - **Distribution Lists**: CSV-based phone number lists with validation and versioning
 - **Rate Limiting**: Concurrent Active Calls (CAC, 1-50) + Calls Per Second (CPS, 1-30) for precise call pacing
-- **Answering Machine Detection**: Java/Vert.x 5 AMD worker with an ONNX model and energy-based tone detection for voicemail beeps
+- **Answering Machine Detection**: Java/Vert.x 5 AMD worker with offline speech recognition (English greetings) and tone detection for the beep
 - **Campaign Destinations**: Answered calls go to an AI assistant, an AI load balancer, a ring group (dialing waits for an available agent) or a call queue
 - **Caller ID Pooling**: Multi-DID caller ID rotation with round-robin, random, and LRU strategies
 - **Real-Time Monitor**: Command-center dashboard with bird's-eye campaign cards and drill-down views
@@ -137,7 +138,6 @@ graph TB
         VRM[VoiceRoutingManager]
         IRS[InboundRoutingService]
         ORS[OutboundRoutingService]
-        BHRS[BusinessHoursRoutingService]
         STRAT[Routing strategies]
     end
 
@@ -178,7 +178,6 @@ graph TB
     APP --> VRM
     VRM --> IRS
     VRM --> ORS
-    IRS --> BHRS
     IRS --> STRAT
     APP --> MYSQL
     APP --> REDIS
@@ -480,6 +479,7 @@ SafeLine first when the WAF is on, then the database, Redis, SeaweedFS and the a
 migrations run), then the rest, and waits until every service is up. It uses the compose files listed in `.env`
 (`COMPOSE_FILE`); `--prod` is only for a hand-made `.env` without it. `./scripts/upgrade.sh` runs the same thing.
 The first start after an upgrade can take several minutes (`UPGRADE_TIMEOUT`, default 1800 seconds).
+On an existing install run `./scripts/update-compose.sh` first: only it adds the new `queue-worker-origination` service (click-to-call) to your `docker-compose.yml`, and `./opbx.sh upgrade` warns when it is missing. `queue:restart` lets each worker finish its current job first, so `queue-worker-long` can keep running old code for up to 2 hours, and "Upgrade complete" can print before the workers have reloaded; this matters after an upgrade whose migration changes job payloads.
 
 When you upgrade to the version with the guided installer:
 
@@ -551,6 +551,7 @@ See [docs/DATABASE-PERSISTENCE.md](docs/DATABASE-PERSISTENCE.md) for full detail
 | `app` | Laravel PHP-FPM application | - |
 | `queue-worker` | Laravel queue processor (`auto-dialer`, `default`) | - |
 | `queue-worker-long` | Long jobs (`auto-dialer-long`: list uploads, hold music) | - |
+| `queue-worker-origination` | Click-to-call placement (`call-origination`), 2 processes | - |
 | `scheduler` | Laravel cron scheduler | - |
 | `dialer-worker` | Go auto-dialer worker | 8181 (loopback, opt-in) |
 | `amd-worker` | Java/Vert.x AMD worker (reached through nginx at `/ws/amd/`) | - |

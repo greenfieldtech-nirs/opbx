@@ -4,6 +4,7 @@ import com.cloudonix.opbx.amd.audio.AudioDumper;
 import com.cloudonix.opbx.amd.audio.EnergyVad;
 import com.cloudonix.opbx.amd.detector.DetectionResult;
 import com.cloudonix.opbx.amd.detector.DetectionPipeline;
+import com.cloudonix.opbx.amd.speech.SpeechAudio;
 import io.vertx.core.Vertx;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -15,7 +16,7 @@ import java.util.function.Consumer;
  *
  * Holds:
  * - VAD instance for speech segmentation
- * - Detection pipeline (ML + energy-based detectors)
+ * - Detection pipeline (beep detector) and the audio for speech checks
  * - Timeout timer for the overall detection window
  * - Rolling audio buffer for tone detection fallback
  * - Audio dumper for optional debugging
@@ -39,9 +40,10 @@ public class StreamSession {
     public volatile long lastMediaLogMs = 0;
     public volatile int sampleRate = 8000;
     public volatile double lastToneCheckMs = 0;
-    public volatile String actionHuman = null;
-    public volatile String actionVoicemail = null;
-    public volatile String actionUnknown = null;
+    /** Audio awaiting speech checks; null when speech is off or has already decided voicemail. */
+    public SpeechAudio speech;
+    /** Speech said voicemail; the stream stays open for the beep. Volatile: queued checks read it on the worker. */
+    public volatile boolean speechVoicemail;
     public volatile String sessionToken = null;
     /** null while the Laravel session check is in flight; TRUE = active session, FALSE = rejected. */
     public volatile Boolean sessionVerified = null;
@@ -89,26 +91,16 @@ public class StreamSession {
         return result;
     }
 
-    public StreamSession(Vertx vertx, String callSid, String streamSid, int timeoutMs,
-                           java.util.List<String> detectors, com.cloudonix.opbx.amd.detector.BeepMlDetector beepMl,
-                           boolean dumpAudio, String dumpAudioPath, int minBeepStartMs) {
-        this(vertx, callSid, streamSid, timeoutMs, detectors, beepMl, dumpAudio, dumpAudioPath, minBeepStartMs,
-            null, null, null, null);
-    }
-
-    public StreamSession(Vertx vertx, String callSid, String streamSid, int timeoutMs,
-                           java.util.List<String> detectors, com.cloudonix.opbx.amd.detector.BeepMlDetector beepMl,
-                           boolean dumpAudio, String dumpAudioPath, int minBeepStartMs,
-                           String sessionToken, String actionHuman, String actionVoicemail, String actionUnknown) {
+    public StreamSession(String callSid, String streamSid, int timeoutMs, java.util.List<String> detectors,
+                         boolean dumpAudio, String dumpAudioPath, int minBeepStartMs,
+                         String sessionToken, boolean checkSpeech) {
         this.callSid = callSid;
         this.streamSid = streamSid;
         this.startTimeMs = System.currentTimeMillis();
         this.sessionToken = sessionToken;
-        this.actionHuman = actionHuman;
-        this.actionVoicemail = actionVoicemail;
-        this.actionUnknown = actionUnknown;
+        this.speech = checkSpeech ? new SpeechAudio() : null;
         this.vad = new EnergyVad(16000, 10, 200, 3000, 3, 20);
-        this.pipeline = new DetectionPipeline(timeoutMs, detectors, beepMl, minBeepStartMs, resolved, result -> {
+        this.pipeline = new DetectionPipeline(timeoutMs, detectors, minBeepStartMs, resolved, result -> {
             if (onResultLogged != null) {
                 onResultLogged.accept(result);
             }

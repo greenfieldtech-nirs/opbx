@@ -1,6 +1,6 @@
 # Exact version: a floating tag lets a cached build stay on a vulnerable patch release (8.5.12 fixes
 # CVE-2026-109618 / CVE-2026-109619; 8.5.0-8.5.11 are affected). Dependabot watches this directory.
-FROM php:8.5.12-fpm-alpine3.24
+FROM php:8.5.13-fpm-alpine3.24
 
 # Install system dependencies
 RUN apk add --no-cache \
@@ -65,7 +65,8 @@ RUN chown -R www-data:www-data /var/www/html \
 # Copy PHP configuration
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/custom.ini
 COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
-RUN chmod 644 /usr/local/etc/php/conf.d/custom.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY docker/php/zz-custom.conf /usr/local/etc/php-fpm.d/zz-custom.conf
+RUN chmod 644 /usr/local/etc/php/conf.d/custom.ini /usr/local/etc/php/conf.d/opcache.ini /usr/local/etc/php-fpm.d/zz-custom.conf
 
 # Copy entrypoint script
 COPY docker/php/entrypoint.sh /usr/local/bin/entrypoint.sh

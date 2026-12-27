@@ -10,11 +10,19 @@ use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Services\Voicemail\VoicemailCallbackUrl;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class UserRoutingStrategy implements RoutingStrategy
 {
+    public function __construct(
+        private readonly ForwardRoutingStrategy $forwardStrategy,
+        private readonly ForwardTargetPolicy $forwardPolicy,
+        private readonly VoicemailCallbackUrl $voicemailUrls,
+    ) {}
+
     public function canHandle(ExtensionType $type): bool
     {
         return $type === ExtensionType::USER;
@@ -36,9 +44,11 @@ class UserRoutingStrategy implements RoutingStrategy
         }
 
         // A single-target dial (DID, IVR option, business hours, fallbacks): this extension takes the call.
+        $sessionToken = $request->input('Session') ?: $request->input('CallSid');
+
         CallDetailRecord::recordAnsweringExtension(
             (int) $request->input('_organization_id'),
-            $request->input('Session') ?: $request->input('CallSid'),
+            $sessionToken,
             (string) $extension->extension_number,
         );
 
@@ -46,11 +56,14 @@ class UserRoutingStrategy implements RoutingStrategy
         $config = $extension->configuration ?? [];
         $forwardTo = $config['forward_to'] ?? null;
 
-        if ($forwardTo) {
-            // Delegate to forwarding logic
-            $forwardStrategy = new ForwardRoutingStrategy;
-
-            return $forwardStrategy->route($request, $did, $destination);
+        // A forward with no matching whitelist rule is skipped: the user's own phones ring instead.
+        // The pre-check is needed here because ForwardRoutingStrategy would answer "unavailable", not fall through;
+        // its own lookup repeats this one silently when the forward is allowed.
+        if ($forwardTo && $this->forwardPolicy->allowsAtDial((int) $extension->organization_id, (string) $forwardTo, [
+            'source' => 'user_forward',
+            'extension_id' => $extension->id,
+        ])) {
+            return $this->forwardStrategy->route($request, $did, $destination);
         }
 
         // E.164 normalization for caller ID if needed, or use From
@@ -64,12 +77,18 @@ class UserRoutingStrategy implements RoutingStrategy
             $request->input('_call_category', 'inbound')
         );
 
+        // A missed call to a voicemail extension is answered by the dial's action.
+        $voicemailAction = $extension->voicemail_enabled
+            ? $this->voicemailUrls->dialResult($extension, is_string($sessionToken) ? $sessionToken : null)
+            : null;
+
         return response(
             CxmlBuilder::dialExtension(
                 $extension->extension_number,
                 30,
                 $recording->record,
                 $recording->recordingStatusCallback,
+                $voicemailAction,
             ),
             200,
             ['Content-Type' => 'application/xml']

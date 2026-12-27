@@ -77,7 +77,8 @@ class CampaignManagementService
         $query = $campaign->destinations();
 
         if (! empty($filters['status'])) {
-            $query->where('status', $filters['status']);
+            // Qualified: the has-many-through join also carries the lists' status column.
+            $query->where('auto_dialer_destinations.status', $filters['status']);
         }
 
         $perPage = $filters['per_page'] ?? 50;

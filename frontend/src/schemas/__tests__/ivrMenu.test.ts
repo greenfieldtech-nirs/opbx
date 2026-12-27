@@ -39,8 +39,13 @@ describe('ivrMenuSchema', () => {
     expect(firstIvrMenuError({ ...valid(), options: [o, { ...o, priority: 2 }] })).toMatch(/different key/);
   });
 
-  it('lets unavailable options omit a destination', () => {
-    const o = { input_digits: '2', destination_type: 'unavailable', priority: 1 };
+  it.each(['unavailable', 'hangup'])('lets %s options omit a destination', (destination_type) => {
+    const o = { input_digits: '2', destination_type, priority: 1 };
+    expect(firstIvrMenuError({ ...valid(), options: [o] })).toBeNull();
+  });
+
+  it('accepts a hang up key as the form holds it, with an empty destination', () => {
+    const o = { input_digits: '0', destination_type: 'hangup', destination_id: '', priority: 1 };
     expect(firstIvrMenuError({ ...valid(), options: [o] })).toBeNull();
   });
 });

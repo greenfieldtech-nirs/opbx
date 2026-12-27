@@ -81,10 +81,10 @@ properties:
           maxLength: 255
         destination_type:
           type: string
-          enum: [extension, ring_group, conference_room, ivr_menu, ai_assistant, ai_load_balancer, business_hours, call_queue, unavailable]
+          enum: [extension, ring_group, conference_room, ivr_menu, ai_assistant, ai_load_balancer, business_hours, call_queue, hangup, unavailable]
           description: '`unavailable` is rejected on create (422) and accepted on update'
         destination_id:
-          description: Required. ID of a destination of that type in this organization; for `unavailable` it may be omitted and is stored as 0
+          description: ID of a destination of that type in this organization. Required except for `hangup` (omit it; stored as null) and `unavailable` (stored as 0)
           type:
             - integer
             - string

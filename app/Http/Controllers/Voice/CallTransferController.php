@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * Fetched (signed URL, no Bearer auth) by the session a blind transfer moved: routes the transfer
  * destination as a call dialled by the transferring extension, so extension routing, the outbound
- * whitelist and the organization's caller ID rules apply.
+ * whitelist and the organization's caller ID rules apply. result() is the signed action of that
+ * destination's Dial.
  */
 final class CallTransferController extends Controller
 {
@@ -27,7 +28,7 @@ final class CallTransferController extends Controller
         if ($context === null) {
             Log::warning('CallTransferController: invalid or expired signature');
 
-            return response(CxmlBuilder::simpleHangup(), 200, ['Content-Type' => 'application/xml']);
+            return $this->cxml(CxmlBuilder::simpleHangup());
         }
 
         $request->merge([
@@ -37,6 +38,39 @@ final class CallTransferController extends Controller
             'To' => (string) $context['to'],
         ]);
 
-        return OrganizationScope::bypass(fn () => $manager->handleInbound($request));
+        $request->attributes->set(VoiceRoutingManager::SKIP_CATEGORY_MEMORY_ATTRIBUTE, true);
+
+        $response = OrganizationScope::bypass(fn () => $manager->handleInbound($request));
+
+        return $response->setContent($transfers->withReturnOnNoAnswer(
+            (string) $response->getContent(),
+            (int) $context['organization_id'],
+            (string) $context['from'],
+        ));
+    }
+
+    public function result(Request $request, CallTransferService $transfers): Response
+    {
+        $context = $transfers->verifiedResultContext((string) $request->query('sd', ''), (string) $request->query('sig', ''));
+
+        if ($context === null) {
+            Log::warning('CallTransferController: invalid or expired dial result signature');
+
+            return $this->cxml(CxmlBuilder::simpleHangup());
+        }
+
+        // The same parameters the ring group and queue dial actions read.
+        $mediaSeconds = $request->input('DialMediaDuration');
+
+        return $this->cxml($transfers->dialResult(
+            $context,
+            (string) ($request->input('DialCallStatus') ?? $request->input('CallStatus')),
+            $mediaSeconds === null ? null : (int) $mediaSeconds,
+        ));
+    }
+
+    private function cxml(string $body): Response
+    {
+        return response($body, 200, ['Content-Type' => 'application/xml']);
     }
 }

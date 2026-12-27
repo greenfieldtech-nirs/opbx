@@ -126,6 +126,7 @@ class ConferenceRoomSettingsTest extends TestCase
         $xml = $this->route($room);
 
         $this->assertStringContainsString('<Gather', $xml);
+        $this->assertStringContainsString('maxTimeout="8"', $xml);
         $this->assertStringContainsString("room_id={$room->id}", $xml);
         $this->assertStringNotContainsString('1234', $xml);
         $this->assertStringNotContainsString('<Conference', $xml);
@@ -169,6 +170,7 @@ class ConferenceRoomSettingsTest extends TestCase
 
         $xml = $this->route($room);
         $this->assertStringContainsString('<Gather', $xml);
+        $this->assertStringContainsString('maxTimeout="8"', $xml);
         // No input falls through to a waiting participant.
         $this->assertStringContainsString('startConferenceOnEnter="false"', $xml);
 

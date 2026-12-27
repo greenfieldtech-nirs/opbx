@@ -8,6 +8,7 @@ use App\Models\CallQueue;
 use App\Models\CloudonixSettings;
 use App\Models\QueueCall;
 use App\Scopes\OrganizationScope;
+use App\Services\CallOrigination\OriginationCategoryResolver;
 use App\Services\CallRecording\CallRecordingDecisionService;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\Strategies\QueueRoutingStrategy;
@@ -29,8 +30,9 @@ class QueueDialOfferService
         private readonly QueueCallLifecycleService $lifecycle,
     ) {}
 
-    // Calls entering a queue are inbound calls: the agent <Dial> must abide by
-    // the organization's inbound call recording policy (same as ring groups).
+    // The agent <Dial> abides by the recording mode of the call's category: inbound for an
+    // ordinary call, the origination's category for an API-originated one (the queue
+    // call id is the session token).
 
     /**
      * Offer the call to the given agents. Returns null when the caller should
@@ -90,27 +92,30 @@ class QueueDialOfferService
         ]);
 
         $recording = app(CallRecordingDecisionService::class)
-            ->resolve($callQueue->organization_id, 'inbound');
+            ->resolve($callQueue->organization_id, app(OriginationCategoryResolver::class)->forQueueCall($queueCall));
 
         $builder = new CxmlBuilder;
         $builder->dial(
             $targets,
             $callQueue->agent_ring_timeout,
-            $this->getDialCallbackUrl($request, $callQueue, $queueCall->call_id),
+            $this->getDialCallbackUrl($request, $callQueue, $queueCall),
             record: $recording->record,
             recordingStatusCallback: $recording->recordingStatusCallback,
         );
+        $builder->endCallAfterDial(true);
 
         return $builder->toResponse();
     }
 
-    private function getDialCallbackUrl(Request $request, CallQueue $callQueue, string $callId): string
+    private function getDialCallbackUrl(Request $request, CallQueue $callQueue, QueueCall $queueCall): string
     {
         $sessionData = json_encode([
             'call_queue_id' => $callQueue->id,
-            'call_id' => $callId,
+            'call_id' => $queueCall->call_id,
             'organization_id' => $callQueue->organization_id,
             'callback_type' => 'queue_dial_callback',
+            // Tells this wait's callback from that of an earlier one (the call can re-enter the queue).
+            'wait' => $queueCall->entered_at->getTimestamp(),
         ]);
 
         $cloudonixSettings = CloudonixSettings::forOrganization($callQueue->organization_id);

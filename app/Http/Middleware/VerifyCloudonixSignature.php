@@ -16,7 +16,8 @@ use Symfony\Component\HttpFoundation\Response;
  * Unified webhook authentication for Cloudonix status/CDR webhooks.
  *
  * Security Model:
- * 1. Domain MUST be present in payload (session-update: 'domain', CDR: 'domain' or 'owner.domain.uuid/name')
+ * 1. Domain MUST be present in the request input, the same view the handlers read
+ *    (session-update: 'domain', CDR: 'domain' or 'owner.domain.uuid/name')
  * 2. Match domain to organization via CloudonixSettings
  * 3. If organization has domain_requests_api_key configured:
  *    - Bearer token MUST be present and match
@@ -36,7 +37,8 @@ class VerifyCloudonixSignature
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $payload = $request->json()->all();
+        // Authenticate the same view the handlers read; anything else lets the two disagree.
+        $payload = $request->input();
 
         // Step 1: Extract domain from payload
         $domain = $this->extractDomain($payload);
@@ -101,23 +103,18 @@ class VerifyCloudonixSignature
     /**
      * Extract domain from webhook payload.
      *
-     * Tries multiple locations to support different webhook types.
+     * Tries multiple locations to support different webhook types: top-level 'domain'
+     * (session-update, call-status), then CDR owner.domain.name, then owner.domain.uuid.
+     * The first one that is filled in decides; if it is not a string there is no domain.
      */
     private function extractDomain(array $payload): ?string
     {
-        // Priority 1: Top-level 'domain' (session-update, call-status)
-        if (! empty($payload['domain'])) {
-            return $payload['domain'];
-        }
+        foreach (['domain', 'owner.domain.name', 'owner.domain.uuid'] as $key) {
+            $value = data_get($payload, $key);
 
-        // Priority 2: CDR owner.domain.name
-        if (! empty($payload['owner']['domain']['name'])) {
-            return $payload['owner']['domain']['name'];
-        }
-
-        // Priority 3: CDR owner.domain.uuid (less common)
-        if (! empty($payload['owner']['domain']['uuid'])) {
-            return $payload['owner']['domain']['uuid'];
+            if ($value !== null && $value !== '') {
+                return is_string($value) ? $value : null;
+            }
         }
 
         return null;
@@ -147,8 +144,10 @@ class VerifyCloudonixSignature
         }
 
         // Also check owner.domain.uuid if present (for CDR)
-        if (! empty($payload['owner']['domain']['uuid'])) {
-            $settings = CloudonixSettings::forDomain('domain_uuid', $payload['owner']['domain']['uuid']);
+        $ownerUuid = data_get($payload, 'owner.domain.uuid');
+
+        if (is_string($ownerUuid) && $ownerUuid !== '') {
+            $settings = CloudonixSettings::forDomain('domain_uuid', $ownerUuid);
 
             if ($settings) {
                 return $settings;

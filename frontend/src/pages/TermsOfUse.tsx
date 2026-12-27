@@ -147,7 +147,7 @@ function BlockView({ block }: { block: Block }) {
 
 export default function TermsOfUse() {
   return (
-    <div className="min-h-screen bg-background text-foreground home-dark oranienbaum-regular flex flex-col">
+    <div className="min-h-screen bg-background text-foreground home-dark flex flex-col">
       <HomeHeader />
       <main className="container mx-auto px-4 py-12 flex-1">
         <header className="mb-10 border-b border-border pb-6">

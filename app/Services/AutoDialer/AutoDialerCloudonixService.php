@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\AutoDialer;
 
 use App\Enums\RoutingDestinationType;
+use App\Exceptions\DestinationNotWhitelistedException;
 use App\Http\Controllers\Voice\CampaignRouteController;
 use App\Models\AiAssistant;
 use App\Models\AiAssistantLoadBalancer;
@@ -23,6 +24,7 @@ use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\PhoneNumberService;
 use App\Services\VoiceRouting\AlbsDistributionService;
 use App\Services\VoiceRouting\OutboundRoutingService;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -96,11 +98,10 @@ class AutoDialerCloudonixService
             Log::info('AutoDialer: Initiating call via Cloudonix', [
                 'campaign_id' => $campaign->id,
                 'destination_id' => $destination->id,
-                'phone_number' => substr($destination->phone_number, 0, 8).'...',
+                'phone_number' => PhoneNumberMask::mask($destination->phone_number),
                 'routing_type' => $campaign->routing_destination_type,
                 'amd_actions' => [
                     'voicemail' => $campaign->action_voicemail,
-                    'human' => $campaign->action_human,
                     'unknown' => $campaign->action_unknown,
                 ],
             ]);
@@ -137,19 +138,32 @@ class AutoDialerCloudonixService
                 'ai_target' => $this->aiTarget,
             ];
 
-        } catch (\Exception $e) {
-            Log::error('AutoDialer: Exception while initiating call', [
+        } catch (DestinationNotWhitelistedException $e) {
+            Log::warning('AutoDialer: Destination refused, no active outbound whitelist rule allows it', [
                 'campaign_id' => $campaign->id,
                 'destination_id' => $destination->id,
-                'exception' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'destination' => PhoneNumberMask::mask($destination->phone_number),
+                'organization_id' => $campaign->organization_id,
             ]);
 
             return [
                 'success' => false,
                 'call_id' => null,
                 'session_token' => null,
-                'error' => $e->getMessage(),
+                'error' => DestinationNotWhitelistedException::REASON,
+            ];
+        } catch (\Exception $e) {
+            Log::error('AutoDialer: Exception while initiating call', [
+                'campaign_id' => $campaign->id,
+                'destination_id' => $destination->id,
+                'exception' => PhoneNumberMask::maskInText($e->getMessage()),
+            ]);
+
+            return [
+                'success' => false,
+                'call_id' => null,
+                'session_token' => null,
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ];
         }
     }
@@ -167,6 +181,9 @@ class AutoDialerCloudonixService
         string $webhookUrl,
         ?string $selectedCallerId = null
     ): array {
+        // Whitelist gate first: a refused destination must not reach any provider request.
+        $trunk = $this->determineOutboundTrunk($campaign, $destination);
+
         // Use selected Caller ID from pool if provided, otherwise fall back to campaign default
         $callerId = $selectedCallerId ?? $campaign->caller_id;
 
@@ -180,8 +197,6 @@ class AutoDialerCloudonixService
         $routingPayload = $this->buildRoutingPayload($campaign, $destination);
         $payload = array_merge($payload, $routingPayload);
 
-        // Optional: Trunk (from outbound whitelist rules)
-        $trunk = $this->determineOutboundTrunk($campaign, $destination);
         if ($trunk !== null) {
             $payload['trunk'] = $trunk;
         }
@@ -229,13 +244,20 @@ class AutoDialerCloudonixService
         return ['cxml' => $cxml];
     }
 
+    /** The CXML the call is originated with: the destination, behind the AMD stream when configured. */
+    private function generateCxmlForCampaign(AutoDialerCampaign $campaign, AutoDialerDestination $destination): string
+    {
+        return $this->wrapCxmlWithAmdStream($campaign, $this->destinationCxml($campaign, $destination));
+    }
+
     /**
      * Generate CXML for a campaign based on its routing destination type.
      *
      * @param  AutoDialerCampaign  $campaign  The campaign to generate CXML for
+     * @param  string|null  $reroutedCallSid  session token of an answered call sent to its destination again
      * @return string The generated CXML
      */
-    private function generateCxmlForCampaign(AutoDialerCampaign $campaign, AutoDialerDestination $destination): string
+    public function destinationCxml(AutoDialerCampaign $campaign, AutoDialerDestination $destination, ?string $reroutedCallSid = null): string
     {
         try {
             // Handle both enum and string values
@@ -273,7 +295,8 @@ class AutoDialerCloudonixService
                     $innerCxml = (new CxmlBuilder)->redirect(CampaignRouteController::signedUrl(
                         $campaign->organization_id,
                         RoutingDestinationType::from($routingType),
-                        (int) $campaign->routing_destination_id
+                        (int) $campaign->routing_destination_id,
+                        reroutedCallSid: $reroutedCallSid
                     ))->build();
                     break;
 
@@ -298,13 +321,12 @@ class AutoDialerCloudonixService
                     $innerCxml = $this->buildHangupCxml();
             }
 
-            // Wrap with WebSocket-based AMD stream if actions are configured
-            return $this->wrapCxmlWithAmdStream($campaign, $innerCxml);
+            return $innerCxml;
         } catch (\Exception $e) {
             Log::error('AutoDialer: Failed to generate CXML for campaign', [
                 'campaign_id' => $campaign->id,
                 'routing_type' => $campaign->routing_destination_type?->value ?? 'unknown',
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return $this->buildHangupCxml();
@@ -605,7 +627,7 @@ class AutoDialerCloudonixService
         } catch (\InvalidArgumentException $e) {
             Log::error('AutoDialer: Failed to build WebSocket URL for ALB', [
                 'ai_assistant_id' => $aiAssistant->id,
-                'error' => $e->getMessage(),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return $this->buildHangupCxml();
@@ -857,12 +879,12 @@ class AutoDialerCloudonixService
      * Wrap CXML with WebSocket-based AMD stream if campaign has actions configured.
      *
      * Extracts inner content from the existing CXML and rebuilds with
-     * <Start><Stream url="..."><Parameter .../></Stream></Start> prepended.
+     * <Start><Stream url="..."></Stream></Start> prepended.
      */
     private function wrapCxmlWithAmdStream(AutoDialerCampaign $campaign, string $cxml): string
     {
         // If no AMD actions are configured, return CXML as-is
-        if (empty($campaign->action_voicemail) && empty($campaign->action_human) && empty($campaign->action_unknown)) {
+        if (empty($campaign->action_voicemail) && empty($campaign->action_unknown)) {
             return $cxml;
         }
 
@@ -878,27 +900,12 @@ class AutoDialerCloudonixService
         // Extract inner content from existing <Response>...</Response>
         $innerContent = $this->extractResponseInnerContent($cxml);
 
-        // Build AMD stream parameters
-        $params = [];
-        if ($campaign->action_voicemail) {
-            $params[] = $this->buildAmdParameter('action_voicemail', $campaign->action_voicemail);
-        }
-        if ($campaign->action_human) {
-            $params[] = $this->buildAmdParameter('action_human', $campaign->action_human);
-        }
-        if ($campaign->action_unknown) {
-            $params[] = $this->buildAmdParameter('action_unknown', $campaign->action_unknown);
-        }
-
-        $parametersXml = implode("\n        ", $params);
-
+        // No actions in the stream: the worker reports the result and Laravel decides.
         return <<<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Start>
-    <Stream url="{$streamUrl}">
-        {$parametersXml}
-    </Stream>
+    <Stream url="{$streamUrl}"></Stream>
   </Start>
   {$innerContent}
 </Response>
@@ -938,19 +945,11 @@ XML;
     }
 
     /**
-     * Build a single AMD action parameter XML element.
-     */
-    private function buildAmdParameter(string $name, string $value): string
-    {
-        $escapedValue = htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
-
-        return "<Parameter name=\"{$name}\" value=\"{$escapedValue}\" />";
-    }
-
-    /**
-     * Determine outbound trunk based on whitelist rules.
+     * Determine the outbound trunk from the whitelist rule that allows this destination.
      *
-     * @return string|null Returns trunk name if whitelist rule found, null otherwise
+     * @return string|null The rule's trunk, or null when the rule has none (Cloudonix default routing)
+     *
+     * @throws DestinationNotWhitelistedException when no active rule allows the destination
      */
     private function determineOutboundTrunk(
         AutoDialerCampaign $campaign,
@@ -962,13 +961,7 @@ XML;
         );
 
         if ($whitelistEntry === null) {
-            Log::info('AutoDialer: No outbound whitelist rule matched, letting Cloudonix determine trunk', [
-                'campaign_id' => $campaign->id,
-                'destination' => $destination->phone_number,
-                'organization_id' => $campaign->organization_id,
-            ]);
-
-            return null;
+            throw new DestinationNotWhitelistedException;
         }
 
         if (empty($whitelistEntry->outbound_trunk_name)) {
@@ -982,7 +975,7 @@ XML;
 
         Log::info('AutoDialer: Using outbound trunk from whitelist', [
             'campaign_id' => $campaign->id,
-            'destination' => $destination->phone_number,
+            'destination' => PhoneNumberMask::mask($destination->phone_number),
             'trunk' => $whitelistEntry->outbound_trunk_name,
             'whitelist_entry_id' => $whitelistEntry->id,
         ]);
@@ -1006,7 +999,8 @@ XML;
 
         if ($data !== null) {
             Log::info('AutoDialer: Cloudonix API call successful', [
-                'response' => $data,
+                'call_id' => $data['id'] ?? $data['callId'] ?? null,
+                'session_token' => $data['token'] ?? null,
             ]);
         }
 

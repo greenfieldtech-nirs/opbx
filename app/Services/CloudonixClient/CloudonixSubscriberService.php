@@ -128,6 +128,18 @@ class CloudonixSubscriberService
      */
     private function createSubscriber(CloudonixClient $client, Extension $extension): array
     {
+        // Rows converted from another type have none; the client requires one.
+        if (empty($extension->password)) {
+            $error = 'Cannot create subscriber: the extension has no password';
+            Log::warning($error, ['extension_id' => $extension->id]);
+
+            return [
+                'success' => false,
+                'error' => $error,
+                'details' => ['reason' => 'missing_password'],
+            ];
+        }
+
         $response = $client->createSubscriber(
             $extension->extension_number,
             $extension->password,

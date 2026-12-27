@@ -7,6 +7,7 @@ namespace App\Services\VoiceRouting;
 use App\Models\BusinessHoursSchedule;
 use App\Models\Extension;
 use App\Scopes\OrganizationScope;
+use App\Support\PhoneNumberMask;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -67,7 +68,7 @@ class VoiceRoutingCacheService
                 function () use ($organizationId, $extensionNumber) {
                     Log::debug('Voice routing cache: Extension cache miss', [
                         'organization_id' => $organizationId,
-                        'extension_number' => $extensionNumber,
+                        'extension_number' => PhoneNumberMask::mask($extensionNumber),
                     ]);
 
                     return Extension::withoutGlobalScope(OrganizationScope::class)
@@ -91,8 +92,8 @@ class VoiceRoutingCacheService
             // If cache fails, fallback to direct database query
             Log::warning('Voice routing cache: Cache unavailable, falling back to database', [
                 'organization_id' => $organizationId,
-                'extension_number' => $extensionNumber,
-                'error' => $e->getMessage(),
+                'extension_number' => PhoneNumberMask::mask($extensionNumber),
+                'error' => PhoneNumberMask::maskInText($e->getMessage()),
             ]);
 
             return Extension::withoutGlobalScope(OrganizationScope::class)
@@ -171,13 +172,12 @@ class VoiceRoutingCacheService
 
             Log::debug('Voice routing cache: Extension cache invalidated', [
                 'organization_id' => $organizationId,
-                'extension_number' => $extensionNumber,
-                'cache_key' => $cacheKey,
+                'extension_number' => PhoneNumberMask::mask($extensionNumber),
             ]);
         } catch (\Exception $e) {
             Log::warning('Voice routing cache: Failed to invalidate extension cache', [
                 'organization_id' => $organizationId,
-                'extension_number' => $extensionNumber,
+                'extension_number' => PhoneNumberMask::mask($extensionNumber),
                 'error' => $e->getMessage(),
             ]);
         }

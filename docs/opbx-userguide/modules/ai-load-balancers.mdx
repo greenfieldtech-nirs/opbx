@@ -123,7 +123,7 @@ The same state appears after a [user is deleted](/opbx/modules/user-management#d
 
 **Who can do this:** Owner, PBX Admin.
 
-Click the **Active** or **Disabled** badge in the **Status** column. The change is saved at once and the toast **AI Load Balancer updated successfully** appears. An inactive load balancer takes no calls: every call sent to it is disconnected with a spoken message, on every path (phone number, AI Load Balancer extension, IVR option or failover, business-hours action, and ring group, call queue or load balancer fallbacks). Most paths say "The AI load balancer you are trying to reach is unavailable. Goodbye."; an IVR option says "Destination is no longer available." and a fallback says that no agents or AI assistants are available. Its own fallback is not used; the fallback only runs when an **active** load balancer's members cannot take the call.
+Click the **Active** or **Disabled** badge in the **Status** column. The change is saved at once and the toast **AI Load Balancer updated successfully** appears. An inactive load balancer takes no calls: every call sent to it is disconnected with a spoken message, on every path (phone number, AI Load Balancer extension, IVR option or failover, business-hours action, and ring group, call queue or load balancer fallbacks). Most paths, including an IVR option or failover, say "The AI load balancer you are trying to reach is unavailable. Goodbye."; a fallback says that no agents or AI assistants are available. Its own fallback is not used; the fallback only runs when an **active** load balancer's members cannot take the call.
 
 ### Delete a load balancer
 

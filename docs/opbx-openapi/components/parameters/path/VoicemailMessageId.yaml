@@ -1,0 +1,7 @@
+name: id
+in: path
+required: true
+description: Voicemail message ID
+schema:
+  type: integer
+  minimum: 1

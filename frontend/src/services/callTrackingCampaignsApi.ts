@@ -1,4 +1,5 @@
 import api from '@/services/api';
+import type { WithWarnings } from '@/lib/saveWarnings';
 import type { CallTrackingCampaign } from '@/types/callTracking';
 import type { PaginatedResponse } from '@/types/pagination';
 
@@ -39,10 +40,10 @@ export const callTrackingCampaignsApi = {
     api.get<{ data: CallTrackingCampaign }>(`/call-tracking-campaigns/${id}`).then((r) => r.data.data),
 
   create: (data: CampaignFormData) =>
-    api.post<{ data: CallTrackingCampaign }>('/call-tracking-campaigns', data).then((r) => r.data.data),
+    api.post<WithWarnings<{ data: CallTrackingCampaign }>>('/call-tracking-campaigns', data).then((r) => r.data),
 
   update: (id: string | number, data: Partial<CampaignFormData>) =>
-    api.put<{ data: CallTrackingCampaign }>(`/call-tracking-campaigns/${id}`, data).then((r) => r.data.data),
+    api.put<WithWarnings<{ data: CallTrackingCampaign }>>(`/call-tracking-campaigns/${id}`, data).then((r) => r.data),
 
   destroy: (id: string | number) => api.delete(`/call-tracking-campaigns/${id}`),
 };

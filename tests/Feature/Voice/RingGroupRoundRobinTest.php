@@ -77,6 +77,7 @@ class RingGroupRoundRobinTest extends TestCase
         $xml = $this->route();
         $this->assertStringContainsString('2001', $xml);
         $this->assertStringContainsString('rr_start=0', $xml);
+        $this->assertStringEndsWith('</Dial><Pause length="3"/><Hangup/></Response>', trim(preg_replace('/>\s+</', '><', $xml)));
 
         $this->route(); // second call starts at 2002
         $xml = $this->route(); // third call starts at 2003 (rr_start=2)

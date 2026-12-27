@@ -23,13 +23,17 @@ use App\Services\AiMonitor\AiCallRecorder;
 use App\Services\CloudonixSettingsResolver;
 use App\Services\CxmlBuilder\CxmlBuilder;
 use App\Services\VoiceRouting\AlbsDistributionService;
+use App\Services\VoiceRouting\RingGroupSwitchCap;
 use App\Services\VoiceRouting\VoiceRoutingManager;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
 
 class AiLoadBalancerRoutingStrategy implements RoutingStrategy
 {
+    private const VISITED_AI_LOAD_BALANCERS_ATTRIBUTE = 'visited_ai_load_balancer_ids';
+
     public function __construct(
         private readonly AlbsDistributionService $distributionService,
         private readonly ProviderRegistry $providerRegistry,
@@ -319,7 +323,7 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
             'ai_assistant_id' => $aiAssistant->id,
             'ai_assistant_name' => $aiAssistant->name,
             'provider' => $provider,
-            'phone_number' => $phoneNumber,
+            'phone_number' => PhoneNumberMask::mask($phoneNumber),
         ]);
 
         // Generate callback URL for follow-through when call fails
@@ -344,6 +348,17 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
 
     private function handleFallback(AiAssistantLoadBalancer $aiLoadBalancer, Request $request): Response
     {
+        // A balancer reached again by its own fallbacks within one webhook ends in a hangup, not another round.
+        $visited = $request->attributes->get(self::VISITED_AI_LOAD_BALANCERS_ATTRIBUTE, []);
+        if (in_array($aiLoadBalancer->id, $visited, true)) {
+            Log::warning('AiLoadBalancerRoutingStrategy: Fallback reached again in one request, hanging up', [
+                'ai_load_balancer_id' => $aiLoadBalancer->id,
+            ]);
+
+            return $this->handleFallbackHangup($aiLoadBalancer);
+        }
+        $request->attributes->set(self::VISITED_AI_LOAD_BALANCERS_ATTRIBUTE, [...$visited, $aiLoadBalancer->id]);
+
         $fallbackAction = $aiLoadBalancer->fallback_action;
 
         Log::info('AiLoadBalancerRoutingStrategy: Executing fallback action', [
@@ -397,16 +412,13 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
             'fallback_extension_number' => $fallbackExtension->extension_number,
         ]);
 
-        $destination = ['extension' => $fallbackExtension];
+        // A hand-over to a ring group's extension is one switch of the call; other types are not counted.
+        if ($fallbackExtension->type === ExtensionType::RING_GROUP
+            && ! app(RingGroupSwitchCap::class)->allows($aiLoadBalancer->organization_id, $request)) {
+            return $this->handleFallbackHangup($aiLoadBalancer);
+        }
 
-        $voiceRoutingManager = app(VoiceRoutingManager::class);
-
-        return $voiceRoutingManager->executeStrategy(
-            $fallbackExtension->type,
-            $request,
-            new DidNumber,
-            $destination
-        );
+        return app(VoiceRoutingManager::class)->executeForExtension($fallbackExtension, $request);
     }
 
     /** Public: the follow-through controller reuses it. */
@@ -441,6 +453,10 @@ class AiLoadBalancerRoutingStrategy implements RoutingStrategy
             'fallback_ring_group_id' => $fallbackRingGroup->id,
             'fallback_ring_group_name' => $fallbackRingGroup->name,
         ]);
+
+        if (! app(RingGroupSwitchCap::class)->allows($aiLoadBalancer->organization_id, $request)) {
+            return $this->handleFallbackHangup($aiLoadBalancer);
+        }
 
         $destination = ['ring_group' => $fallbackRingGroup];
 

@@ -59,6 +59,14 @@ export async function transferWebPhoneCall(callId: string, destination: string):
   await api.post('/webphone/transfer', { call_id: callId, destination });
 }
 
+/**
+ * Attended transfer: joins the party of the Web Phone's call with the consulted target (both by SIP
+ * Call-ID). Rejects with the server's message when it fails.
+ */
+export async function attendedTransferWebPhoneCall(callId: string, consultCallId: string): Promise<void> {
+  await api.post('/webphone/transfer/attended', { call_id: callId, consult_call_id: consultCallId });
+}
+
 /** Store the Web Phone settings in the user's Cloudonix subscriber profile; resolves with what was stored. */
 export async function saveWebPhoneSettings(settings: WebPhoneSettings): Promise<WebPhoneSettings> {
   const response = await api.put<{ data: WebPhoneSettings }>('/webphone/settings', settings);

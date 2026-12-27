@@ -273,7 +273,7 @@ export const ivrMenuToFormValues = (menu: IvrMenu): IvrMenuFormValues => ({
     input_digits: o.input_digits,
     description: o.description ?? '',
     destination_type: o.destination_type,
-    destination_id: String(o.destination_id),
+    destination_id: String(o.destination_id ?? ''),
   })),
 });
 
@@ -597,6 +597,7 @@ export function IvrMenuForm({
                                 className="gap-2"
                                 typeClassName="w-[260px] flex-none"
                                 destinationClassName="flex-1 min-w-0"
+                                includeHangup={true}
                                 allowedTypes={[...OPTION_TYPES]}
                                 extensionTypes={option?.destination_type === 'ai_assistant' ? ['ai_assistant'] : ['user', 'forward']}
                                 allowDisconnect={isEdit}

@@ -107,10 +107,23 @@ Types of PBX extensions.
 | `AI_ASSISTANT` | ai_assistant | AI assistant endpoint |
 | `AI_LOAD_BALANCER` | ai_load_balancer | Load balancer endpoint |
 | `FORWARD` | forward | Call forwarding |
-| `CUSTOM_LOGIC` | custom_logic | Custom routing logic |
 | `QUEUE` | queue | Call queue endpoint |
 
 The `extensions.type` column also allows `virtual`, which has no enum case.
+
+### VoicemailStatus
+
+State of a voicemail message's recording.
+
+**File:** `App\Enums\VoicemailStatus`  
+**Table Column:** `voicemail_messages.status`
+
+| Case | Value | Description |
+|------|-------|-------------|
+| `RECORDING` | recording | The greeting played; nothing to show yet |
+| `PENDING` | pending | The recording was reported; the audio is being downloaded |
+| `AVAILABLE` | available | Ready to play |
+| `UNAVAILABLE` | unavailable | The audio could not be stored; the message is still listed |
 
 ### RoutingDestinationType
 
@@ -448,7 +461,7 @@ IVR option routing types.
 | `HANGUP` | hangup | End call |
 | `UNAVAILABLE` | unavailable | Say "Destination doesn't exist" and hang up. Set when the target (for example a deleted user's extension) is gone |
 
-`ivr_menus.failover_destination_type` is cast to the same enum. The columns do not allow every case: `ivr_menu_options.destination_type` has no `hangup`, and `ivr_menus.failover_destination_type` has no `business_hours`.
+`ivr_menus.failover_destination_type` is cast to the same enum. Both columns allow every case.
 
 ## Call Queue Enums
 

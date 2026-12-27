@@ -34,6 +34,7 @@ use App\Models\User;
 use App\Observers\BusinessHoursCacheObserver;
 use App\Observers\ExtensionCacheObserver;
 use App\Observers\ExtensionRelatedCacheObserver;
+use App\Observers\VoicemailExtensionObserver;
 use App\Policies\AiAssistantLoadBalancerPolicy;
 use App\Policies\AiAssistantPolicy;
 use App\Policies\ApiKeyPolicy;
@@ -59,6 +60,8 @@ use App\Services\Auth0\Auth0ProfileNormalizer;
 use App\Services\Auth0\Auth0Service;
 use App\Services\Auth0\Auth0StateStore;
 use App\Services\AutoDialer\AutoDialerCloudonixService;
+use App\Services\CallOrigination\OriginationCategoryResolver;
+use App\Services\CallOrigination\SessionTokenResolver;
 use App\Services\CallTracking\CallTrackingDestinationResolver;
 use App\Services\Cloudonix\CloudonixVoiceService;
 use App\Services\CloudonixClient\CloudonixClient;
@@ -69,9 +72,9 @@ use App\Services\InboundBlacklist\InboundBlacklistService;
 use App\Services\IvrStateService;
 use App\Services\PasswordGenerator;
 use App\Services\RoutingSentryService;
-use App\Services\VoiceRouting\BusinessHoursRoutingService;
 use App\Services\VoiceRouting\CoachRoutingService;
 use App\Services\VoiceRouting\ExtensionRoutingService;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use App\Services\VoiceRouting\InboundRoutingService;
 use App\Services\VoiceRouting\IvrRoutingService;
 use App\Services\VoiceRouting\OutboundRoutingService;
@@ -188,7 +191,8 @@ class AppServiceProvider extends ServiceProvider
 
                 $callTrackingStrategy = new CallTrackingRoutingStrategy(
                     $strategyExecutor,
-                    new CallTrackingDestinationResolver
+                    new CallTrackingDestinationResolver,
+                    $app->make(ForwardTargetPolicy::class)
                 );
 
                 $inboundRouting = new InboundRoutingService(
@@ -216,13 +220,14 @@ class AppServiceProvider extends ServiceProvider
                     $app->make(VoiceRoutingCacheService::class),
                     $app->make(InboundBlacklistService::class),
                     $app->make(OutboundRoutingService::class),
-                    $app->make(BusinessHoursRoutingService::class),
                     $inboundRouting,
                     $extensionRouting,
                     $ivrRouting,
                     $ringGroupRouting,
                     $strategyExecutor,
-                    $app->make(CoachRoutingService::class)
+                    $app->make(CoachRoutingService::class),
+                    $app->make(SessionTokenResolver::class),
+                    $app->make(OriginationCategoryResolver::class)
                 );
             }
         );
@@ -329,6 +334,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Register model observers for cache invalidation (Phase 1 Step 8)
         Extension::observe(ExtensionCacheObserver::class);
+        // Claims voicemail messages when an extension gets a user (ADR-0007 decision 5).
+        Extension::observe(VoicemailExtensionObserver::class);
         User::observe(ExtensionRelatedCacheObserver::class);
         AiAssistant::observe(ExtensionRelatedCacheObserver::class);
 

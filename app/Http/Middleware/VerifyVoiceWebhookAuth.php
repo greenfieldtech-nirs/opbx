@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Models\CloudonixSettings;
 use App\Services\CloudonixSettingsResolver;
 use App\Services\PhoneNumberService;
+use App\Support\PhoneNumberMask;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -91,7 +92,7 @@ class VerifyVoiceWebhookAuth
                 'ip' => $request->ip(),
                 'path' => $request->path(),
                 'domain' => $domain,
-                'to_number' => $toNumber,
+                'to_number' => PhoneNumberMask::mask($toNumber),
                 'reason' => $verificationResult['reason'] ?? 'unknown',
             ]);
 
@@ -106,8 +107,8 @@ class VerifyVoiceWebhookAuth
             'path' => $request->path(),
             'organization_id' => $organizationId,
             'domain' => $domain,
-            'from_number' => $fromNumber,
-            'to_number' => $toNumber,
+            'from_number' => PhoneNumberMask::mask($fromNumber),
+            'to_number' => PhoneNumberMask::mask($toNumber),
         ]);
 
         // Attach organization_id to request for controller use
@@ -146,7 +147,7 @@ class VerifyVoiceWebhookAuth
         if (! $settings) {
             Log::warning('Voice webhook: Organization not found for domain', [
                 'domain' => $domain,
-                'to_number' => $toNumber,
+                'to_number' => PhoneNumberMask::mask($toNumber),
             ]);
 
             return [

@@ -191,6 +191,21 @@ reports/
 .my_agent/
 .superpowers/
 .agent-screenshots/
+
+# Software Factory agent team: records kept local (public repo), scratch folder
+/.software-factory-tmp/
+/docs/factory/
+/docs/product/
+/docs/ux/
+/docs/architecture/
+/docs/standards/
+/docs/testing/
+/docs/performance/
+/docs/security/
+/docs/finops/
+/docs/operations/
+/docs/reviews/
+/docs/releases/
 acd-worker/target/
 
 # Per-developer Claude Code permissions (may contain tokens)

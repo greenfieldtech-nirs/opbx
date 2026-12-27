@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Redis;
  *   acd:confoffer:lock:{callId} string offer-in-progress lock (SET NX; covers the origination window)
  *   acd:confleg:{sessionToken}  string callId of the winning agent leg (to release the winner if it ends early)
  *   acd:confjoined:{callId}  string set once the caller was served the room join
+ *   acd:confwinnerleg:{callId}  string winner's session token (an earlier winner's leg must not release it)
  */
 class ConferenceOfferService
 {
@@ -45,6 +46,8 @@ class ConferenceOfferService
     private const LEG_PREFIX = 'acd:confleg:';
 
     private const JOINED_PREFIX = 'acd:confjoined:';
+
+    private const WINNER_LEG_PREFIX = 'acd:confwinnerleg:';
 
     private const WINNER_TTL_SECONDS = 2 * 60 * 60;
 
@@ -204,6 +207,7 @@ class ConferenceOfferService
         }
 
         Redis::setex(self::LEG_PREFIX.$agentSessionToken, self::WINNER_TTL_SECONDS, $queueCall->call_id);
+        Redis::setex(self::WINNER_LEG_PREFIX.$queueCall->call_id, self::WINNER_TTL_SECONDS, $agentSessionToken);
         Redis::del($offerKey);
 
         $client = $this->client($callQueue);
@@ -261,6 +265,15 @@ class ConferenceOfferService
     }
 
     /**
+     * The call starts a new wait: end the pending agent sessions and forget the earlier winner.
+     */
+    public function reset(CallQueue $callQueue, string $callId): void
+    {
+        $this->cancel($callQueue, $callId);
+        Redis::del(self::WINNER_PREFIX.$callId, self::WINNER_LEG_PREFIX.$callId, self::JOINED_PREFIX.$callId);
+    }
+
+    /**
      * The caller was served the room join: from here a winner hang-up is an
      * ordinary end of call (endConferenceOnExit), not a failed pick-up.
      */
@@ -283,7 +296,8 @@ class ConferenceOfferService
     {
         $callId = Redis::get(self::LEG_PREFIX.$sessionToken);
 
-        if (! $callId || Redis::exists(self::JOINED_PREFIX.$callId)) {
+        if (! $callId || Redis::exists(self::JOINED_PREFIX.$callId)
+            || Redis::get(self::WINNER_LEG_PREFIX.$callId) !== $sessionToken) {
             return false;
         }
 
@@ -293,7 +307,7 @@ class ConferenceOfferService
         }
 
         $agentUserId = $this->winnerOf($callId);
-        Redis::del(self::WINNER_PREFIX.$callId, self::LOCK_PREFIX.$callId);
+        Redis::del(self::WINNER_PREFIX.$callId, self::WINNER_LEG_PREFIX.$callId, self::LOCK_PREFIX.$callId);
 
         $queueCall = QueueCall::withoutGlobalScope(OrganizationScope::class)
             ->where('organization_id', $organizationId)
@@ -310,7 +324,7 @@ class ConferenceOfferService
             'agent_user_id' => $agentUserId,
         ]);
 
-        return $this->lifecycle->revertConferenceBridge($queueCall, $agentUserId);
+        return $this->lifecycle->revertBridge($queueCall, $agentUserId);
     }
 
     /**

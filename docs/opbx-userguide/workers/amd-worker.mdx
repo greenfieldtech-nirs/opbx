@@ -8,7 +8,7 @@ description: "Java/Vert.x stream-based voicemail detection service"
 
 # AMD Worker
 
-The AMD Worker is a Java/Vert.x 5 microservice that performs real-time Answering Machine Detection (AMD). It receives live audio streams from Cloudonix via WebSocket, analyzes audio for voicemail beep tones, and posts detection results to the Laravel backend.
+The AMD Worker is a Java/Vert.x 5 microservice that performs real-time Answering Machine Detection (AMD). It receives live audio streams from Cloudonix via WebSocket, recognizes English voicemail greetings and beep tones, and posts detection results to the Laravel backend.
 
 ## Purpose
 
@@ -17,9 +17,9 @@ The worker handles:
 - Receiving WebSocket audio streams from Cloudonix
 - Checking each stream's session with Laravel before acting on it (`/api/voice/amd-session`)
 - Decoding mu-law audio to PCM and resampling to 16 kHz
-- Detecting voicemail beeps with ML and energy-based detectors
+- Detecting voicemail by speech recognition and by the beep tone
 - Posting results to Laravel's `/api/voice/amd-action` endpoint
-- Closing the WebSocket after a result or timeout
+- Closing the WebSocket after a beep or the timeout
 
 ## When It Is Triggered
 
@@ -43,12 +43,12 @@ flowchart TB
     SH -->|"mu-law to PCM, 16 kHz"| SS[StreamSession]
     SS --> VAD[EnergyVad]
     VAD -->|"speech segments"| DP[DetectionPipeline]
-    DP --> BML[BeepMlDetector]
     DP --> TED[ToneEnergyDetector]
     SH -->|"rolling scan every 500 ms"| TED
-    BML --> ML["ONNX model (MFCC features)"]
     TED --> EA[EnergyAnalyzer]
     DP -->|"verdict"| SH
+    SH -->|"audio at 5, 10, 15 s"| SPEECH["Vosk recognizer and phrase rules"]
+    SPEECH -->|"verdict"| SH
     SH -->|"POST result"| API["Laravel /api/voice/amd-action"]
     HTTP["HTTP server :8083"] --> Health["GET /health"]
 ```
@@ -77,8 +77,9 @@ mvn test
 # Build shaded JAR
 mvn package -DskipTests -B
 
-# Run locally (the token is required; see the telemetry note below)
-ORT_DISABLE_TELEMETRY=1 AMD_WORKER_API_TOKEN=your-token java -jar target/amd-worker-1.0.0.jar
+# Run locally (the token is required). The speech model is read from ./vosk-model;
+# without it only beeps are detected. The image has the model.
+AMD_WORKER_API_TOKEN=your-token java -jar target/amd-worker-1.0.0.jar
 ```
 
 ### Docker Build
@@ -94,22 +95,19 @@ docker run -p 8082:8082 -p 8083:8083 \
 
 The image (`eclipse-temurin:21-jre`) runs as a non-root user (uid 10001). In the compose stack it publishes no ports; Cloudonix reaches it through Nginx at `/ws/amd/`.
 
-:::note No telemetry
-The ONNX runtime that runs the beep model ships a telemetry client. The image sets `ORT_DISABLE_TELEMETRY=1`, so that client never starts, and the worker also turns ONNX telemetry off when it loads the model. When you run the JAR outside the image, set `ORT_DISABLE_TELEMETRY=1` yourself: the in-code switch runs only after the runtime has started, too late to stop the client's first steps.
-:::
+The image build downloads the speech model (and the ARM version of its library) and checks their checksums, so it needs access to `alphacephei.com` and `github.com`. The speech model adds about 250 MB of memory.
 
 ## Environment Variables
 
-The compose file passes only some of these to the container: `AMD_WEBSOCKET_PORT`, `AMD_HTTP_PORT`, `AMD_WORKER_API_TOKEN`, `AMD_MODEL_PATH` (`/app/models/beep_detector.onnx`), `AMD_MAX_CONCURRENT_STREAMS`, `AMD_MIN_BEEP_START_MS`, `AMD_LOG_LEVEL`, `AMD_DUMP_AUDIO` and `AMD_DUMP_AUDIO_PATH`. The others (`AMD_DEFAULT_TIMEOUT_SECONDS`, `AMD_DETECTORS`, `AMD_ACTION_CALLBACK_URL`, `AMD_SESSION_CHECK_URL`) keep their defaults unless you add them to the `amd-worker` environment in the compose file; setting them only in `.env` has no effect.
+The compose file passes only some of these to the container: `AMD_WEBSOCKET_PORT`, `AMD_HTTP_PORT`, `AMD_WORKER_API_TOKEN`, `AMD_MAX_CONCURRENT_STREAMS`, `AMD_MIN_BEEP_START_MS`, `AMD_LOG_LEVEL`, `AMD_DUMP_AUDIO` and `AMD_DUMP_AUDIO_PATH`. The others (`AMD_DEFAULT_TIMEOUT_SECONDS`, `AMD_DETECTORS`, `AMD_ACTION_CALLBACK_URL`, `AMD_SESSION_CHECK_URL`) keep their defaults unless you add them to the `amd-worker` environment in the compose file; setting them only in `.env` has no effect.
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
 | `AMD_WEBSOCKET_PORT` | `8082` | No | WebSocket listener port |
 | `AMD_HTTP_PORT` | `8083` | No | Health/metrics HTTP port |
-| `AMD_MODEL_PATH` | `./models/beep_detector.onnx` | No | ONNX model file path |
 | `AMD_MAX_CONCURRENT_STREAMS` | `100` | No | Max simultaneous streams |
 | `AMD_DEFAULT_TIMEOUT_SECONDS` | `30` | No | Detection timeout per stream |
-| `AMD_DETECTORS` | `beep_ml,tone_energy` | No | Enabled detectors |
+| `AMD_DETECTORS` | `speech,tone_energy` | No | Enabled detectors; unknown names are ignored with a warning |
 | `AMD_MIN_BEEP_START_MS` | `2000` | No | Earliest point (ms after the stream starts) a beep may be accepted |
 | `AMD_LOG_LEVEL` | `info` | No | SLF4J log level |
 | `AMD_DUMP_AUDIO` | `false` | No | Dump streams to WAV for debugging |
@@ -128,7 +126,7 @@ A stream must belong to a live auto-dialer call:
 
 1. Cloudonix must send the `start` event within 5 seconds of connecting, or the socket is closed.
 2. On `start`, the worker posts the stream's session token to `/api/voice/amd-session`. Laravel answers 200 when it is an active auto-dialer call session, 404 otherwise.
-3. Audio keeps flowing while the check runs. A result found before the answer is held until it arrives.
+3. Audio keeps flowing while the check runs. A beep or timeout result found before the answer is held until it arrives. Speech is not checked until the answer says the session is valid.
 4. An unknown session closes the stream ("Unknown session"), and any result for it is dropped.
 
 Only 8 kHz audio is accepted; another sample rate closes the stream with code 1003. A second connection with the same stream ID is rejected, connections above `AMD_MAX_CONCURRENT_STREAMS` are closed with code 1013, and a connection to any path other than `/ws/detect` is closed.
@@ -136,45 +134,55 @@ Only 8 kHz audio is accepted; another sample rate closes the stream with code 10
 ## Detection Pipeline
 
 1. Cloudonix sends a `connected` event
-2. Cloudonix sends a `start` event with custom parameters
+2. Cloudonix sends a `start` event
 3. The worker checks the session (see above)
 4. Cloudonix sends `media` events every 20 ms with Base64 mu-law audio
 5. The worker decodes to PCM16 and resamples to 16 kHz
-6. Energy VAD cuts the audio into segments; a segment is handed to the detectors when speech ends, so a short tone followed by silence reaches them
-7. Every 500 ms, once the stream is at least `AMD_MIN_BEEP_START_MS` old, the tone detector also scans the last 1.5 seconds of audio
-8. The first detector to find a beep resolves the call as `voicemail`. If nothing is found before the timeout, the result is `unknown`
-9. The worker POSTs the result to `/api/voice/amd-action` (5-second timeout, one retry after 1 second on a connection error or 5xx) and closes the WebSocket
-10. Laravel stores the result on the call session, updates the Cloudonix session profile, and runs the campaign's action
+6. At 5, 10 and 15 seconds of audio it checks the greeting with speech recognition
+7. It watches for the beep all the time
+8. It POSTs each result to `/api/voice/amd-action` (5-second timeout, one retry after 1 second on a connection error or 5xx)
+9. Laravel stores the result on the call session, updates the Cloudonix session profile, and runs the campaign's action
+
+### How it decides
+
+The worker decides in two ways, and both run at the same time:
+
+1. **Speech** (`speech`): an offline speech recognizer (Vosk, small US English model) listens to the greeting after 5, 10 and 15 seconds of audio. Voicemail phrases such as "leave a message" or "after the tone" give the result `voicemail` with `beep: false`. A live question such as "how can I help" blocks that result. The stream stays open.
+2. **Beep** (`tone_energy`): a steady tone between 300 and 2000 Hz, lasting at least 400 ms, that starts after `AMD_MIN_BEEP_START_MS` gives `voicemail` with `beep: true`. The worker then closes the stream.
+
+Speech recognition is **English only**. Calls in other languages rely on the beep.
+
+The worker sends at most one result of each kind for a call:
+
+| What happens | Callback | Stream |
+|--------------|----------|--------|
+| The greeting sounds like voicemail | `voicemail`, `beep: false` | stays open |
+| A beep is heard (before or after the speech result) | `voicemail`, `beep: true` | closed |
+| Timeout with no voicemail result | `unknown`, `beep: false` | closed |
+| Timeout after a speech result, no beep | none | closed |
+
+The worker never decides `human`.
+
+One speech recognizer serves all calls, on one CPU core. Under heavy load some speech checks are skipped (a warning is logged) and those calls rely on the beep. The recognized words are never logged or sent.
 
 ### Detectors
 
 | Detector | Name in `AMD_DETECTORS` | How it works |
 |----------|-------------------------|--------------|
-| ML beep model | `beep_ml` | MFCC features into an ONNX classifier (`AMD_MODEL_PATH`). Skipped if the model does not load |
+| Speech | `speech` | Vosk recognizer with the `vosk-model-small-en-us-0.15` model and English voicemail phrase rules. Skipped if the model does not load |
 | Tone energy | `tone_energy` | Looks for a steady tone with a clear onset. A tone that starts before `AMD_MIN_BEEP_START_MS` (default 2 seconds) is ignored, because a beep follows a greeting, and a tone already running at answer is ringback or early media |
-
-The detectors report voicemail only. The worker never decides `human`; a call with no beep before the timeout is `unknown`.
 
 ## Actions
 
-The action is configured on the **campaign** (`action_voicemail`, `action_human`, `action_unknown`). Laravel also passes the values as `<Parameter>` elements on the `<Stream>` verb:
+The action is configured on the **campaign** and applied by Laravel. The worker does not know it and sends no action.
 
-```xml
-<Stream url="wss://.../ws/amd/detect">
-  <Parameter name="action_voicemail" value="HANGUP"/>
-  <Parameter name="action_human" value="CONTINUE"/>
-  <Parameter name="action_unknown" value="CONTINUE"/>
-</Stream>
-```
+| Result | `HANGUP` | `CONTINUE` |
+|--------|----------|------------|
+| Voicemail from speech (`beep: false`) | Disconnect at once | Record the result and wait |
+| Voicemail from the beep (`beep: true`) | Disconnect at once | Send the call to the campaign's destination again, once, so the message starts after the beep |
+| Unknown | Disconnect | Take no further action |
 
-The worker echoes the action in its callback, but Laravel ignores it and uses the campaign's setting, so whoever opens a stream cannot control the call.
-
-| Action Value | Behavior |
-|--------------|----------|
-| `HANGUP` (or empty) | Disconnect the session |
-| `CONTINUE` | Take no further action |
-
-Laravel treats an empty campaign action as `HANGUP`. The worker's own echoed default (voicemail → `HANGUP`; human or unknown → `CONTINUE`) is only logged and has no effect.
+A human answer needs no action: the call is connected to the destination as soon as it is answered.
 
 ## Health Endpoint
 
@@ -189,9 +197,9 @@ Returns JSON with `status`, `model_loaded`, `active_streams`, `max_streams`, `to
 | Issue | Solution |
 |-------|----------|
 | AMD results not appearing | Verify `AMD_WORKER_API_TOKEN` matches OPBX; check `docker compose logs -f amd-worker` for "Unknown session" or callback errors |
-| Voicemail reported as unknown | The beep came before `AMD_MIN_BEEP_START_MS`, or after the timeout; review a dumped stream. To raise the timeout, add `AMD_DEFAULT_TIMEOUT_SECONDS` to the `amd-worker` environment in the compose file |
-| High false-positive rate | Review dumped audio with `OfflineToneTest` and tune detector parameters |
-| Model fails to load | Ensure `AMD_MODEL_PATH` points to a valid ONNX file (the compose file mounts `./amd-worker/models`); the worker falls back to tone energy detection |
+| Voicemail reported as unknown | The greeting was not English or had no voicemail phrase, and the beep came before `AMD_MIN_BEEP_START_MS`, or after the timeout; review a dumped stream. To raise the timeout, add `AMD_DEFAULT_TIMEOUT_SECONDS` to the `amd-worker` environment in the compose file |
+| High false-positive rate | The `reason` in the logs names the detector. Review the dumped audio |
+| `model_loaded` is `false` | Check the startup log for the load error and rebuild the image; the worker detects beeps only until then |
 | Streams rejected | Check concurrent stream count against `AMD_MAX_CONCURRENT_STREAMS` |
 
 ## Related Modules

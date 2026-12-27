@@ -11,6 +11,7 @@ use App\Models\Extension;
 use App\Scopes\OrganizationScope;
 use App\Services\CallQueue\QueueAgentStateService;
 use App\Services\CxmlBuilder\CxmlBuilder;
+use App\Support\PhoneNumberMask;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -79,7 +80,7 @@ class QueueAgentDialController extends Controller
         Log::info('QueueAgentDialController: Agent state toggled via dial-in', [
             'call_queue_id' => $callQueue->id,
             'user_id' => $userId,
-            'from' => $from,
+            'from' => PhoneNumberMask::mask($from),
             'previous_state' => $currentState,
             'new_state' => $newState,
         ]);

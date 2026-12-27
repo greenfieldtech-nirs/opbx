@@ -8,11 +8,13 @@ use App\Enums\CallTrackingCampaignStatus;
 use App\Exceptions\ResourceInUseException;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Traits\AppliesFilters;
+use App\Http\Controllers\Traits\GatesForwardWarnings;
 use App\Http\Requests\CallTracking\StoreCampaignRequest;
 use App\Http\Requests\CallTracking\UpdateCampaignRequest;
 use App\Http\Resources\CallTrackingCampaignResource;
 use App\Models\CallTrackingCampaign;
 use App\Services\ResourceReferenceChecker;
+use App\Services\VoiceRouting\ForwardTargetPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,11 +25,21 @@ use Illuminate\Support\Facades\Log;
  */
 class CallTrackingCampaignController extends Controller
 {
-    use AppliesFilters;
+    use AppliesFilters, GatesForwardWarnings;
 
     private const int DEFAULT_PER_PAGE = 20;
 
     private const int MAX_PER_PAGE = 100;
+
+    public function __construct(private readonly ForwardTargetPolicy $forwardTargetPolicy) {}
+
+    /** @return array{warnings?: list<array{code: string, field: string, message: string}>} */
+    private function warningsPayload(CallTrackingCampaign $campaign): array
+    {
+        $warnings = $this->forwardWarningsForCaller($this->forwardTargetPolicy, $campaign->organization_id, $campaign->getForwardTo(), 'forward_to');
+
+        return $warnings === [] ? [] : ['warnings' => $warnings];
+    }
 
     /**
      * Display a paginated list of campaigns.
@@ -92,6 +104,7 @@ class CallTrackingCampaignController extends Controller
             return response()->json([
                 'message' => 'Call tracking campaign created successfully.',
                 'data' => new CallTrackingCampaignResource($campaign),
+                ...$this->warningsPayload($campaign),
             ], 201);
         } catch (\Exception $e) {
             Log::error('Failed to create call tracking campaign', [
@@ -161,6 +174,7 @@ class CallTrackingCampaignController extends Controller
             return response()->json([
                 'message' => 'Call tracking campaign updated successfully.',
                 'data' => new CallTrackingCampaignResource($callTrackingCampaign),
+                ...$this->warningsPayload($callTrackingCampaign),
             ]);
         } catch (\Exception $e) {
             Log::error('Failed to update call tracking campaign', [

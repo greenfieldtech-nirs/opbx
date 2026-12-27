@@ -102,7 +102,7 @@ class OutboundCallerIdRoutingTest extends TestCase
         $this->extension->update(['default_caller_id_did_id' => $extDid->id]);
         $this->whitelist->update(['default_caller_id_did_id' => $wlDid->id]);
 
-        $content = $this->handle($this->outboundRequest('+15551234567', '1001'));
+        $content = $this->handle($this->outboundRequest('+12025551234', '1001'));
 
         $this->assertStringContainsString('<Dial', $content);
         $this->assertStringContainsString('callerId="+18005550001"', $content);
@@ -115,7 +115,7 @@ class OutboundCallerIdRoutingTest extends TestCase
         $wlDid = $this->did('+18005550002');
         $this->whitelist->update(['default_caller_id_did_id' => $wlDid->id]);
 
-        $content = $this->handle($this->outboundRequest('+15551234567', '1001'));
+        $content = $this->handle($this->outboundRequest('+12025551234', '1001'));
 
         $this->assertStringContainsString('callerId="+18005550002"', $content);
         $this->assertStringContainsString('trunks="trunk-us"', $content);
@@ -124,7 +124,7 @@ class OutboundCallerIdRoutingTest extends TestCase
 
     public function test_outbound_presents_zeros_when_no_caller_id_configured(): void
     {
-        $content = $this->handle($this->outboundRequest('+15551234567', '1001'));
+        $content = $this->handle($this->outboundRequest('+12025551234', '1001'));
 
         $this->assertStringContainsString('<Dial', $content);
         $this->assertStringContainsString('callerId="Unknown"', $content);

@@ -110,7 +110,6 @@ class CreateCampaignRequest extends FormRequest
 
             // Answering Machine Detection (WebSocket-based)
             'action_voicemail' => ['nullable', 'string', 'in:HANGUP,CONTINUE'],
-            'action_human' => ['nullable', 'string', 'in:HANGUP,CONTINUE'],
             'action_unknown' => ['nullable', 'string', 'in:HANGUP,CONTINUE'],
             'retry_on_voicemail' => ['boolean'],
             'retry_on_busy_no_answer' => ['boolean'],
@@ -182,7 +181,6 @@ class CreateCampaignRequest extends FormRequest
             'time_limit' => 'time limit',
             'record_calls' => 'record calls',
             'action_voicemail' => 'voicemail action',
-            'action_human' => 'human action',
             'action_unknown' => 'unknown action',
             'retry_on_voicemail' => 'retry on voicemail',
             'retry_on_busy_no_answer' => 'retry on busy / no-answer',

@@ -1,0 +1,73 @@
+paths:
+  /callbacks/voice/voicemail-dial-result:
+    post:
+      tags:
+      - Voice Routing
+      summary: Result of the Dial to a voicemail extension
+      description: |
+        The `action` of the `<Dial>` to an extension with voicemail on. An unanswered call is
+        answered with the greeting and a `<Record>`; otherwise with `<Hangup/>`.
+
+        Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and read from the query only.
+        Not rate-limited.
+      operationId: voicemailDialResult
+      security: []
+      parameters:
+      - name: sd
+        in: query
+        required: true
+        description: Signed context
+        schema:
+          type: string
+      - name: sig
+        in: query
+        required: true
+        description: Signature of `sd`
+        schema:
+          type: string
+      responses:
+        '200':
+          description: "CXML; `<Hangup/>` when the signature is invalid or expired"
+          content:
+            application/xml:
+              schema:
+                $ref: ../../components/schemas/cxml/CxmlResponse.yaml
+  /callbacks/voice/voicemail-recorded:
+    post:
+      tags:
+      - Voice Routing
+      summary: A voicemail recording finished
+      description: |
+        The `action` and `recordingStatusCallback` of the voicemail `<Record>`. Only the notice of
+        a completed recording stores anything.
+
+        Authentication: the URL is HMAC-signed (`sd` + `sig`). When a Bearer token is sent it must
+        be the organization's key, otherwise the answer is 401. Not rate-limited.
+      operationId: voicemailRecorded
+      security: []
+      parameters:
+      - name: sd
+        in: query
+        required: true
+        description: Signed context
+        schema:
+          type: string
+      - name: sig
+        in: query
+        required: true
+        description: Signature of `sd`
+        schema:
+          type: string
+      responses:
+        '200':
+          description: "`<Hangup/>` CXML, also when the signature is invalid or expired"
+          content:
+            application/xml:
+              schema:
+                $ref: ../../components/schemas/cxml/CxmlResponse.yaml
+        '401':
+          description: A wrong Bearer token was sent; `<Hangup/>` CXML
+          content:
+            application/xml:
+              schema:
+                $ref: ../../components/schemas/cxml/CxmlResponse.yaml

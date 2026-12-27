@@ -1,8 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChevronDown, HelpCircle } from 'lucide-react';
 import { useState } from 'react';
+import { SectionLabel } from './SectionLabel';
 
-const faqs = [
+export const faqs = [
   {
     question: 'What is OPBX?',
     answer:
@@ -21,7 +22,7 @@ const faqs = [
   {
     question: 'What features are included?',
     answer:
-      'OPBX includes multi-tenant organizations, user extensions, DID number mapping, inbound call routing (direct, ring groups, IVR, AI assistants), business hours routing, call logs, real-time call presence, AI voice agents, auto dialer, call tracking, AI load balancers, and a complete admin UI.',
+      'OPBX includes multi-tenant organizations, user extensions, DID number mapping, inbound call routing (direct, ring groups, IVR, AI assistants), business hours routing, voicemail, call logs, real-time call presence, AI voice agents, auto dialer, call tracking, AI load balancers, and a complete admin UI.',
   },
   {
     question: 'Can I use OPBX for outbound calling?',
@@ -42,24 +43,21 @@ export function FAQSection() {
     <section id="faq" className="container mx-auto px-4 py-20 md:py-32">
       <div className="max-w-3xl mx-auto">
         <div className="text-center mb-16">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-card/50 mb-6">
-            <HelpCircle className="h-4 w-4 text-primary" />
-            <span className="text-xl font-medium text-muted-foreground">FAQ</span>
-          </div>
-          <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">
+          <SectionLabel icon={HelpCircle}>FAQ</SectionLabel>
+          <h2 className="text-3xl md:text-[2.5rem] md:leading-tight font-bold mb-4 text-foreground">
             Frequently Asked Questions
           </h2>
-          <p className="text-2xl text-muted-foreground">Everything you need to know about OPBX</p>
+          <p className="text-lg text-muted-foreground">Everything you need to know about OPBX</p>
         </div>
         <div className="space-y-4">
           {faqs.map((faq, idx) => (
             <Card
               key={idx}
-              className="cursor-pointer bg-card border-border hover:border-primary/50 transition-all"
+              className="cursor-pointer bg-card border-border hover:border-brand/50 transition-all"
               onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
             >
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
-                <CardTitle className="text-2xl font-semibold pr-8 text-foreground">
+                <CardTitle className="text-[1.375rem] font-semibold leading-snug pr-8 text-foreground">
                   {faq.question}
                 </CardTitle>
                 <ChevronDown

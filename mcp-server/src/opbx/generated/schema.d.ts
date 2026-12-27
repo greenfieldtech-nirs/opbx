@@ -36,6 +36,9 @@ export type paths = {
          *     - Missing call ID, `albs_id` or `current_assistant_id`:
          *       `<Say>Missing required parameters. Goodbye.</Say><Hangup/>`.
          *
+         *     Each failed hand-off is recorded for the AI Real Time Monitor (`GET /v1/ai-monitor`):
+         *     as a failover when the next member is tried, as a fall-back when the fallback action runs.
+         *
          *     There is no FormRequest. `albs_id` and `current_assistant_id` are read from the query
          *     string first, then from the body. The call ID is `CallSid`, else the `X-Cx-Session`
          *     header, else `SessionData.callSid`, `Session` or `session`.
@@ -46,6 +49,127 @@ export type paths = {
          *     Not rate-limited.
          */
         post: operations["albsFollowThrough"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/attended-transfer-caller": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Web Phone attended transfer, the other party's side
+         * @description Fetched by the party being transferred once it was moved off the Web Phone (as a blind
+         *     transfer moves it). It joins the target in the two-party room, recorded from the start when
+         *     the organization's recording rules record the call. If the target is no longer waiting, the
+         *     response redirects to the signed blind-transfer URL (`/callbacks/voice/transfer`), so the
+         *     target is rung instead.
+         *
+         *     Authentication: as for `/callbacks/voice/attended-transfer-consult`.
+         */
+        post: operations["attendedTransferCaller"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/attended-transfer-consult": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Web Phone attended transfer, the target's side
+         * @description Fetched by the consult call's target after `POST /v1/webphone/transfer/attended` (or
+         *     `POST /v1/embed/transfer/attended`) forked it off the Web Phone. While the other party is on
+         *     the way, the response is `<Pause length="1"/>` and a `<Redirect>` to this callback with the
+         *     next `check` (up to 15). Once the other party has arrived, it joins the two-party room
+         *     (`<Dial><Conference>`, ending when either party leaves). When the transfer failed or the
+         *     checks ran out, it says "The transfer could not be completed. Goodbye." and hangs up.
+         *
+         *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires 120 seconds after it
+         *     is issued. The route is registered with `Route::any`, so every HTTP method is accepted.
+         */
+        post: operations["attendedTransferConsult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/campaign-reroute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Auto-dialer call sent to its destination again after a voicemail beep
+         * @description The call is switched here when answering machine detection hears a voicemail beep and
+         *     the campaign's voicemail action is Continue. The answer is the campaign destination CXML
+         *     without the detection stream. `<Hangup/>` when the signature is invalid or expired,
+         *     `CallSid` is not the session token of that call, or the call session, campaign or
+         *     destination is not found.
+         *
+         *     Authentication: none; the URL is a Laravel temporary signed route (`expires` +
+         *     `signature`, signed over the relative URL) that is valid for 5 minutes. The route is
+         *     registered with `Route::any`, so every HTTP method is accepted; GET and POST are
+         *     documented. Not rate-limited.
+         */
+        get: operations["campaignRerouteGet"];
+        put?: never;
+        /**
+         * Auto-dialer call sent to its destination again after a voicemail beep
+         * @description Same as the GET form (the route accepts every HTTP method).
+         */
+        post: operations["campaignReroutePost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/campaign-route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Answered auto-dialer call to a ring group or call queue
+         * @description Fetched by an auto-dialer call's session once the contact answers, when the campaign
+         *     sends answered calls to a ring group or a call queue. The campaign's CXML redirects
+         *     here; OPBX swaps `From` and `To` (the contact becomes the caller) and hands the call to
+         *     the ring group or call queue routing used for inbound calls, recorded as an outbound
+         *     call. `<Hangup/>` when the signature is invalid or expired, or the ring group or call
+         *     queue no longer exists in the organization.
+         *
+         *     Authentication: none; the URL is a Laravel temporary signed route (`expires` +
+         *     `signature`, signed over the relative URL) that is valid for 15 minutes. The route is
+         *     registered with `Route::any`, so every HTTP method is accepted; GET and POST are
+         *     documented. Not rate-limited.
+         */
+        get: operations["campaignRouteGet"];
+        put?: never;
+        /**
+         * Answered auto-dialer call to a ring group or call queue
+         * @description Same as the GET form (the route accepts every HTTP method).
+         */
+        post: operations["campaignRoutePost"];
         delete?: never;
         options?: never;
         head?: never;
@@ -96,8 +220,10 @@ export type paths = {
          * Conference ring-all agent leg
          * @description Fetched by an originated agent leg when the agent answers (conference-mediated
          *     ring-all). The first leg to arrive claims the call (agent from `agent_user_id` in
-         *     `sd`, session from the `Session` or `CallSid` request field) and is joined to the
-         *     call's conference room; every other leg gets `<Hangup/>`.
+         *     `sd`, session from the `Session` or `CallSid` request field) and waits silently
+         *     (`<Pause length="1"/>` + `<Redirect>` to `/callbacks/voice/queue-agent-join`) until the
+         *     caller is in the conference room, so the room always starts on the caller's leg; every
+         *     other leg gets `<Hangup/>`.
          *
          *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires the queue's
          *     agent ring timeout plus 60 seconds after it is issued. The route is registered with
@@ -117,6 +243,40 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/callbacks/voice/queue-agent-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conference ring-all agent wait loop
+         * @description Wait loop of the agent leg that claimed a call in `/callbacks/voice/queue-agent-connect`.
+         *     When the caller is in the conference room, the agent gets `<Dial><Conference>` into the
+         *     same room. Until then each request answers a one-second `<Pause>` and a `<Redirect>`
+         *     back here with the next `check`. After 30 checks without the caller the agent is
+         *     released and the leg gets `<Hangup/>`. A leg that no longer holds the call, or a call
+         *     that is no longer waiting, also gets `<Hangup/>`.
+         *
+         *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires the queue's
+         *     agent ring timeout plus 60 seconds after it is issued (each redirect gets a fresh URL).
+         *     The route is registered with `Route::any`, so every HTTP method is accepted; GET and
+         *     POST are documented. Not rate-limited.
+         */
+        get: operations["queueAgentJoinGet"];
+        put?: never;
+        /**
+         * Conference ring-all agent wait loop
+         * @description Same as the GET form (the route accepts every HTTP method).
+         */
+        post: operations["queueAgentJoinPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/callbacks/voice/queue-conference-join": {
         parameters: {
             query?: never;
@@ -128,8 +288,9 @@ export type paths = {
          * Conference ring-all caller join
          * @description Fetched by the caller's session after an agent claimed the call (application switch,
          *     or the next poll). Joins the caller to the winner's conference room (recorded when
-         *     inbound recording applies); when no agent has claimed the call yet the caller keeps
-         *     holding.
+         *     inbound recording applies) and marks the caller as joined, which lets the waiting agent
+         *     leg in (see `/callbacks/voice/queue-agent-join`); when no agent has claimed the call yet
+         *     the caller keeps holding.
          *
          *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires the queue's
          *     agent ring timeout plus 60 seconds after it is issued. The route is registered with
@@ -364,6 +525,120 @@ export type paths = {
          * @description Same as the GET form (the route accepts every HTTP method).
          */
         post: operations["ringGroupMemberConnectPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Web Phone blind transfer destination
+         * @description Fetched by the session that a Web Phone blind transfer (`POST /v1/webphone/transfer` or
+         *     `POST /v1/embed/transfer`) moved. OPBX sends the party that stays on the line here (a
+         *     conference-bridged caller or a dialled Web Phone call is switched with `POST
+         *     /calls/{domain}/sessions/{token}/application`; a call the Web Phone placed is forked) and
+         *     routes the destination as a call dialled by the transferring extension, so extension
+         *     routing (voicemail, forwarding), the outbound whitelist and the organization's caller ID
+         *     rules apply. The response is the same CXML as `POST /voice/route` for that call.
+         *
+         *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires 120 seconds
+         *     after it is issued. The route is registered with `Route::any`, so every HTTP method is
+         *     accepted; GET and POST are documented. Not rate-limited.
+         */
+        get: operations["callTransferGet"];
+        put?: never;
+        /**
+         * Web Phone blind transfer destination
+         * @description Same as the GET form (the route accepts every HTTP method). Cloudonix fetches a forked
+         *     call's URL with POST.
+         */
+        post: operations["callTransferPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/transfer-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Web Phone blind transfer result
+         * @description The `action` of the `<Dial>` to a blind transfer's destination, when that is one target
+         *     without an action of its own. Ring groups, call queues, IVR menus and extensions with
+         *     voicemail on handle an unanswered call themselves and do not use it.
+         *
+         *     An answered call gets `<Hangup/>`. Otherwise the caller hears "There was no answer.
+         *     Returning your call." and the transferring extension rings for 30 seconds. If that is not
+         *     answered either, or the extension is not active, the caller hears "Sorry, no one is
+         *     available to take your call." and the call ends.
+         *
+         *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires 4 hours after it
+         *     is issued. The route is registered with `Route::any`, so every HTTP method is accepted.
+         *     Not rate-limited.
+         */
+        post: operations["callTransferResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/voicemail-dial-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Result of the Dial to a voicemail extension
+         * @description The `action` of the `<Dial>` to an extension with voicemail on. An unanswered call is
+         *     answered with the greeting and a `<Record>`; otherwise with `<Hangup/>`.
+         *
+         *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and read from the query only.
+         *     Not rate-limited.
+         */
+        post: operations["voicemailDialResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/voicemail-recorded": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A voicemail recording finished
+         * @description The `action` and `recordingStatusCallback` of the voicemail `<Record>`. Only the notice of
+         *     a completed recording stores anything.
+         *
+         *     Authentication: the URL is HMAC-signed (`sd` + `sig`). When a Bearer token is sent it must
+         *     be the organization's key, otherwise the answer is 401. Not rate-limited.
+         */
+        post: operations["voicemailRecorded"];
         delete?: never;
         options?: never;
         head?: never;
@@ -676,6 +951,31 @@ export type paths = {
          *     `updated_by`.
          */
         patch: operations["patchAiAssistant"];
+        trace?: never;
+    };
+    "/v1/ai-monitor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * AI Real Time Monitor figures
+         * @description Live figures for the organization's AI assistants and AI load balancers over the last
+         *     `minutes` (1 to 720, default 60). Every hand-off of a call to an AI assistant counts as one
+         *     call for that assistant; it is settled when the call's CDR arrives. Auto-dialer calls count
+         *     only when a person answered: the call connected and voicemail detection did not report
+         *     `voicemail`. Owner and PBX Admin only; API keys need the `ai-monitor` grant
+         *     (the `ai-assistants` and `ai-assistant-load-balancers` grants do not cover it).
+         */
+        get: operations["getAiMonitor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/api-keys": {
@@ -2338,7 +2638,7 @@ export type paths = {
         post?: never;
         /**
          * Delete Business Hours Schedule
-         * @description Owner and PBX Admin only. Refused with 409 when the schedule is still referenced by routing (for example a business-hours action on a DID, extension, or IVR menu). The 409 body lists the references.
+         * @description Owner and PBX Admin only. Refused with 409 when the schedule is still referenced by routing (a DID routed to it, or an IVR menu option or failover that points at it). The 409 body lists the references.
          */
         delete: operations["deleteBusinessHoursSchedule"];
         options?: never;
@@ -2385,7 +2685,7 @@ export type paths = {
         head?: never;
         /**
          * Toggle business hours status
-         * @description Sets the schedule status to the value sent.
+         * @description Owner and PBX Admin only. Sets the schedule status to the value sent.
          */
         patch: operations["toggleBusinessHoursStatus"];
         trace?: never;
@@ -2628,6 +2928,119 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v1/call-originations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Originate a call from an origin to a destination
+         * @description Places a call between two parties, for example a click-to-call button in a CRM.
+         *     Only an organization API key can call this operation. A user token or an Embedded Dialer token
+         *     answers 403 `api_key_required`.
+         *
+         *     Permissions: the key needs `call-originations` with write access. To use an external number
+         *     as the origin, it also needs `call-originations-external` with write access. A key without that
+         *     permission answers 403 `external_origin_not_permitted` for an external origin. The "set all"
+         *     option of the key builder never grants either permission. Call this operation from your server and
+         *     keep the API key there, never in a web page or an app. Use a separate key for each integration. A key
+         *     that places calls does not need write access to `outbound-whitelist`; leave it out, so that only you
+         *     decide which external numbers can be called.
+         *
+         *     Each of `origin` and `destination` is classified by its value. An extension number of the
+         *     organization is an extension. Otherwise an E.164 number is an external number. Anything else
+         *     answers 422 `invalid_number`. Only an active user extension can be an origin. A destination
+         *     equal to one of the organization's own active numbers (DIDs) is routed as an internal call.
+         *
+         *     A 202 means the request was accepted and queued (`status` is `queued`). It does not mean the
+         *     destination is allowed. OPBX places the call asynchronously, normally within a second. The request
+         *     is checked in this order, and the first refusal is the answer: credentials and permissions (401, 403);
+         *     the format of the values (422 `invalid_number` or a validation error); the permission for an external
+         *     origin (403); origin equal to destination (422 `same_origin_and_destination`); the `Idempotency-Key`
+         *     (409 `idempotency_key_reused`, or a replay); the voice configuration (422 `voice_not_configured`);
+         *     an external origin against the outbound rules and the inbound blacklist (422 `origin_not_allowed`,
+         *     `origin_blocked` or `outbound_route_misconfigured`); the extensions (422 `unknown_extension`). When OPBX is busy and could not queue the
+         *     call, it answers 503 `service_busy`. Nothing was queued then, and a retry is safe.
+         *
+         *     Every extension that cannot be used answers the same 422 `unknown_extension`, for the origin and
+         *     for the destination alike: an unknown number, an extension of another organization, an inactive
+         *     extension, an origin extension type that cannot originate, and a forward
+         *     destination named by a key without `call-originations-external`. The answer does not say which end
+         *     is the problem.
+         *
+         *     Just before the origin is called, an external destination (and an external origin, once more)
+         *     must match an active outbound rule with a trunk, and must not be on the inbound blacklist. A refused
+         *     number places no call. The call ends `failed` and the reason is its `outcome`. OPBX also checks
+         *     again that the API key, its permissions, the organization, the origin extension and the voice settings
+         *     still hold. If not, the call ends `failed` with outcome `cancelled`. A call that is not started
+         *     within `CALL_ORIGINATION_MAX_QUEUE_SECONDS` is never placed. It ends `failed` with outcome `expired`.
+         *
+         *     Poll `GET /v1/call-originations/{id}` until `status` is `ended` or `failed`, then read `outcome`.
+         *     A call still `placing` about 2 minutes after `created_at` (longer if the operator raised
+         *     `CALL_ORIGINATION_MAX_QUEUE_SECONDS`) has an unknown provider outcome. Keep
+         *     polling at a low rate and do not place it again.
+         *     To try again after `failed`, send a new `Idempotency-Key`. The same key returns the same failed call for 24 hours by default.
+         *
+         *     The origin is called first. OPBX rings only the origin's own devices and applies no voicemail or
+         *     call forwarding. A setting on the device itself, such as auto-answer, can still answer the call.
+         *     The destination is dialed after the origin answers. It is routed like a call that the origin
+         *     extension dialed. The destination is checked once more when the origin answers. If it is no
+         *     longer allowed, it is not dialed and the call ends with the reason as `outcome`.
+         *
+         *     Send an `Idempotency-Key` on every request, so that a retry after a network failure never places a
+         *     second call. A retry with the same key and the same body returns 202 with the call's current state and
+         *     places no new call. The response then carries the header `Idempotent-Replayed: true`.
+         *
+         *     The number of calls in progress is not limited. The organization-wide request limit of the API
+         *     may answer 429, in the shared shape.
+         *
+         *     Settings of the platform operator (environment variables, with their defaults):
+         *     - `CALL_ORIGINATION_RING_TIMEOUT` (default 30): seconds the origin leg rings.
+         *     - `CALL_ORIGINATION_IDEMPOTENCY_TTL` (default 86400): seconds an `Idempotency-Key` is remembered.
+         *     - `CALL_ORIGINATION_MAX_CALL_SECONDS` (default 14400): longest call when the origin is an extension.
+         *     - `CALL_ORIGINATION_MAX_EXTERNAL_CALL_SECONDS` (default 3600): longest call when the origin is an external number.
+         *     - `CALL_ORIGINATION_MAX_QUEUE_SECONDS` (default 30): seconds a queued call may wait to be placed. The value is kept between 1 and 120.
+         *     - `CALL_ORIGINATION_PROVIDER_TIMEOUT` (default 5): seconds to wait for the voice provider.
+         *     - `CALL_ORIGINATION_LOCK_WAIT_SECONDS` (default 3): seconds to wait for the per-organization lock.
+         */
+        post: operations["createCallOrigination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/call-originations/{callOrigination}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of an originated call
+         * @description Only an organization API key can call this operation. It needs `call-originations` with read access
+         *     or higher. A user token or an Embedded Dialer token answers 403 `api_key_required`.
+         *
+         *     An identifier of another organization, an unknown identifier and a malformed identifier all answer
+         *     the same 404.
+         *
+         *     Poll this operation after `POST /v1/call-originations` until `status` is `ended` or `failed`, then
+         *     read `outcome`.
+         */
+        get: operations["getCallOrigination"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/call-queues": {
         parameters: {
             query?: never;
@@ -2693,7 +3106,7 @@ export type paths = {
         post?: never;
         /**
          * Delete call queue
-         * @description Owner and PBX Admin only. Refused with 409 when the queue is still referenced by routing (for example from a DID, IVR option, extension, or a ring group / AI load balancer / call queue fallback). The 409 body lists the references.
+         * @description Owner and PBX Admin only. Refused with 409 when the queue is still referenced by routing (for example from a DID, IVR option, extension, a ring group / AI load balancer / call queue fallback, or an auto-dialer campaign's routing destination). The 409 body lists the references.
          */
         delete: operations["deleteCallQueue"];
         options?: never;
@@ -3006,7 +3419,11 @@ export type paths = {
         /**
          * Generate CXML for call
          * @description Generate the CXML document for an answered outbound call, based on the
-         *     campaign routing destination (AI assistant, AI load balancer, or hangup).
+         *     campaign routing destination: AI assistant, AI load balancer, ring group (a plain
+         *     `<Dial>` to the group's active members) or hangup; a `call_queue` campaign returns
+         *     500. Not called by the current Go worker: the CXML of a live campaign call is set when
+         *     `calls/initiate` places it, and ring group and call queue calls are routed by the
+         *     signed `/callbacks/voice/campaign-route` callback.
          */
         post: operations["generateCxml"];
         delete?: never;
@@ -3030,7 +3447,9 @@ export type paths = {
          *
          *     The destination is first claimed atomically (pending -> dialing, `dial_attempts`
          *     + 1, `last_dialed_at` set); if it is not pending the request returns 409 and no
-         *     call is placed. When Cloudonix rejects the call the claim is released (the
+         *     call is placed. A call queue campaign with `wait_for_available_agents` also returns
+         *     409 (`Waiting for an available agent in the call queue`) while no agent of its queue
+         *     is available; the destination stays pending. When Cloudonix rejects the call the claim is released (the
          *     attempt stays counted) and the request returns 500. On success the campaign
          *     pending-calls counter is incremented.
          */
@@ -3060,6 +3479,11 @@ export type paths = {
          *     assigned to the campaign that are pending, have fewer than `max_dial_attempts`
          *     attempts and whose retry time (if any) has been reached, oldest first.
          *     `meta.total` is the number of rows returned; `meta.offset` is always 0.
+         *
+         *     A call queue campaign with `wait_for_available_agents` returns no destinations and
+         *     `meta.waiting_for_agents: true` while no agent of its queue is available (AVAILABLE
+         *     in the ACD worker and not on another call). When the ACD worker cannot be reached the
+         *     campaign is not held.
          */
         get: operations["getPendingDestinations"];
         put?: never;
@@ -3295,10 +3719,99 @@ export type paths = {
          *     `Origin` and allows the `Authorization` and `Content-Type` headers, with a 600 second
          *     max age. Not token-authenticated, because preflight requests cannot carry the bearer
          *     token. The real GET enforces the token and the origin allowlist (`embed_allowed_domains`).
-         *     The same preflight answer is returned for any `OPTIONS /v1/embed/*` path,
-         *     including `/v1/embed/calls-log`.
+         *     The same preflight answer is returned for any `OPTIONS /v1/embed/*` path
+         *     (`calls-log`, `transfer`, `directory`, `session`).
          */
         options: operations["embedConfigPreflight"];
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/embed/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Extensions to suggest as transfer targets (embedded dialer)
+         * @description Same list as `GET /v1/webphone/directory` for the embed token's target user. Requires
+         *     `allow_transfer` on the token and a widget request (an `Origin`, or `Sec-Fetch-Site: same-origin`),
+         *     otherwise 403.
+         */
+        get: operations["getEmbedDirectory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/embed/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cloudonix session token of the embedded dialer's call
+         * @description Same as `GET /v1/webphone/session` for the embed token's target user. Requires a widget request
+         *     (an `Origin`, or `Sec-Fetch-Site: same-origin`), otherwise 403; does not require `allow_transfer`.
+         */
+        get: operations["getEmbedSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/embed/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Blind-transfer the embedded dialer's call
+         * @description Same as `POST /v1/webphone/transfer` for the embed token's target user. Only when the embed
+         *     token has "Allow call transfer" on (`allow_transfer`), otherwise 403. Like `GET /v1/embed/config`,
+         *     a request without an `Origin` header is accepted only when the browser marks it
+         *     `Sec-Fetch-Site: same-origin` (the widget iframe). Rate limited to 60 requests per minute per
+         *     token and IP.
+         */
+        post: operations["transferEmbedCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/embed/transfer/attended": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attended-transfer the embedded dialer's call
+         * @description Same as `POST /v1/webphone/transfer/attended` for the embed token's target user. Same token,
+         *     origin and rate-limit rules as `POST /v1/embed/transfer`, and only when the token has
+         *     "Allow call transfer" on (`allow_transfer`), otherwise 403.
+         */
+        post: operations["attendedTransferEmbedCall"];
+        delete?: never;
+        options?: never;
         head?: never;
         patch?: never;
         trace?: never;
@@ -3347,7 +3860,7 @@ export type paths = {
         post?: never;
         /**
          * Delete extension
-         * @description Owner and PBX Admin only (only an Owner can delete an extension assigned to an Owner). Refused with 409 when the extension is still referenced (for example by a ring group member, a queue membership, or a blacklist entry); the 409 body lists the references. A `user` extension is removed from Cloudonix first.
+         * @description Owner and PBX Admin only (only an Owner can delete an extension assigned to an Owner). Refused with 409 when the extension is still referenced by routing (for example as a ring group member or fallback, an IVR menu option, a DID's routing target or a business hours action); the 409 body lists the references. A `user` extension is removed from Cloudonix first.
          */
         delete: operations["deleteExtension"];
         options?: never;
@@ -3859,7 +4372,7 @@ export type paths = {
         post?: never;
         /**
          * Delete phone number
-         * @description Owner and PBX Admin only. Refused with 409 when the DID is still referenced (for example by routing, an auto-dialer caller ID pool, or a blocked-DID entry). The 409 body lists the references.
+         * @description Owner and PBX Admin only. Refused with 409 when the DID is still referenced (as the default caller ID of an extension or outbound whitelist rule, in an auto-dialer caller ID pool, or in an inbound blacklist rule's DID scope). The 409 body lists the references.
          */
         delete: operations["deletePhoneNumber"];
         options?: never;
@@ -4519,7 +5032,8 @@ export type paths = {
         /**
          * List queue call report rows
          * @description One row per caller that entered a queue, newest `entered_at` first. Owner, PBX Admin,
-         *     Reporter and PBX User only (Supervisor gets 403). `from`/`to` filter on `entered_at`.
+         *     Reporter and PBX User only (Supervisor gets 403). `from`/`to` filter on `entered_at`;
+         *     `to` includes the whole of its day (up to 23:59:59). `per_page` above 100 answers 422.
          *     The `meta` object has no `from`/`to` keys.
          */
         get: operations["listQueueCalls"];
@@ -4541,7 +5055,7 @@ export type paths = {
         /**
          * Export queue calls (CSV)
          * @description Streams every matching row (no pagination) as `queue-calls-YYYY-MM-DD-HHMMSS.csv`, newest
-         *     first. Same filters and roles as `GET /v1/queue-calls`. Columns: Queue Call ID, Queue ID,
+         *     first. Same filters and roles as `GET /v1/queue-calls` (`to` includes its whole day). Columns: Queue Call ID, Queue ID,
          *     Call ID, From, To, Entered At, Answered At, Abandoned At, Ended At, Agent User ID,
          *     Waiting Seconds, Handling Seconds, Disposition.
          */
@@ -4661,7 +5175,7 @@ export type paths = {
         head?: never;
         /**
          * Partially update recording
-         * @description Owner and PBX Admin only. Every field is optional.
+         * @description Owner and PBX Admin only. Every field is optional. Same as PUT: API keys get 403 because `updated_by` records the user.
          */
         patch: operations["patchRecording"];
         trace?: never;
@@ -4766,7 +5280,7 @@ export type paths = {
         post?: never;
         /**
          * Delete ring group
-         * @description Owner and PBX Admin only. Refused with 409 when the ring group is still referenced (for example as a fallback or from an extension). The 409 body lists the references.
+         * @description Owner and PBX Admin only. Refused with 409 when the ring group is still referenced (for example as a fallback, from an extension, or as an auto-dialer campaign's routing destination). The 409 body lists the references.
          */
         delete: operations["deleteRingGroup"];
         options?: never;
@@ -4821,7 +5335,9 @@ export type paths = {
          *       with a non-empty session token (422 otherwise).
          *
          *     The returned `destination` embeds the target session's secret token and the
-         *     coaching policy. Dialing it triggers the `/voice/route` webhook, where
+         *     coaching policy. For an agent or member leg that OPBX originated for a caller (call
+         *     queue, simultaneous ring group), the token is that of the caller's session, so the
+         *     whole call is coached. Dialing it triggers the `/voice/route` webhook, where
          *     `CoachRoutingService` re-authorizes the request and emits `<Coach>` CXML — the
          *     real telephony-side gate. The token is only ever handed out per-request here;
          *     it is never included in the bulk active-calls list.
@@ -4879,6 +5395,12 @@ export type paths = {
          *     or `deleted` event in the last 24 hours. Calls are ordered by last update (newest
          *     first) and capped at 100. Not rate-limited.
          *
+         *     One row per call: the agent and member legs OPBX originates for a caller (a call queue
+         *     that rings agents in separate calls, a simultaneous ring group) are not listed on
+         *     their own while the caller's session is active; they belong to the caller's row. A
+         *     Supervisor sees the call when any of its legs is in scope (for example the answering
+         *     queue agent's extension).
+         *
          *     `meta` counts are computed over the returned (filtered, capped) list.
          */
         get: operations["getActiveSessions"];
@@ -4900,7 +5422,8 @@ export type paths = {
         /**
          * Get active calls statistics
          * @description Aggregates over the same active-call set as `GET /v1/session-updates/active` (same
-         *     30-minute window and Supervisor scope), without the 100-call cap or filters. Any role.
+         *     30-minute window, one row per call and Supervisor scope), without the 100-call cap or
+         *     filters. Any role.
          *     `total_active` also counts calls in `answer` status, which `by_status` does not list.
          */
         get: operations["getActiveSessionStats"];
@@ -5226,7 +5749,7 @@ export type paths = {
         /**
          * Get user embed token settings
          * @description Get the [Embedded Dialer](/opbx/modules/embedded-dialer) settings for a
-         *     user's embed token (icon position/color, last-used timestamp). Never
+         *     user's embed token (icon position/color, call transfer switch, last-used timestamp). Never
          *     returns the plaintext token — only the initial generate/regenerate
          *     response does.
          *
@@ -5245,8 +5768,9 @@ export type paths = {
         head?: never;
         /**
          * Update user embed token settings
-         * @description Update the floating launcher icon position and/or background color
-         *     for a user's embed token. Does not rotate the token value — use the
+         * @description Update the floating launcher icon position, background color and/or the
+         *     "Allow call transfer" switch (`allow_transfer`) for a user's embed token.
+         *     Only the fields sent change. Does not rotate the token value — use the
          *     `regenerate` endpoint for that.
          *
          *     Caller must be Owner or PBX Admin, in the same organization as the
@@ -5412,6 +5936,90 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v1/voicemail-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the voicemail messages you may hear
+         * @description Newest first, 50 per page. No filters and no sorting. An empty mailbox answers an empty
+         *     `data` array.
+         *
+         *     Permission: any signed-in user. The extension's user hears messages left for them. Owner
+         *     and PBX Admin also hear the messages of extensions with no user. Answers 403 to an
+         *     organization API key, to a platform manager operating as the organization and to a
+         *     disabled user; an Embedded Dialer token answers 401.
+         */
+        get: operations["listVoicemailMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voicemail-messages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one voicemail message
+         * @description Does not change the state. The link in the voicemail email uses it.
+         *
+         *     Permission: as for the list. A message that is unknown, deleted, unfinished, of another
+         *     organization or not yours answers one identical 404.
+         */
+        get: operations["getVoicemailMessage"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a voicemail message and its audio
+         * @description The message leaves the list at once. If the audio cannot be removed from storage now, the
+         *     answer is still 204 and the hourly clean-up tries again. Copies already sent by email are
+         *     not removed. A second delete answers 404.
+         *
+         *     Permission and 404: as for getting the message.
+         */
+        delete: operations["deleteVoicemailMessage"];
+        options?: never;
+        head?: never;
+        /**
+         * Mark a voicemail message as heard or new
+         * @description Permission and 404: as for getting the message.
+         */
+        patch: operations["updateVoicemailMessage"];
+        trace?: never;
+    };
+    "/v1/voicemail-messages/{id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Play a voicemail message
+         * @description Returns the whole audio and marks the message as heard. When the audio cannot be
+         *     returned, the state does not change. A `HEAD` request does not mark it.
+         *
+         *     Permission and 404: as for getting the message.
+         */
+        get: operations["getVoicemailMessageAudio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/webphone/calls-log": {
         parameters: {
             query?: never;
@@ -5464,6 +6072,128 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v1/webphone/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Extensions to suggest as transfer targets
+         * @description Active `user`-type extensions of the organization other than the signed-in user's own, ordered by
+         *     extension number. Used by the Web Phone's transfer field. Not available to API keys.
+         */
+        get: operations["getWebPhoneDirectory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webphone/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cloudonix session token of the Web Phone's call
+         * @description Returns the Cloudonix session token of the signed-in user's call, shown on the in-call screen.
+         *     The call must be proven the user's, as for a transfer. Answers 404 until Cloudonix has reported
+         *     the session (the Web Phone retries). Not available to API keys.
+         */
+        get: operations["getWebPhoneSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webphone/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Web Phone settings
+         * @description Stores the signed-in user's Web Phone settings in their extension's Cloudonix subscriber profile.
+         *     The current profile is read and the four keys (`webphone-auto-answer`, `webphone-keep-alive`,
+         *     `webphone-refresh-on-hangup`, `webphone-options-ping`) are merged in, because Cloudonix replaces the whole profile on update;
+         *     other profile keys are kept. API keys are refused.
+         */
+        put: operations["updateWebPhoneSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webphone/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Blind-transfer the Web Phone's call
+         * @description Moves the other party of the signed-in user's current call to `destination` (an extension or a
+         *     phone number) and drops the Web Phone's own leg. The call must be the user's: its live session
+         *     must carry the user's extension (its Cloudonix subscriber, or the extension as the dialled
+         *     destination). Destinations are routed as if dialled by the user's extension.
+         *
+         *     Available to any authenticated role with a `user`-type extension (not to API keys).
+         */
+        post: operations["transferWebPhoneCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webphone/transfer/attended": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attended-transfer the Web Phone's call
+         * @description Connects the other party of the signed-in user's call (`call_id`) with the party of a second
+         *     call the Web Phone placed to consult them (`consult_call_id`), and drops both of the Web
+         *     Phone's legs. Both calls must be the user's, as for a blind transfer, and the consult call must
+         *     be one the Web Phone placed.
+         *
+         *     The consult call is moved first: the target waits (polling `/callbacks/voice/attended-transfer-consult`)
+         *     until the other party arrives, and both meet in a two-party Cloudonix room. The other party is
+         *     then moved as a blind transfer would move it, to `/callbacks/voice/attended-transfer-caller`.
+         *     If the target stops waiting (hung up) before the other party arrives, the other party is sent
+         *     to the target as a blind transfer.
+         *
+         *     Available to any authenticated role with a `user`-type extension (not to API keys).
+         */
+        post: operations["attendedTransferWebPhoneCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/voice/amd-action": {
         parameters: {
             query?: never;
@@ -5476,16 +6206,22 @@ export type paths = {
         /**
          * AMD action handler
          * @description Receives the Answering Machine Detection result from the AMD worker and runs the
-         *     auto-dialer campaign's configured action for that result (`action_voicemail`,
-         *     `action_human` or `action_unknown`; empty means `HANGUP`). The action is never
-         *     taken from the request.
+         *     auto-dialer campaign's configured action for that result (`action_voicemail` or
+         *     `action_unknown`; empty means `HANGUP`). The action is never taken from the request.
+         *     A `human` result is recorded and never acted on.
          *
          *     - Stores `amd_result` and `amd_confidence` on the call session and writes an `amd`
          *       object (result, confidence, detectionTimeMs, reason, timestamp) to the Cloudonix
          *       session profile (best effort).
-         *     - `HANGUP`: disconnects the Cloudonix session; `status` is `error` when the
+         *     - `HANGUP`: disconnects the Cloudonix session at once; `status` is `error` when the
          *       disconnect fails.
-         *     - `CONTINUE`: nothing else happens.
+         *     - `CONTINUE` for `voicemail` with `beep: false`, or for `unknown`: nothing else happens.
+         *     - `CONTINUE` for `voicemail` with the beep heard: the call is sent to the campaign's
+         *       destination again, without answering machine detection. This happens at most once
+         *       per call; a repeated callback answers `reroute` and does nothing.
+         *
+         *     A callback for a call that has already ended records the result and answers 200
+         *     `{"status":"ok"}` with no `action`; nothing is sent to Cloudonix.
          *
          *     Authentication: `Authorization: Bearer <AMD_WORKER_API_TOKEN>`, checked in the
          *     controller (no route middleware). Not rate-limited.
@@ -5795,8 +6531,10 @@ export type paths = {
          * @description Call Detail Record webhook sent by Cloudonix after a call ends. Validated by
          *     `CdrRequest` and processed synchronously: stores the call detail record (a replay of
          *     an already stored CDR answers `CDR already recorded`), updates the call log
-         *     (recording URL, duration), records a final session status, and finalizes auto-dialer
-         *     and call queue calls. The AMD result in `session.profile.amd` is read for auto-dialer calls.
+         *     (recording URL, duration), records a final session status (and sends the call
+         *     notification, not on a replay), settles the call's AI assistant hand-offs for the AI Real
+         *     Time Monitor, and finalizes auto-dialer and call queue calls. The AMD result in
+         *     `session.profile.amd` is read for auto-dialer calls.
          *
          *     Authentication (`VerifyCloudonixSignature`): the organization comes from the payload's
          *     `domain` (or `owner.domain.name` / `owner.domain.uuid`); a missing domain answers 400
@@ -5891,7 +6629,8 @@ export type paths = {
          *
          *     - No matching call detail record: 200 `No matching call detail record found` (nothing
          *       is checked or written).
-         *     - `RecordingStatus` `absent`, or no recording URL: 200 `No recording to download`.
+         *     - `RecordingStatus` `absent`, or no recording URL: the CDR's recording is marked
+         *       `failed`; 200 `No recording to download`.
          *     - Otherwise the CDR's recording is marked `pending` (source URL and duration stored)
          *       and a download job is queued: 200 `Recording status processed`.
          *
@@ -6245,7 +6984,7 @@ export type components = {
              * @example business-hours
              * @enum {string}
              */
-            resource: "users" | "extensions" | "conference-rooms" | "ai-assistants" | "ai-assistant-providers" | "ring-groups" | "call-queues" | "queue-calls" | "ai-assistant-load-balancers" | "ivr-menus" | "business-hours" | "phone-numbers" | "outbound-whitelist" | "inbound-blacklist" | "call-detail-records" | "recordings" | "supervisors" | "auto-dialer-campaigns" | "distribution-lists" | "session-updates" | "call-notifications" | "dashboard" | "trunks";
+            resource: "users" | "extensions" | "conference-rooms" | "ai-assistants" | "ai-assistant-providers" | "ring-groups" | "call-queues" | "queue-calls" | "ai-assistant-load-balancers" | "ai-monitor" | "ivr-menus" | "business-hours" | "phone-numbers" | "outbound-whitelist" | "inbound-blacklist" | "call-detail-records" | "recordings" | "supervisors" | "auto-dialer-campaigns" | "distribution-lists" | "session-updates" | "call-notifications" | "dashboard" | "trunks";
         };
         /** @description Successful Auth0 callback authentication response */
         Auth0CallbackResponse: {
@@ -6365,11 +7104,6 @@ export type components = {
         };
         /** @description Auto Dialer Campaign for outbound calling with rate limiting and scheduling */
         AutoDialerCampaign: {
-            /**
-             * @description What to do when a human answers. With AMD on (any action set), an empty or null action means HANGUP at call time
-             * @enum {string|null}
-             */
-            action_human?: "HANGUP" | "CONTINUE" | null;
             /**
              * @description What to do when detection is inconclusive. With AMD on (any action set), an empty or null action means HANGUP at call time
              * @enum {string|null}
@@ -6549,12 +7283,12 @@ export type components = {
             /** @description Retry the destination when a voicemail was detected */
             retry_on_voicemail?: boolean;
             /**
-             * @description ID of the routing destination (AI assistant or load balancer)
+             * @description ID of the routing destination (AI assistant, AI load balancer, ring group or call queue); null for hangup
              * @example 5
              */
             routing_destination_id?: number | null;
             /**
-             * @description Label of the routing destination type (AI Assistant, AI Load Balancer, Hangup)
+             * @description Label of the routing destination type (AI Assistant, AI Load Balancer, Ring Group, Call Queue, Hang Up)
              * @example AI Assistant
              */
             routing_destination_label?: string;
@@ -6563,7 +7297,7 @@ export type components = {
              * @example ai_assistant
              * @enum {string}
              */
-            routing_destination_type: "ai_assistant" | "ai_load_balancer" | "hangup";
+            routing_destination_type: "ai_assistant" | "ai_load_balancer" | "ring_group" | "call_queue" | "hangup";
             /** @description Full schedule configuration with daily time ranges (in `timezone`). Calls are placed only while the current time falls inside an enabled day's range; an end_time of 24:00 means 23:59 */
             schedule?: {
                 friday?: {
@@ -6698,6 +7432,12 @@ export type components = {
              * @example 2024-01-15 12:00:00
              */
             updated_at?: string;
+            /**
+             * @description Call queue campaigns only: while no agent of the queue is available, the dialer places no new calls
+             * @default false
+             * @example false
+             */
+            wait_for_available_agents: boolean;
         };
         /** @description Business Hours Schedule */
         BusinessHoursSchedule: {
@@ -6783,7 +7523,7 @@ export type components = {
                 };
             };
         };
-        /** @description Business hours schedule create/update request. On create, `name`, `timezone`, `open_hours_action`, `closed_hours_action` and `schedule` are required, days that are not sent are stored as disabled, and `status` defaults to `active`. On update (PUT or PATCH) every field is optional: only the fields sent are validated and saved, and the others keep their stored values. */
+        /** @description Business hours schedule create/update request. On create, `name`, `timezone`, `open_hours_action` and `closed_hours_action` are required, days that are not sent (or a missing `schedule`) are stored as disabled, and `status` defaults to `active`. On update (PUT or PATCH) every field is optional: only the fields sent are validated and saved, and the others keep their stored values. */
         BusinessHoursScheduleInput: {
             closed_hours_action?: components["schemas"]["$defs-Action"];
             /** @description Date exceptions. When two exceptions share a date only the first is kept. On update, a sent `exceptions` (also `[]` or null) replaces every exception; when omitted the stored exceptions are kept. `closed` exceptions must not have time ranges; `special_hours` exceptions need at least one. */
@@ -6868,6 +7608,24 @@ export type components = {
             /** Format: date-time */
             call_end_time?: string | null;
             call_id?: string | null;
+            /** @description The call placed through `POST /v1/call-originations` that this CDR belongs to. Null for any other call. Present on the list and the single record. */
+            call_origination?: {
+                api_key_id?: number | null;
+                destination?: {
+                    number?: string;
+                    /** @enum {string} */
+                    type?: "extension" | "external" | "own_did";
+                };
+                /** Format: uuid */
+                id?: string;
+                origin?: {
+                    number?: string;
+                    /** @enum {string} */
+                    type?: "extension" | "external" | "own_did";
+                };
+                /** @description See `outcome` of the call origination */
+                outcome?: string | null;
+            } | null;
             /** Format: date-time */
             call_start_time?: string | null;
             /** Format: date-time */
@@ -6891,7 +7649,7 @@ export type components = {
             organization_id: number;
             /** @description Null when zero or unset (as are `approx_cost`, `sell_cost` and `amd_confidence`) */
             rated_cost?: number | null;
-            /** @description Complete raw CDR; only with `include=raw_cdr` */
+            /** @description Raw CDR as received; only with `include=raw_cdr`. `session.profile.raw-recordings`, `session.profile.recordings` and `session.profile.app-call-data` are removed before a record is stored. */
             raw_cdr?: {
                 [key: string]: unknown;
             } | null;
@@ -6912,6 +7670,8 @@ export type components = {
             /** @description Name of the user of the extension matched by `subscriber`, or `Unassigned User` (always for archived rows) */
             user_full_name?: string;
             vapp_server?: string | null;
+            /** @description True when the call was sent to voicemail, whether or not a message was left */
+            went_to_voicemail?: boolean;
         };
         /**
          * @description Cloudonix call-initiated webhook payload, validated by `CallInitiatedRequest`. The
@@ -7038,6 +7798,91 @@ export type components = {
              * @description Public http(s) URL; internal network addresses are rejected
              */
             webhook_url?: string;
+        };
+        /** @description A call placed through the API, with its current state. */
+        CallOrigination: {
+            /**
+             * Format: date-time
+             * @description When the origin answered
+             */
+            answered_at: string | null;
+            /**
+             * @description The API key that placed the call. Null once that key is deleted.
+             * @example 12
+             */
+            api_key_id: number | null;
+            /**
+             * Format: date-time
+             * @example 2026-12-16T10:00:00+00:00
+             */
+            created_at: string;
+            destination: components["schemas"]["Party"];
+            /** Format: date-time */
+            ended_at: string | null;
+            /**
+             * Format: uuid
+             * @description Call identifier. The call's CDR carries it as `call_origination.id`.
+             * @example 3f0c8d52-6f0e-4d8e-9a53-0b9f6c1a2e47
+             */
+            id: string;
+            origin: components["schemas"]["Party"];
+            /**
+             * @description Null until `status` is `ended` or `failed`.
+             *     With `ended`: `answered`, `no_answer`, `busy`, `failed` (the provider reported that the origin call failed),
+             *     or `destination_not_allowed`, `destination_blocked` or `outbound_route_misconfigured` when the destination
+             *     was refused at the moment the origin answered (it was not dialed).
+             *     A call can also end as `ended` with `cancelled` (the API key, its permissions, the organization, the voice
+             *     settings or an extension of the call no longer held when the origin answered) or `internal_error` (an
+             *     error in OPBX while the destination was being connected).
+             *     With `failed`: `destination_not_allowed` (no active outbound rule allows the number),
+             *     `destination_blocked` (the number is on the inbound blacklist), `outbound_route_misconfigured` (the rule has
+             *     no trunk), `origin_not_allowed` and `origin_blocked` (the same checks for an external origin),
+             *     `cancelled` (the API key, its permissions, the organization, the origin extension or the voice settings no
+             *     longer held when the call was placed), `provider_error` (the voice provider refused the call),
+             *     `internal_error` (an error in OPBX before the provider was called; try again with a new `Idempotency-Key`),
+             *     `expired` (not started within `CALL_ORIGINATION_MAX_QUEUE_SECONDS`).
+             * @example null
+             * @enum {string|null}
+             */
+            outcome: "answered" | "no_answer" | "busy" | "failed" | "provider_error" | "internal_error" | "cancelled" | "expired" | "destination_not_allowed" | "destination_blocked" | "outbound_route_misconfigured" | "origin_not_allowed" | "origin_blocked" | null;
+            /**
+             * @description `queued`: accepted and waiting to be placed (at most `CALL_ORIGINATION_MAX_QUEUE_SECONDS` plus 60 seconds).
+             *     `placing`: the numbers are being checked and the origin leg is requested. A call still `placing` about
+             *     2 minutes after `created_at` (longer if the operator raised `CALL_ORIGINATION_MAX_QUEUE_SECONDS`) has an
+             *     unknown provider outcome.
+             *     `origin_ringing`: the provider accepted the origin leg.
+             *     `connected`: the origin answered and the destination is being routed.
+             *     `ended`: the call is over.
+             *     `failed`: no leg was placed; `outcome` says why.
+             *     `ended` and `failed` are final.
+             * @example queued
+             * @enum {string}
+             */
+            status: "queued" | "placing" | "origin_ringing" | "connected" | "ended" | "failed";
+            $defs: {
+                Party: {
+                    /** @example 101 */
+                    number: string;
+                    /**
+                     * @description `own_did` is an active phone number (DID) of the organization used as the destination.
+                     * @enum {string}
+                     */
+                    type: "extension" | "external" | "own_did";
+                };
+            };
+        };
+        /** @description The two ends of the call to place. Each value is an extension number of the organization or an E.164 number. */
+        CallOriginationInput: {
+            /**
+             * @description Extension number of the organization (any type), or an E.164 number. It is dialed after the origin answers.
+             * @example +12025550102
+             */
+            destination: string;
+            /**
+             * @description Extension number of the organization, or an E.164 number. The origin is called first.
+             * @example 101
+             */
+            origin: string;
         };
         /** @description Call queue (ACD) with agent management and statistics */
         CallQueue: {
@@ -7473,13 +8318,13 @@ export type components = {
         CxmlResponse: {
             /** @description Root CXML response element */
             Response?: {
-                /** @description Supervisor call coaching on a session token (`policy` listen/whisper/barge, `finishOnKey`, `whisperDirection`, `spyDirection`; callee is spelled `calee`) */
+                /** @description Supervisor call coaching on a session token (`policy` listen/whisper/barge, `finishOnKey`, `whisperDirection`, `spyDirection` as `caller`/`callee`/`both`) */
                 Coach?: Record<string, never>;
                 /** @description `<Connect><Stream url name><Parameter name value/></Stream></Connect>` WebSocket stream (AI assistants), optionally with `action` */
                 Connect?: Record<string, never>;
                 /**
                  * @description Dial verb. Attributes used: `action`, `timeout`, `callerId`, `callerName`,
-                 *     `trunks`, `record`, `recordingStatusCallback`. Children: `<Number>`, `<Sip>`,
+                 *     `trunks`, `record`, `recordingStatusCallback`, `timeLimit`. Children: `<Number>`, `<Sip>`,
                  *     `<Service provider="...">` (AI assistant, with optional `<Header name value>`)
                  *     or `<Conference>` (`startConferenceOnEnter`, `endConferenceOnExit`, `beep`,
                  *     `muted`, `maxParticipants`, `holdMusic`, `waitUrl`, ...).
@@ -7584,6 +8429,11 @@ export type components = {
              * @example Sales Leads Q1
              */
             name: string;
+            /**
+             * @description Name of the last uploaded file (null until a file is uploaded)
+             * @example leads.csv
+             */
+            original_filename?: string | null;
             /** @description The list this "(Part N)" list was split from. Present in the show response only. */
             parent_list?: {
                 /** @example 1 */
@@ -7657,6 +8507,13 @@ export type components = {
                 id?: number;
                 /** @example Previous Campaign */
                 name?: string;
+                /**
+                 * @example completed
+                 * @enum {string}
+                 */
+                status?: "draft" | "active" | "paused" | "completed" | "archived";
+                /** @example Completed */
+                status_label?: string;
             } | null;
             /**
              * @description ID of the campaign that used this list
@@ -7671,6 +8528,11 @@ export type components = {
         };
         /** @description A user's Embedded Dialer authentication token. Maps to exactly one user and is stored hashed — the plaintext value is only ever returned once, at generate/regenerate time. Used to authenticate the embedded widget's runtime API (`/v1/embed/*`) via `Authorization: Bearer <token>`. */
         EmbedToken: {
+            /**
+             * @description Whether the widget may blind-transfer calls (`POST /v1/embed/transfer` and `GET /v1/embed/directory`; otherwise 403). Default `false`.
+             * @example false
+             */
+            allow_transfer: boolean;
             /**
              * @description Hex color for the floating launcher. Defaults to `#007acc`.
              * @example #007acc
@@ -7803,7 +8665,7 @@ export type components = {
              * @example user
              * @enum {string}
              */
-            type: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+            type: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
             /** Format: date-time */
             readonly updated_at?: string;
             /** @description Assigned user (present when loaded) */
@@ -7814,7 +8676,7 @@ export type components = {
              */
             user_id?: number | null;
             /**
-             * @description Whether voicemail is enabled (USER type only)
+             * @description Whether unanswered calls to the extension go to voicemail (`user` type only). Cleared, with `user_id`, when the type changes away from `user`.
              * @example true
              */
             voicemail_enabled?: boolean;
@@ -7886,8 +8748,8 @@ export type components = {
             /** @description Menu options (ordered by priority in list responses). Omitted from list responses requested with per_page=100 (dropdown mode). */
             options?: {
                 description?: string | null;
-                /** @description Target ID (0 for `unavailable`) */
-                destination_id?: number;
+                /** @description Target ID (null for `hangup`, 0 for `unavailable`) */
+                destination_id?: number | null;
                 /** @enum {string} */
                 destination_type?: "extension" | "ring_group" | "conference_room" | "ivr_menu" | "ai_assistant" | "ai_load_balancer" | "business_hours" | "call_queue" | "hangup" | "unavailable";
                 id?: number;
@@ -7934,13 +8796,13 @@ export type components = {
             name: string;
             options: {
                 description?: string | null;
-                /** @description Required. ID of a destination of that type in this organization; for `unavailable` it may be omitted and is stored as 0 */
+                /** @description ID of a destination of that type in this organization. Required except for `hangup` (omit it; stored as null) and `unavailable` (stored as 0) */
                 destination_id?: number | string | null;
                 /**
                  * @description `unavailable` is rejected on create (422) and accepted on update
                  * @enum {string}
                  */
-                destination_type: "extension" | "ring_group" | "conference_room" | "ivr_menu" | "ai_assistant" | "ai_load_balancer" | "business_hours" | "call_queue" | "unavailable";
+                destination_type: "extension" | "ring_group" | "conference_room" | "ivr_menu" | "ai_assistant" | "ai_load_balancer" | "business_hours" | "call_queue" | "hangup" | "unavailable";
                 /** @description Digits the caller presses. Must differ between the options of a menu; a repeated value is a 422 on `options.N.input_digits` ("Each menu option must use a different key.") */
                 input_digits: string;
                 priority: number;
@@ -7988,6 +8850,8 @@ export type components = {
             /** @enum {string} */
             status?: "pending" | "dialing" | "connected" | "failed" | "completed" | "invalid";
             status_label?: string;
+            /** @description Cumulative call duration in seconds across all attempts */
+            total_duration?: number;
             /** @description Y-m-d H:i:s */
             updated_at?: string;
         };
@@ -8335,7 +9199,7 @@ export type components = {
                  */
                 progress_percentage?: number;
                 /**
-                 * @description Label of the routing destination type (AI Assistant, AI Load Balancer or Hangup)
+                 * @description Label of the routing destination type (AI Assistant, AI Load Balancer, Ring Group, Call Queue or Hang Up)
                  * @example AI Assistant
                  */
                 routing_destination_label?: string;
@@ -8344,7 +9208,7 @@ export type components = {
                  * @example ai_assistant
                  * @enum {string}
                  */
-                routing_destination_type?: "ai_assistant" | "ai_load_balancer" | "hangup";
+                routing_destination_type?: "ai_assistant" | "ai_load_balancer" | "ring_group" | "call_queue" | "hangup";
                 /**
                  * Format: date
                  * @description Campaign start date
@@ -8615,6 +9479,15 @@ export type components = {
              */
             total: number;
         };
+        Party: {
+            /** @example 101 */
+            number: string;
+            /**
+             * @description `own_did` is an active phone number (DID) of the organization used as the destination.
+             * @enum {string}
+             */
+            type: "extension" | "external" | "own_did";
+        };
         /** @description Phone Number (DID) */
         PhoneNumber: {
             /** @description Routing target when routing_type is `ai_assistant` */
@@ -8816,6 +9689,7 @@ export type components = {
             /** Format: date-time */
             entered_at?: string;
             from_number?: string | null;
+            /** @description Talk time with the agent. When the agent blind-transferred the call from the Web Phone, it ends at the transfer and the row is closed as `answered` by that agent. */
             handling_seconds?: number | null;
             /** @example 1024 */
             readonly id?: number;
@@ -8950,8 +9824,8 @@ export type components = {
          */
         ResourceReference: {
             /**
-             * @description Human-readable context of the reference (for example the routing slot or field that points at the resource).
-             * @example option 1
+             * @description Where the reference sits, for example `fallback`, `member`, `menu option`, `failover`, `routing target`, `extension destination`, `open hours action`, `default caller ID` or `caller ID pool`.
+             * @example menu option
              */
             detail: string;
             /**
@@ -9102,6 +9976,27 @@ export type components = {
              * @example 30
              */
             timeout?: number;
+        };
+        /**
+         * SaveWarning
+         * @description A non-blocking notice returned with a successful save. The resource is saved; the warning tells the caller about a setting that will not take effect as configured. It is returned only to callers who may read the outbound whitelist.
+         */
+        SaveWarning: {
+            /**
+             * @description Machine-readable warning code. `forward_target_not_whitelisted`: no active outbound whitelist rule matches the forward target, so calls will not be forwarded to it.
+             * @example forward_target_not_whitelisted
+             */
+            code: string;
+            /**
+             * @description The request field the warning is about
+             * @example configuration.forward_to
+             */
+            field: string;
+            /**
+             * @description Human-readable explanation
+             * @example No active outbound whitelist rule matches this number, so calls will not be forwarded to it. Add a rule on the Outbound Whitelist page.
+             */
+            message: string;
         };
         schema: {
             /** @description Set by the authentication middleware to the matched organization; a value sent by the caller is overwritten. The tenant is never taken from the queue context. */
@@ -9466,6 +10361,31 @@ export type components = {
              */
             message: string;
         };
+        /**
+         * VoicemailMessage
+         * @description A voicemail message
+         */
+        VoicemailMessage: {
+            /** @description False when every download attempt failed */
+            audio_available: boolean;
+            /** @description Null when the caller hid the number */
+            caller_number: string | null;
+            duration_seconds: number;
+            extension: {
+                extension_number: string;
+                /** @description False when nobody is assigned, or the extension is no longer a user extension */
+                has_user: boolean;
+                id: number;
+            };
+            id: number;
+            /**
+             * Format: date-time
+             * @description When the caller was sent to voicemail
+             */
+            received_at: string;
+            /** @enum {string} */
+            state: "new" | "heard";
+        };
     };
     responses: {
         /** @description Queue statistics */
@@ -9570,7 +10490,7 @@ export type components = {
                 /**
                  * @example {
                  *       "error": "Cannot delete IVR menu",
-                 *       "message": "This IVR menu is still used by: ring group \"Sales\" (fallback); extension \"1001\" (no-answer destination). Remove these references first.",
+                 *       "message": "This IVR menu is still used by: ring group \"Sales\" (fallback); extension \"1001\" (extension destination). Remove these references first.",
                  *       "references": [
                  *         {
                  *           "type": "ring_group",
@@ -9582,7 +10502,7 @@ export type components = {
                  *           "type": "extension",
                  *           "id": 12,
                  *           "name": "1001",
-                 *           "detail": "no-answer destination"
+                 *           "detail": "extension destination"
                  *         }
                  *       ]
                  *     }
@@ -9721,6 +10641,35 @@ export type components = {
                 "application/json": components["schemas"]["ValidationError"];
             };
         };
+        /** @description The message */
+        VoicemailMessage: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    data: components["schemas"]["VoicemailMessage"];
+                };
+            };
+        };
+        /** @description Unknown, deleted, unfinished, foreign or not yours. Always the same body. */
+        VoicemailMessageNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "voicemail_message_not_found",
+                 *         "message": "This message is not available.",
+                 *         "details": null
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /** @description Use the warm archive (CDRs older than 6 months and up to 12 months) instead of the live table. Honoured only for requests authenticated with an organisation API key; ignored for session (browser) users, including organisation owners. Archived rows have no extension user. CDRs older than the warm period are stored as files and are not available through the API. */
@@ -9767,6 +10716,8 @@ export type components = {
          * @example 456
          */
         UserId: number;
+        /** @description Voicemail message ID */
+        VoicemailMessageId: number;
     };
     requestBodies: never;
     headers: {
@@ -9811,7 +10762,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Set by the authentication middleware to the matched organization; a value sent by the caller is overwritten */
+                    /** @description Set by the authentication middleware to the matched organization; a value sent by the caller (body or query string) is overwritten */
                     _organization_id?: number | null;
                     /**
                      * @description Call identifier (falls back to the X-Cx-Session header, SessionData.callSid, Session or session)
@@ -9866,6 +10817,172 @@ export interface operations {
             };
             /** @description Missing or invalid Bearer token, unknown domain, or no `domain_requests_api_key` configured (CXML) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    attendedTransferCaller: {
+        parameters: {
+            query: {
+                /** @description Base64-encoded JSON context (`organization_id`, `transfer`, `party` = `caller`, `from` = the transferring extension number, `to` = the target, `category` = recording category, `exp`) */
+                sd: string;
+                /** @description HMAC-SHA256 of `attended-transfer:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML joining the room, or a `<Redirect>` to the blind transfer; `<Hangup/>` when the signature is invalid, expired or for the other party */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    attendedTransferConsult: {
+        parameters: {
+            query: {
+                /** @description Base64-encoded JSON context (`organization_id`, `transfer` = the transfer ID, `party` = `consult`, `check`, `exp`) */
+                sd: string;
+                /** @description HMAC-SHA256 of `attended-transfer:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML as described; `<Hangup/>` when the signature is invalid, expired or for the other party */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    campaignRerouteGet: {
+        parameters: {
+            query: {
+                /** @description Session token of the call, sent by Cloudonix (query or form field) */
+                CallSid: string;
+                /** @description Unix time the signature expires */
+                expires: number;
+                /** @description ID of the auto-dialer call session */
+                session: number;
+                /** @description Laravel URL signature (HMAC-SHA256 with `APP_KEY`) */
+                signature: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML of the campaign destination, or `<Hangup/>` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    campaignReroutePost: {
+        parameters: {
+            query: {
+                /** @description Session token of the call, sent by Cloudonix (query or form field) */
+                CallSid: string;
+                /** @description Unix time the signature expires */
+                expires: number;
+                /** @description ID of the auto-dialer call session */
+                session: number;
+                /** @description Laravel URL signature (HMAC-SHA256 with `APP_KEY`) */
+                signature: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML of the campaign destination, or `<Hangup/>` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    campaignRouteGet: {
+        parameters: {
+            query: {
+                /** @description ID of the ring group or call queue */
+                destination_id: number;
+                /** @description Unix time the signature expires */
+                expires: number;
+                organization_id: number;
+                /** @description Laravel URL signature (HMAC-SHA256 with `APP_KEY`) */
+                signature: string;
+                type: "ring_group" | "call_queue";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML of the ring group or call queue routing; `<Hangup/>` when the signature is invalid or expired, or the destination is not found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    campaignRoutePost: {
+        parameters: {
+            query: {
+                /** @description ID of the ring group or call queue */
+                destination_id: number;
+                /** @description Unix time the signature expires */
+                expires: number;
+                organization_id: number;
+                /** @description Laravel URL signature (HMAC-SHA256 with `APP_KEY`) */
+                signature: string;
+                type: "ring_group" | "call_queue";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML of the ring group or call queue routing; `<Hangup/>` when the signature is invalid or expired, or the destination is not found */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9977,6 +11094,56 @@ export interface operations {
         parameters: {
             query: {
                 /** @description Base64-encoded JSON context (`call_queue_id`, `call_id`, `organization_id`, `exp`, `agent_user_id`) */
+                sd: string;
+                /** @description HMAC-SHA256 of the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML instructions (`<Hangup/>` when the signature is invalid or expired, or the call is no longer waiting) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    queueAgentJoinGet: {
+        parameters: {
+            query: {
+                /** @description Base64-encoded JSON context (`call_queue_id`, `call_id`, `organization_id`, `exp`, `agent_user_id`, `check`) */
+                sd: string;
+                /** @description HMAC-SHA256 of the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML instructions (`<Hangup/>` when the signature is invalid or expired, or the call is no longer waiting) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    queueAgentJoinPost: {
+        parameters: {
+            query: {
+                /** @description Base64-encoded JSON context (`call_queue_id`, `call_id`, `organization_id`, `exp`, `agent_user_id`, `check`) */
                 sd: string;
                 /** @description HMAC-SHA256 of the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
                 sig: string;
@@ -10407,6 +11574,149 @@ export interface operations {
             };
         };
     };
+    callTransferGet: {
+        parameters: {
+            query: {
+                /** @description Base64-encoded JSON context (`organization_id`, `from` = the transferring extension number, `to` = the transfer destination, `exp`) */
+                sd: string;
+                /** @description HMAC-SHA256 of `transfer:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML routing the destination; `<Hangup/>` when the signature is invalid or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    callTransferPost: {
+        parameters: {
+            query: {
+                /** @description Base64-encoded JSON context (`organization_id`, `from` = the transferring extension number, `to` = the transfer destination, `exp`) */
+                sd: string;
+                /** @description HMAC-SHA256 of `transfer:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML routing the destination; `<Hangup/>` when the signature is invalid or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    callTransferResult: {
+        parameters: {
+            query: {
+                /** @description Base64-encoded JSON context (`organization_id`, `from` = the transferring extension number, `returned` = whether the transferring extension was already rung, `exp`) */
+                sd: string;
+                /** @description HMAC-SHA256 of `transfer-result:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @description Result of the Dial. `CallStatus` is read when it is missing. */
+                    DialCallStatus?: string;
+                    /** @description Seconds of media. When sent, it decides alone whether the call was answered (more than 0). */
+                    DialMediaDuration?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description CXML as described; `<Hangup/>` when the signature is invalid or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    voicemailDialResult: {
+        parameters: {
+            query: {
+                /** @description Signed context */
+                sd: string;
+                /** @description Signature of `sd` */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML; `<Hangup/>` when the signature is invalid or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    voicemailRecorded: {
+        parameters: {
+            query: {
+                /** @description Signed context */
+                sd: string;
+                /** @description Signature of `sd` */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `<Hangup/>` CXML, also when the signature is invalid or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+            /** @description A wrong Bearer token was sent; `<Hangup/>` CXML */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
     publicHealthCheck: {
         parameters: {
             query?: never;
@@ -10549,31 +11859,31 @@ export interface operations {
                     "audio/wav": string;
                 };
             };
-            /** @description Missing or invalid signature (`Forbidden`) or URL expired (`URL expired`), as plain text */
+            /** @description Missing or invalid signature, or a path that is not a stored recording (`Forbidden`), or URL expired (`URL expired`), as a short text body */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": string;
+                    "text/html": string;
                 };
             };
-            /** @description File not found in either location (`{error: File not found}`) */
+            /** @description File not found in either location (text body `File not found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "text/html": string;
                 };
             };
-            /** @description Unexpected error (plain text `Internal server error`) */
+            /** @description Unexpected error (text body `Internal server error`) */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": string;
+                    "text/html": string;
                 };
             };
         };
@@ -11265,6 +12575,102 @@ export interface operations {
             422: components["responses"]["ValidationError"];
         };
     };
+    getAiMonitor: {
+        parameters: {
+            query?: {
+                /** @description Time frame in minutes. */
+                minutes?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Monitor figures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            assistants?: {
+                                /** @description Calls with the assistant now */
+                                active?: number;
+                                ai_minutes?: number;
+                                answered?: number;
+                                /** @description Average talk time of answered calls */
+                                avg_duration_seconds?: number | null;
+                                calls?: number;
+                                failed?: number;
+                                id?: number;
+                                /**
+                                 * Format: date-time
+                                 * @description Most recent call, also outside the window
+                                 */
+                                last_call_at?: string | null;
+                                /** @example Sales Bot */
+                                name?: string;
+                                /** @example openai */
+                                provider?: string | null;
+                                /** @description Calls per point, oldest first (12 points) */
+                                series?: number[];
+                                /** @example active */
+                                status?: string | null;
+                                /**
+                                 * @description answered / (answered + failed), percent; null when no call finished
+                                 * @example 96.5
+                                 */
+                                success_rate?: number | null;
+                            }[];
+                            /**
+                             * @description Width of one series point
+                             * @example 300
+                             */
+                            bucket_seconds?: number;
+                            /** Format: date-time */
+                            generated_at?: string;
+                            load_balancers?: {
+                                active?: number;
+                                /** @description Distinct calls */
+                                calls?: number;
+                                /** @description Times a failed member handed the call to the next one */
+                                failovers?: number;
+                                /** @description Calls that ended in the load balancer's fallback */
+                                fell_back?: number;
+                                /** @description Calls an AI assistant kept (did not fall back), percent */
+                                handled_rate?: number | null;
+                                id?: number;
+                                members?: {
+                                    active?: boolean;
+                                    /** @description Percent of the load balancer's attempts */
+                                    actual_share?: number | null;
+                                    ai_assistant_id?: number;
+                                    calls?: number;
+                                    /** @description From weights (percentage) or equal (round robin); null for priority and inactive members */
+                                    configured_share?: number | null;
+                                    name?: string | null;
+                                    priority?: number | null;
+                                }[];
+                                /** @example Main AI Pool */
+                                name?: string;
+                                series?: number[];
+                                status?: string | null;
+                                /** @enum {string} */
+                                strategy?: "round_robin" | "priority" | "percentage";
+                            }[];
+                            /** @example 60 */
+                            window_minutes?: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     listApiKeys: {
         parameters: {
             query?: never;
@@ -11483,6 +12889,7 @@ export interface operations {
                          *       "call-queues",
                          *       "queue-calls",
                          *       "ai-assistant-load-balancers",
+                         *       "ai-monitor",
                          *       "ivr-menus",
                          *       "business-hours",
                          *       "phone-numbers",
@@ -12326,11 +13733,6 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description What to do when a human answers. With AMD on (any action set), an empty or null action means HANGUP at call time
-                     * @enum {string|null}
-                     */
-                    action_human?: "HANGUP" | "CONTINUE" | null;
-                    /**
                      * @description What to do when detection is inconclusive. With AMD on (any action set), an empty or null action means HANGUP at call time
                      * @enum {string|null}
                      */
@@ -12441,7 +13843,7 @@ export interface operations {
                      */
                     retry_on_voicemail?: boolean;
                     /**
-                     * @description ID of the AI assistant or AI load balancer (in your organization) matching routing_destination_type. Required unless routing_destination_type is `hangup`.
+                     * @description ID of the AI assistant, AI load balancer, ring group or call queue (in your organization) matching routing_destination_type. Required unless routing_destination_type is `hangup`.
                      * @example 5
                      */
                     routing_destination_id?: number | null;
@@ -12450,7 +13852,7 @@ export interface operations {
                      * @example ai_assistant
                      * @enum {string}
                      */
-                    routing_destination_type: "ai_assistant" | "ai_load_balancer" | "hangup";
+                    routing_destination_type: "ai_assistant" | "ai_load_balancer" | "ring_group" | "call_queue" | "hangup";
                     /** @description Weekly calling windows, in `timezone`. All seven days are required. */
                     schedule: {
                         friday: {
@@ -12570,6 +13972,12 @@ export interface operations {
                      * @example America/New_York
                      */
                     timezone: string;
+                    /**
+                     * @description Call queue campaigns only: while no agent of the queue is available, the dialer places no new calls
+                     * @default false
+                     * @example false
+                     */
+                    wait_for_available_agents?: boolean;
                 };
             };
         };
@@ -12639,11 +14047,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /**
-                     * @description What to do when a human answers. With AMD on (any action set), an empty or null action means HANGUP at call time
-                     * @enum {string|null}
-                     */
-                    action_human?: "HANGUP" | "CONTINUE" | null;
                     /**
                      * @description What to do when detection is inconclusive. With AMD on (any action set), an empty or null action means HANGUP at call time
                      * @enum {string|null}
@@ -12742,7 +14145,7 @@ export interface operations {
                     /** @description Retry the destination when a voicemail was detected */
                     retry_on_voicemail?: boolean;
                     /**
-                     * @description ID of the AI assistant or AI load balancer (in your organization) matching routing_destination_type (or the campaign's current type when not sent). When sent, it must not be null unless routing_destination_type in the same request is `hangup`.
+                     * @description ID of the AI assistant, AI load balancer, ring group or call queue (in your organization) matching routing_destination_type (or the campaign's current type when not sent). When sent, it must not be null unless routing_destination_type in the same request is `hangup`.
                      * @example 5
                      */
                     routing_destination_id?: number | null;
@@ -12751,7 +14154,7 @@ export interface operations {
                      * @example ai_assistant
                      * @enum {string}
                      */
-                    routing_destination_type?: "ai_assistant" | "ai_load_balancer" | "hangup";
+                    routing_destination_type?: "ai_assistant" | "ai_load_balancer" | "ring_group" | "call_queue" | "hangup";
                     /** @description Weekly calling windows, in `timezone`. Replaces the stored schedule (days left out are no longer scheduled) and recomputes the legacy days_active / start_time / end_time. */
                     schedule?: {
                         friday?: {
@@ -12871,6 +14274,12 @@ export interface operations {
                      * @example America/New_York
                      */
                     timezone?: string;
+                    /**
+                     * @description Call queue campaigns only: while no agent of the queue is available, the dialer places no new calls
+                     * @default false
+                     * @example false
+                     */
+                    wait_for_available_agents?: boolean;
                 };
             };
         };
@@ -12957,11 +14366,6 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description What to do when a human answers. With AMD on (any action set), an empty or null action means HANGUP at call time
-                     * @enum {string|null}
-                     */
-                    action_human?: "HANGUP" | "CONTINUE" | null;
-                    /**
                      * @description What to do when detection is inconclusive. With AMD on (any action set), an empty or null action means HANGUP at call time
                      * @enum {string|null}
                      */
@@ -13059,7 +14463,7 @@ export interface operations {
                     /** @description Retry the destination when a voicemail was detected */
                     retry_on_voicemail?: boolean;
                     /**
-                     * @description ID of the AI assistant or AI load balancer (in your organization) matching routing_destination_type (or the campaign's current type when not sent). When sent, it must not be null unless routing_destination_type in the same request is `hangup`.
+                     * @description ID of the AI assistant, AI load balancer, ring group or call queue (in your organization) matching routing_destination_type (or the campaign's current type when not sent). When sent, it must not be null unless routing_destination_type in the same request is `hangup`.
                      * @example 5
                      */
                     routing_destination_id?: number | null;
@@ -13068,7 +14472,7 @@ export interface operations {
                      * @example ai_assistant
                      * @enum {string}
                      */
-                    routing_destination_type?: "ai_assistant" | "ai_load_balancer" | "hangup";
+                    routing_destination_type?: "ai_assistant" | "ai_load_balancer" | "ring_group" | "call_queue" | "hangup";
                     /** @description Weekly calling windows, in `timezone`. Replaces the stored schedule (days left out are no longer scheduled) and recomputes the legacy days_active / start_time / end_time. */
                     schedule?: {
                         friday?: {
@@ -13188,6 +14592,12 @@ export interface operations {
                      * @example America/New_York
                      */
                     timezone?: string;
+                    /**
+                     * @description Call queue campaigns only: while no agent of the queue is available, the dialer places no new calls
+                     * @default false
+                     * @example false
+                     */
+                    wait_for_available_agents?: boolean;
                 };
             };
         };
@@ -13514,6 +14924,11 @@ export interface operations {
                                  * @enum {string}
                                  */
                                 status?: "pending" | "dialing" | "connected" | "failed" | "completed" | "invalid";
+                                /**
+                                 * @description Cumulative seconds across all attempts
+                                 * @example 0
+                                 */
+                                total_duration?: number;
                                 /**
                                  * Format: date-time
                                  * @example 2024-01-10T08:00:00.000000Z
@@ -15027,7 +16442,7 @@ export interface operations {
                     "application/json": components["schemas"]["ValidationError"] | components["schemas"]["Error"];
                 };
             };
-            /** @description Processing could not be started */
+            /** @description Processing could not be started. A user whose role may not upload (Reporter) also gets 500 here (`Failed to process upload: This action is unauthorized.`), not 403. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -15735,6 +17150,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description `extension_destination_match` is not `all` or `any` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
         };
     };
     getCallDetailRecord: {
@@ -15843,6 +17267,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description `extension_destination_match` is not `all` or `any` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
         };
     };
     getCdrStatistics: {
@@ -15889,6 +17322,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description `extension_destination_match` is not `all` or `any` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
         };
     };
     getNotificationLogs: {
@@ -16218,6 +17660,219 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    createCallOrigination: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Client-chosen key, unique per intended call. The same key with the same body within 24 hours (by default)
+                 *     returns the same call and places no new call. With a different body it answers 409.
+                 *     Keys belong to the API key. Only a 202 is stored. A refused request is processed again on retry.
+                 * @example crm-7f3c2a10-click-1
+                 */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallOriginationInput"];
+            };
+        };
+        responses: {
+            /**
+             * @description Accepted for placement (`status` is `queued`, or a later state when the call was already placed).
+             *     A replay of an earlier request returns the same call (same `data.id`) in its current state.
+             */
+            202: {
+                headers: {
+                    /** @description Present and `true` only on a replayed response */
+                    "Idempotent-Replayed"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": "3f0c8d52-6f0e-4d8e-9a53-0b9f6c1a2e47",
+                     *         "status": "queued",
+                     *         "outcome": null,
+                     *         "origin": {
+                     *           "type": "extension",
+                     *           "number": "101"
+                     *         },
+                     *         "destination": {
+                     *           "type": "external",
+                     *           "number": "+12025550102"
+                     *         },
+                     *         "api_key_id": 12,
+                     *         "created_at": "2026-12-16T10:00:00+00:00",
+                     *         "answered_at": null,
+                     *         "ended_at": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        data: components["schemas"]["CallOrigination"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /**
+             * @description Forbidden. `api_key_required` (the credential is not an API key) or `external_origin_not_permitted`
+             *     (external origin without `call-originations-external`). An API key without the `call-originations`
+             *     write permission, or a suspended organization, answers `{"message": "..."}` only.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /** @enum {string} */
+                            code: "api_key_required" | "external_origin_not_permitted" | "unknown_extension" | "invalid_number" | "same_origin_and_destination" | "voice_not_configured" | "origin_not_allowed" | "origin_blocked" | "outbound_route_misconfigured" | "idempotency_key_reused" | "service_busy";
+                            /** @description `{"field": "origin"}` or `{"field": "destination"}` when one field is the cause; otherwise null */
+                            details: Record<string, never> | null;
+                            message: string;
+                        };
+                    } | components["schemas"]["Error"];
+                };
+            };
+            /** @description The `Idempotency-Key` was already used with a different body. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "idempotency_key_reused",
+                     *         "message": "This Idempotency-Key was already used with a different request body.",
+                     *         "details": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            /** @enum {string} */
+                            code: "api_key_required" | "external_origin_not_permitted" | "unknown_extension" | "invalid_number" | "same_origin_and_destination" | "voice_not_configured" | "origin_not_allowed" | "origin_blocked" | "outbound_route_misconfigured" | "idempotency_key_reused" | "service_busy";
+                            /** @description `{"field": "origin"}` or `{"field": "destination"}` when one field is the cause; otherwise null */
+                            details: Record<string, never> | null;
+                            message: string;
+                        };
+                    };
+                };
+            };
+            /**
+             * @description Refused; no call was queued. The body is either the validation error of the API (a missing or
+             *     malformed field) or an `error.code` from the list in the operation description. `details.field`
+             *     names `origin` or `destination`, except for `unknown_extension`, whose `details` is null.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /** @enum {string} */
+                            code: "api_key_required" | "external_origin_not_permitted" | "unknown_extension" | "invalid_number" | "same_origin_and_destination" | "voice_not_configured" | "origin_not_allowed" | "origin_blocked" | "outbound_route_misconfigured" | "idempotency_key_reused" | "service_busy";
+                            /** @description `{"field": "origin"}` or `{"field": "destination"}` when one field is the cause; otherwise null */
+                            details: Record<string, never> | null;
+                            message: string;
+                        };
+                    } | components["schemas"]["ValidationError"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /**
+             * @description Retryable. `error.code` is `service_busy`: OPBX could not queue the call in time. Nothing was
+             *     queued, and a retry is safe.
+             */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "service_busy",
+                     *         "message": "The service is busy. Retry shortly.",
+                     *         "details": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        error: {
+                            /** @enum {string} */
+                            code: "api_key_required" | "external_origin_not_permitted" | "unknown_extension" | "invalid_number" | "same_origin_and_destination" | "voice_not_configured" | "origin_not_allowed" | "origin_blocked" | "outbound_route_misconfigured" | "idempotency_key_reused" | "service_busy";
+                            /** @description `{"field": "origin"}` or `{"field": "destination"}` when one field is the cause; otherwise null */
+                            details: Record<string, never> | null;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getCallOrigination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The `data.id` returned by `POST /v1/call-originations`
+                 * @example 3f0c8d52-6f0e-4d8e-9a53-0b9f6c1a2e47
+                 */
+                callOrigination: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call origination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": "3f0c8d52-6f0e-4d8e-9a53-0b9f6c1a2e47",
+                     *         "status": "ended",
+                     *         "outcome": "answered",
+                     *         "origin": {
+                     *           "type": "extension",
+                     *           "number": "101"
+                     *         },
+                     *         "destination": {
+                     *           "type": "external",
+                     *           "number": "+12025550102"
+                     *         },
+                     *         "api_key_id": 12,
+                     *         "created_at": "2026-12-16T10:00:00+00:00",
+                     *         "answered_at": "2026-12-16T10:00:09+00:00",
+                     *         "ended_at": "2026-12-16T10:03:41+00:00"
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        data: components["schemas"]["CallOrigination"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listCallQueues: {
@@ -16812,6 +18467,12 @@ export interface operations {
                             mcp_url?: string;
                         };
                         /**
+                         * @description What the site root shows (`OPBX_FRONT_PAGE`): `home` (public homepage, the default) or `login` (sign-in, or the dashboard when signed in). Any value other than `login` is `home`.
+                         * @example home
+                         * @enum {string}
+                         */
+                        front_page?: "home" | "login";
+                        /**
                          * @description Whether an application webhook URL is configured
                          * @example true
                          */
@@ -16837,6 +18498,11 @@ export interface operations {
                          * @enum {string}
                          */
                         mode?: "development" | "production";
+                        /**
+                         * @description True only on the hosted OPBX Cloud demo (`OPBX_CLOUD`); the public status page then shows the service disclaimer. False on self-hosted installations.
+                         * @example false
+                         */
+                        opbx_cloud?: boolean;
                         /** @description reCAPTCHA configuration */
                         recaptcha?: {
                             /**
@@ -17066,8 +18732,8 @@ export interface operations {
                     "application/json": {
                         data?: {
                             cxml?: string;
-                            /** @enum {string|null} */
-                            routing_type?: "ai_assistant" | "ai_load_balancer" | "hangup" | null;
+                            /** @enum {string} */
+                            routing_type?: "ai_assistant" | "ai_load_balancer" | "ring_group" | "hangup";
                         };
                     };
                 };
@@ -17153,7 +18819,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description The destination is not pending (already claimed or finished); no call was placed */
+            /** @description The destination is not pending (already claimed or finished), or the campaign is waiting for an available call queue agent; no call was placed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17222,6 +18888,8 @@ export interface operations {
                             limit?: number;
                             offset?: number;
                             total?: number;
+                            /** @description True when dialing is held until a call queue agent is available (data is then empty) */
+                            waiting_for_agents?: boolean;
                         };
                     };
                 };
@@ -17526,15 +19194,18 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: {
-                            /** @example answered */
-                            disposition?: string;
+                            /**
+                             * @description Cloudonix CDR disposition
+                             * @example ANSWER
+                             */
+                            disposition?: string | null;
                             /**
                              * @description Duration in seconds
                              * @example 125
                              */
                             duration?: number;
                             /**
-                             * @description MM:SS
+                             * @description MM:SS (minutes are not wrapped into hours)
                              * @example 02:05
                              */
                             duration_formatted?: string;
@@ -17599,6 +19270,20 @@ export interface operations {
                             registration_mode?: string;
                             /** @example  */
                             server_path?: string;
+                            /** @description Web Phone settings from the user's Cloudonix subscriber profile, as in `GET /v1/webphone/config`. */
+                            settings?: {
+                                /** @example false */
+                                auto_answer?: boolean;
+                                /** @example true */
+                                keep_alive?: boolean;
+                                /**
+                                 * @example 60
+                                 * @enum {integer}
+                                 */
+                                options_ping?: 0 | 30 | 60;
+                                /** @example true */
+                                refresh_on_hangup?: boolean;
+                            };
                             /** @example 1001 */
                             sip_contact?: string;
                             /** @example acme.cloudonix.net */
@@ -17608,6 +19293,11 @@ export interface operations {
                             sip_uri?: string;
                             /** @example 1001 */
                             sip_username?: string;
+                            /**
+                             * @description The embed token's "Allow call transfer" switch (`allow_transfer`); when false the widget offers no transfer and `POST /v1/embed/transfer` answers 403.
+                             * @example false
+                             */
+                            transfer_enabled?: boolean;
                             /** @example 443 */
                             websocket_port?: number;
                             /** @example wss://webrtc.cloudonix.io */
@@ -17678,6 +19368,238 @@ export interface operations {
             };
         };
     };
+    getEmbedDirectory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Directory entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            /** @example 1002 */
+                            extension_number?: string;
+                            /** @example Sam Agent */
+                            name?: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description Missing or invalid embed token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin not allowed or missing, token's user or organization not active, or call transfer not enabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getEmbedSession: {
+        parameters: {
+            query: {
+                call_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            session_token?: string;
+                        };
+                    };
+                };
+            };
+            /** @description Missing or invalid embed token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin not allowed or missing, or the token's user or organization is not active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The call was not found (not reported yet, or not the user's) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    transferEmbedCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description SIP Call-ID of the widget's leg. */
+                    call_id: string;
+                    /**
+                     * @description Extension number or phone number (digits, optional leading `+`).
+                     * @example 1002
+                     */
+                    destination: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The transfer was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            /** @example true */
+                            transferred?: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description Missing or invalid embed token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin not allowed or missing, token's user or organization not active, or call transfer not enabled for this embedded dialer */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example Call transfer is not enabled for this embedded dialer. */
+                        message?: string;
+                    };
+                };
+            };
+            /** @description The user has no extension, or the call was not found (it may have ended) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed, or `destination` is the user's own extension */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Cloudonix did not accept the transfer; the call is still connected */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    attendedTransferEmbedCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description SIP Call-ID of the widget's leg of the call being transferred. */
+                    call_id: string;
+                    /** @description SIP Call-ID of the widget's consult call to the transfer target. */
+                    consult_call_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Both parties were moved to the room */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid embed token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin not allowed or missing, token's user or organization not active, or call transfer not enabled for this embedded dialer */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The user has no extension, either call was not found, or the consult call was not placed by the widget */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed, or both Call-IDs belong to the same call */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description The transfer failed (see `POST /v1/webphone/transfer/attended`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listExtensions: {
         parameters: {
             query?: {
@@ -17700,7 +19622,7 @@ export interface operations {
                  */
                 sort_order?: components["parameters"]["SortOrder"];
                 status?: "active" | "inactive" | "pending";
-                type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+                type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                 /** @description Only extensions assigned to this user */
                 user_id?: number;
             };
@@ -17746,11 +19668,7 @@ export interface operations {
                         call_queue_id?: number | null;
                         /** @description Required for `conference` */
                         conference_room_id?: number | null;
-                        /** @description Required for `custom_logic` */
-                        container_application_name?: string | null;
-                        /** @description Required for `custom_logic` */
-                        container_block_name?: string | null;
-                        /** @description Required for `forward` */
+                        /** @description Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422. */
                         forward_to?: string | null;
                         /** @description Required for `ivr` */
                         ivr_id?: number | null;
@@ -17776,11 +19694,11 @@ export interface operations {
                      * @example user
                      * @enum {string}
                      */
-                    type: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+                    type: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
                     /**
-                     * @description Can be true only on `user` extensions.
+                     * @description Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX User cannot change it (422). Changing `type` away from `user` clears it and `user_id`.
                      * @default false
                      */
                     voicemail_enabled?: boolean;
@@ -17797,6 +19715,8 @@ export interface operations {
                     "application/json": {
                         data?: components["schemas"]["Extension"];
                         message?: string;
+                        /** @description Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist. */
+                        warnings?: components["schemas"]["SaveWarning"][];
                     };
                 };
             };
@@ -17862,11 +19782,7 @@ export interface operations {
                         call_queue_id?: number | null;
                         /** @description Required for `conference` */
                         conference_room_id?: number | null;
-                        /** @description Required for `custom_logic` */
-                        container_application_name?: string | null;
-                        /** @description Required for `custom_logic` */
-                        container_block_name?: string | null;
-                        /** @description Required for `forward` */
+                        /** @description Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422. */
                         forward_to?: string | null;
                         /** @description Required for `ivr` */
                         ivr_id?: number | null;
@@ -17891,10 +19807,10 @@ export interface operations {
                      * @example user
                      * @enum {string}
                      */
-                    type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+                    type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
-                    /** @description Can be true only on `user` extensions. */
+                    /** @description Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX User cannot change it (422). Changing `type` away from `user` clears it and `user_id`. */
                     voicemail_enabled?: boolean;
                 };
             };
@@ -17909,6 +19825,8 @@ export interface operations {
                     "application/json": {
                         data?: components["schemas"]["Extension"];
                         message?: string;
+                        /** @description Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist. */
+                        warnings?: components["schemas"]["SaveWarning"][];
                     };
                 };
             };
@@ -17972,11 +19890,7 @@ export interface operations {
                         call_queue_id?: number | null;
                         /** @description Required for `conference` */
                         conference_room_id?: number | null;
-                        /** @description Required for `custom_logic` */
-                        container_application_name?: string | null;
-                        /** @description Required for `custom_logic` */
-                        container_block_name?: string | null;
-                        /** @description Required for `forward` */
+                        /** @description Required for `forward`. An extension number or an outside number; a value starting with `sip:` or `sips:` is rejected with 422. */
                         forward_to?: string | null;
                         /** @description Required for `ivr` */
                         ivr_id?: number | null;
@@ -18001,10 +19915,10 @@ export interface operations {
                      * @example user
                      * @enum {string}
                      */
-                    type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "custom_logic" | "forward" | "queue" | "ai_load_balancer";
+                    type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
-                    /** @description Can be true only on `user` extensions. */
+                    /** @description Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX User cannot change it (422). Changing `type` away from `user` clears it and `user_id`. */
                     voicemail_enabled?: boolean;
                 };
             };
@@ -18019,6 +19933,8 @@ export interface operations {
                     "application/json": {
                         data?: components["schemas"]["Extension"];
                         message?: string;
+                        /** @description Present only when non-empty. The extension is saved regardless. Omitted for callers who may not read the outbound whitelist. */
+                        warnings?: components["schemas"]["SaveWarning"][];
                     };
                 };
             };
@@ -18226,6 +20142,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["ServerError"];
         };
     };
     listInboundBlacklistEntrys: {
@@ -22327,7 +24244,7 @@ export interface operations {
                             status?: "processing" | "ringing" | "connected" | "answer";
                             /** @description Cloudonix subscriber ID of the extension leg */
                             subscriber_id?: number | null;
-                            /** @description Name of the user whose extension matches `subscriber_id`, or `Unassigned` */
+                            /** @description For a queue or ring group call, the user whose extension answered its originated leg; otherwise the user whose extension matches `subscriber_id`, or `Unassigned` */
                             user_full_name?: string;
                         }[];
                         meta?: {
@@ -23670,6 +25587,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /**
+                     * @description Let the widget blind-transfer calls.
+                     * @example true
+                     */
+                    allow_transfer?: boolean;
                     /** @example #007acc */
                     icon_background_color?: string;
                     /**
@@ -24177,6 +26099,233 @@ export interface operations {
             };
         };
     };
+    listVoicemailMessages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Page number for pagination
+                 * @example 1
+                 */
+                page?: components["parameters"]["Page"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": [
+                     *         {
+                     *           "id": 42,
+                     *           "caller_number": "+12025550142",
+                     *           "extension": {
+                     *             "id": 7,
+                     *             "extension_number": "1005",
+                     *             "has_user": true
+                     *           },
+                     *           "received_at": "2026-12-25T09:30:00+00:00",
+                     *           "duration_seconds": 34,
+                     *           "state": "new",
+                     *           "audio_available": true
+                     *         }
+                     *       ],
+                     *       "meta": {
+                     *         "current_page": 1,
+                     *         "last_page": 1,
+                     *         "per_page": 50,
+                     *         "from": 1,
+                     *         "to": 1,
+                     *         "total": 1,
+                     *         "new_count": 1
+                     *       },
+                     *       "mailbox": {
+                     *         "extensions": [
+                     *           {
+                     *             "id": 7,
+                     *             "extension_number": "1005",
+                     *             "voicemail_enabled": true
+                     *           }
+                     *         ],
+                     *         "unassigned_voicemail": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        data: components["schemas"]["VoicemailMessage"][];
+                        /** @description Lets a client explain an empty list */
+                        mailbox: {
+                            /** @description The signed-in user's own user extensions */
+                            extensions: {
+                                extension_number: string;
+                                id: number;
+                                voicemail_enabled: boolean;
+                            }[];
+                            /** @description Whether an extension with no user has voicemail on. Null for every role except Owner and PBX Admin. */
+                            unassigned_voicemail: boolean | null;
+                        };
+                        meta: {
+                            current_page: number;
+                            from: number | null;
+                            last_page: number;
+                            /** @description New messages on all pages */
+                            new_count: number;
+                            /** @constant */
+                            per_page: 50;
+                            to: number | null;
+                            total: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getVoicemailMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Voicemail message ID */
+                id: components["parameters"]["VoicemailMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["VoicemailMessage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["VoicemailMessageNotFound"];
+        };
+    };
+    deleteVoicemailMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Voicemail message ID */
+                id: components["parameters"]["VoicemailMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["VoicemailMessageNotFound"];
+        };
+    };
+    updateVoicemailMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Voicemail message ID */
+                id: components["parameters"]["VoicemailMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "state": "heard"
+                 *     }
+                 */
+                "application/json": {
+                    /** @enum {string} */
+                    state: "new" | "heard";
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["VoicemailMessage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["VoicemailMessageNotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getVoicemailMessageAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Voicemail message ID */
+                id: components["parameters"]["VoicemailMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The audio */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": string;
+                    "audio/wav": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["VoicemailMessageNotFound"];
+            /** @description The recording could not be fetched from the voice provider */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "audio_unavailable",
+                     *         "message": "The audio of this message is not available.",
+                     *         "details": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The stored audio could not be read. Try again later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "audio_storage_error",
+                     *         "message": "The audio could not be read. Try again.",
+                     *         "details": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getWebPhoneCallsLog: {
         parameters: {
             query?: never;
@@ -24271,6 +26420,33 @@ export interface operations {
                             registration_mode?: string;
                             /** @example  */
                             server_path?: string;
+                            /**
+                             * @description From the extension's Cloudonix subscriber profile. Missing keys are stored with
+                             *     their defaults; when Cloudonix cannot be reached the defaults are returned.
+                             */
+                            settings?: {
+                                /**
+                                 * @description Answer after 2 s of ringing
+                                 * @example false
+                                 */
+                                auto_answer?: boolean;
+                                /**
+                                 * @description Re-register every 60 s
+                                 * @example true
+                                 */
+                                keep_alive?: boolean;
+                                /**
+                                 * @description Send a SIP OPTIONS ping every 30 or 60 s (0 = off); no answer at all reconnects the phone
+                                 * @example 60
+                                 * @enum {integer}
+                                 */
+                                options_ping?: 0 | 30 | 60;
+                                /**
+                                 * @description Re-register after each call, at most once a minute
+                                 * @example true
+                                 */
+                                refresh_on_hangup?: boolean;
+                            };
                             /** @example 1001 */
                             sip_contact?: string;
                             /**
@@ -24336,6 +26512,347 @@ export interface operations {
             };
         };
     };
+    getWebPhoneDirectory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Directory entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            /** @example 1002 */
+                            extension_number?: string;
+                            /**
+                             * @description Name of the extension's user
+                             * @example Sam Agent
+                             */
+                            name?: string | null;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description API keys are refused (no API-key grant covers this route) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getWebPhoneSession: {
+        parameters: {
+            query: {
+                /** @description SIP Call-ID of the Web Phone's leg. */
+                call_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            session_token?: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description API keys are refused (no API-key grant covers this route) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The call was not found (not reported yet, or not the user's), or the user has no extension */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example The call was not found. */
+                        message?: string;
+                    };
+                };
+            };
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    updateWebPhoneSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example true */
+                    auto_answer: boolean;
+                    /** @example true */
+                    keep_alive: boolean;
+                    /**
+                     * @description SIP OPTIONS ping interval in seconds; 0 = off
+                     * @example 60
+                     * @enum {integer}
+                     */
+                    options_ping: 0 | 30 | 60;
+                    /** @example true */
+                    refresh_on_hangup: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            auto_answer?: boolean;
+                            keep_alive?: boolean;
+                            /** @enum {integer} */
+                            options_ping?: 0 | 30 | 60;
+                            refresh_on_hangup?: boolean;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description API keys are refused (no API-key grant covers this route) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No extension is assigned to this user (`error.code` `NOT_FOUND`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description Cloudonix is not configured for the organization (`error.code` `CLOUDONIX_NOT_CONFIGURED`), or the
+             *     extension is not synced to Cloudonix yet (`EXTENSION_NOT_SYNCED`)
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationError"];
+            /** @description Cloudonix could not be read or did not accept the update (`error.code` `CLOUDONIX_UNAVAILABLE`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    transferWebPhoneCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description SIP Call-ID of the Web Phone's leg, as JsSIP reports it. */
+                    call_id: string;
+                    /**
+                     * @description Extension number or phone number (digits, optional leading `+`). Feature codes are not accepted.
+                     * @example 1002
+                     */
+                    destination: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The transfer was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            /** @example true */
+                            transferred?: boolean;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description API keys are refused (no API-key grant covers this route) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No extension is assigned to this user, or the call was not found (it may have ended) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example The call was not found. It may have ended. */
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Validation failed (`message` + `errors`), or `destination` is the user's own extension (`message` only) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"] | {
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Cloudonix did not accept the transfer; the call is still connected */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example The transfer failed. The call is still connected. */
+                        message?: string;
+                    };
+                };
+            };
+        };
+    };
+    attendedTransferWebPhoneCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description SIP Call-ID of the Web Phone's leg of the call being transferred. */
+                    call_id: string;
+                    /** @description SIP Call-ID of the Web Phone's consult call to the transfer target; must differ from `call_id`. */
+                    consult_call_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Both parties were moved to the room */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            /** @example true */
+                            transferred?: boolean;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description API keys are refused (no API-key grant covers this route) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No extension is assigned to this user, either call was not found, or the consult call was not placed by the Web Phone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example The call to the transfer target was not found. Try again in a moment. */
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Validation failed, or both Call-IDs belong to the same call */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"] | {
+                        message?: string;
+                    };
+                };
+            };
+            /**
+             * @description The transfer failed. If the target could not be moved, both calls are still connected. If the
+             *     target was moved but the other party could not be, the target is disconnected and the other
+             *     party stays on the Web Phone's call.
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example The transfer failed. Both calls are still connected. */
+                        message?: string;
+                    };
+                };
+            };
+        };
+    };
     amdAction: {
         parameters: {
             query?: never;
@@ -24346,8 +26863,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Action the worker suggests. Ignored by the server. */
-                    action?: string | null;
+                    /**
+                     * @description Whether the voicemail beep was heard. Absent or null means true (an older worker only reported beeps).
+                     * @example true
+                     */
+                    beep?: boolean | null;
                     /**
                      * @description Cloudonix call SID.
                      * @example CA550e8400e29b41d4a716446655440000
@@ -24394,8 +26914,8 @@ export interface operations {
                          * @example hangup
                          * @enum {string}
                          */
-                        action?: "hangup" | "continue";
-                        /** @description Whether the Cloudonix session profile update succeeded */
+                        action?: "hangup" | "continue" | "reroute";
+                        /** @description Whether the Cloudonix session profile update succeeded. Absent on a repeated `reroute`. */
                         profile_updated?: boolean;
                         /**
                          * @description `error` only when a HANGUP disconnect failed
@@ -24443,6 +26963,20 @@ export interface operations {
                 content: {
                     "application/json": {
                         message?: string;
+                        /** @example error */
+                        status?: string;
+                    };
+                };
+            };
+            /** @description Cloudonix did not accept the re-route. The worker retries. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example reroute */
+                        action?: string;
                         /** @example error */
                         status?: string;
                     };

@@ -32,7 +32,9 @@ class VoiceRequestResponseLoggingTest extends TestCase
             fn (string $message, array $context = []) => $message === 'Voice app response sent'
                 && ($context['route'] ?? null) === 'voice.health'
                 && ($context['status'] ?? null) === 200
-                && str_contains($context['body'] ?? '', 'voice-routing')
+                && ($context['body_length'] ?? 0) > 0
+                && ! array_key_exists('body', $context)
+                && is_array($context['numbers'] ?? null)
         );
     }
 

@@ -10,12 +10,9 @@ use Illuminate\Foundation\Http\FormRequest;
  * Validation for Cloudonix's `recordingStatusCallback` webhook payload,
  * fired once a `<Dial record="...">` recording finishes processing.
  *
- * The exact payload shape isn't confirmed against live Cloudonix traffic yet,
- * so every field is optional here - the controller looks across several
- * candidate key names (snake_case, matching this app's other Cloudonix
- * webhooks, and Twilio-style PascalCase, since Cloudonix's CXML verbs mirror
- * Twilio's) and logs the full raw payload for adjustment once real callbacks
- * are observed.
+ * Every field is optional here: the controller looks across several candidate
+ * key names (snake_case, matching this app's other Cloudonix webhooks, and
+ * Twilio-style PascalCase, since Cloudonix's CXML verbs mirror Twilio's).
  */
 class RecordingStatusRequest extends FormRequest
 {

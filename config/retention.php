@@ -35,6 +35,9 @@ return [
     'cdr_hot_months' => (int) env('CDR_HOT_MONTHS', 6),
     'cdr_warm_months' => (int) env('CDR_WARM_MONTHS', 12),
     'cdr_cold_retention_years' => (int) env('CDR_COLD_RETENTION_YEARS', 7),
+    // Voicemail messages are kept until deleted; a number of days switches deletion by age on.
+    // Raw on purpose: voicemail:cleanup validates it, a cast could turn a typo into "delete all".
+    'voicemail_days' => env('VOICEMAIL_RETENTION_DAYS'),
     // Empty = equal to the CDR cold retention; larger values are clamped to it (recordings:expire).
     'recording_retention_months' => $days('RECORDING_RETENTION_MONTHS', 0) ?: null,
 ];

@@ -14,6 +14,7 @@ use App\Models\ConferenceRoom;
 use App\Models\DidNumber;
 use App\Models\Extension;
 use App\Models\IvrMenu;
+use App\Models\IvrMenuOption;
 use App\Models\RingGroup;
 use App\Scopes\OrganizationScope;
 use App\Services\CxmlBuilder\CxmlBuilder;
@@ -31,11 +32,19 @@ use Illuminate\Support\Facades\Log;
  */
 class IvrRoutingService
 {
+    private const MAX_FAILOVERS_PER_CALL = 3;
+
     public function __construct(
         private readonly IvrStateService $ivrStateService,
         private readonly ExtensionRoutingService $extensionRoutingService,
         private readonly VoiceRoutingStrategyExecutor $strategyExecutor
     ) {}
+
+    /** A menu choice (1-2 characters, e.g. `1` or `#`) stays readable; longer entries may be a PIN or account code. */
+    private function loggableDigits(?string $digits): string
+    {
+        return strlen((string) $digits) <= 2 ? (string) $digits : '***';
+    }
 
     /**
      * Handle IVR DTMF input from caller.
@@ -47,13 +56,13 @@ class IvrRoutingService
     {
         try {
             $callSid = $request->input('CallSid');
-            $digits = $request->input('Digits', '');
+            $digits = (string) $request->input('Digits', '');
             $menuId = (int) $request->query('menu_id');
             $orgId = (int) $request->input('_organization_id');
 
             Log::debug('IvrRoutingService: Processing DTMF input', [
                 'call_sid' => $callSid,
-                'digits' => $digits,
+                'digits' => $this->loggableDigits($digits),
                 'menu_id' => $menuId,
                 'org_id' => $orgId,
             ]);
@@ -91,7 +100,7 @@ class IvrRoutingService
             }
 
             // Handle no input (timeout)
-            if (empty($digits)) {
+            if ($digits === '') {
                 return $this->handleNoInput($request, $ivrMenu, $callState);
             }
 
@@ -100,7 +109,7 @@ class IvrRoutingService
 
             Log::debug('IvrRoutingService: Option lookup result', [
                 'call_sid' => $callSid,
-                'digits' => $digits,
+                'digits' => $this->loggableDigits($digits),
                 'option_found' => $option !== null,
                 'option_id' => $option?->id,
             ]);
@@ -188,7 +197,7 @@ class IvrRoutingService
         Log::info('IvrRoutingService: Valid option selected', [
             'call_sid' => $callSid,
             'menu_id' => $ivrMenu->id,
-            'digits' => $digits,
+            'digits' => $this->loggableDigits($digits),
             'destination_type' => $option->destination_type->value,
             'destination_id' => $option->destination_id,
         ]);
@@ -217,7 +226,7 @@ class IvrRoutingService
         Log::info('IvrRoutingService: Invalid option selected', [
             'call_sid' => $callSid,
             'menu_id' => $ivrMenu->id,
-            'digits' => $digits,
+            'digits' => $this->loggableDigits($digits),
             'turn_count' => $turnCount,
             'max_turns' => $ivrMenu->max_turns,
         ]);
@@ -244,47 +253,7 @@ class IvrRoutingService
      */
     public function routeToOptionDestination(Request $request, $option, IvrMenu $ivrMenu): Response
     {
-        Log::debug('IvrRoutingService: Routing to option destination', [
-            'call_sid' => $request->input('CallSid'),
-            'option_id' => $option->id,
-            'destination_type' => $option->destination_type->value,
-        ]);
-
-        if ($option->destination_type === IvrDestinationType::UNAVAILABLE) {
-            return response(CxmlBuilder::destinationUnavailable(), 200, ['Content-Type' => 'application/xml']);
-        }
-
-        try {
-            $validatedDestination = $option->getValidatedDestination($ivrMenu);
-
-            if (! $validatedDestination) {
-                Log::error('IvrRoutingService: Destination validation failed', [
-                    'call_sid' => $request->input('CallSid'),
-                    'option_id' => $option->id,
-                ]);
-
-                return $this->createErrorResponse('Destination is no longer available.');
-            }
-
-            return match ($option->destination_type) {
-                IvrDestinationType::EXTENSION => $this->routeToExtension($request, $validatedDestination),
-                IvrDestinationType::RING_GROUP => $this->routeToRingGroup($request, $validatedDestination),
-                IvrDestinationType::CONFERENCE_ROOM => $this->routeToConferenceRoom($request, $validatedDestination),
-                IvrDestinationType::IVR_MENU => $this->routeToIvrMenu($request, $validatedDestination),
-                IvrDestinationType::AI_ASSISTANT => $this->routeToAiAssistant($request, $validatedDestination),
-                IvrDestinationType::AI_LOAD_BALANCER => $this->routeToAiLoadBalancer($request, $validatedDestination),
-                IvrDestinationType::BUSINESS_HOURS => $this->routeToBusinessHours($request, $validatedDestination),
-                IvrDestinationType::CALL_QUEUE => $this->routeToCallQueue($request, $validatedDestination),
-                default => $this->createErrorResponse('Unknown destination type.'),
-            };
-        } catch (\Exception $e) {
-            Log::error('IvrRoutingService: Exception in destination routing', [
-                'call_sid' => $request->input('CallSid'),
-                'exception' => $e->getMessage(),
-            ]);
-
-            return $this->createErrorResponse('Routing error occurred.');
-        }
+        return $this->routeToDestination($request, $option->destination_type, $option->destination_id, $ivrMenu);
     }
 
     /**
@@ -772,20 +741,20 @@ class IvrRoutingService
      */
     public function routeToFailoverDestination(Request $request, IvrMenu $ivrMenu): Response
     {
-        $callSid = $request->input('CallSid');
-
         Log::info('IvrRoutingService: Routing to failover destination', [
-            'call_sid' => $callSid,
+            'call_sid' => $request->input('CallSid'),
             'menu_id' => $ivrMenu->id,
             'failover_type' => $ivrMenu->failover_destination_type->value,
         ]);
 
-        if ($ivrMenu->failover_destination_type === IvrDestinationType::HANGUP) {
-            return response(CxmlBuilder::simpleHangup(), 200, ['Content-Type' => 'application/xml']);
-        }
+        // A failover can lead back to a menu, and a silent caller would go round for ever.
+        if ($this->ivrStateService->countFailover((string) $request->input('CallSid')) > self::MAX_FAILOVERS_PER_CALL) {
+            Log::warning('IvrRoutingService: Failover loop, ending the call', [
+                'call_sid' => $request->input('CallSid'),
+                'menu_id' => $ivrMenu->id,
+            ]);
 
-        if ($ivrMenu->failover_destination_type === IvrDestinationType::UNAVAILABLE) {
-            return response(CxmlBuilder::destinationUnavailable(), 200, ['Content-Type' => 'application/xml']);
+            return response(CxmlBuilder::simpleHangup(), 200, ['Content-Type' => 'application/xml']);
         }
 
         return $this->routeToDestination(
@@ -797,18 +766,16 @@ class IvrRoutingService
     }
 
     /**
-     * Route to a specific destination type and ID.
+     * The one routing path for a menu destination, used by pressed keys and by the failover.
+     * The destination must belong to the menu's organization and, unless an AI type, be active.
      *
-     * @param  Request  $request  The incoming request
-     * @param  IvrDestinationType  $destinationType  The destination type
-     * @param  int  $destinationId  The destination ID
-     * @param  IvrMenu  $ivrMenu  The current IVR menu (for organization context)
+     * @param  int|null  $destinationId  Null for hang up
      * @return Response CXML response
      */
     public function routeToDestination(
         Request $request,
         IvrDestinationType $destinationType,
-        int $destinationId,
+        ?int $destinationId,
         IvrMenu $ivrMenu
     ): Response {
         Log::info('IvrRoutingService: Routing to destination', [
@@ -817,73 +784,48 @@ class IvrRoutingService
             'destination_id' => $destinationId,
         ]);
 
+        if ($destinationType === IvrDestinationType::HANGUP) {
+            return response(CxmlBuilder::simpleHangup(), 200, ['Content-Type' => 'application/xml']);
+        }
+
         if ($destinationType === IvrDestinationType::UNAVAILABLE) {
             return response(CxmlBuilder::destinationUnavailable(), 200, ['Content-Type' => 'application/xml']);
         }
 
-        $validatedDestination = $this->resolveDestination($destinationType, $destinationId, $ivrMenu->organization_id);
+        try {
+            $destination = (new IvrMenuOption(['destination_type' => $destinationType, 'destination_id' => $destinationId]))
+                ->getDestinationWithFallback($ivrMenu);
+            // The AI strategies end the call with their own message for an inactive target.
+            $strategyChecksStatus = in_array($destinationType, [IvrDestinationType::AI_ASSISTANT, IvrDestinationType::AI_LOAD_BALANCER], true);
 
-        if (! $validatedDestination) {
-            Log::error('IvrRoutingService: Destination validation failed', [
+            if (! $destination || (! $strategyChecksStatus && ! $destination->isActive())) {
+                Log::error('IvrRoutingService: Destination validation failed', [
+                    'call_sid' => $request->input('CallSid'),
+                    'destination_type' => $destinationType->value,
+                    'destination_id' => $destinationId,
+                ]);
+
+                return $this->createErrorResponse('Destination is no longer available.');
+            }
+
+            return match ($destinationType) {
+                IvrDestinationType::EXTENSION => $this->routeToExtension($request, $destination),
+                IvrDestinationType::RING_GROUP => $this->routeToRingGroup($request, $destination),
+                IvrDestinationType::CONFERENCE_ROOM => $this->routeToConferenceRoom($request, $destination),
+                IvrDestinationType::IVR_MENU => $this->routeToIvrMenu($request, $destination),
+                IvrDestinationType::AI_ASSISTANT => $this->routeToAiAssistant($request, $destination),
+                IvrDestinationType::AI_LOAD_BALANCER => $this->routeToAiLoadBalancer($request, $destination),
+                IvrDestinationType::BUSINESS_HOURS => $this->routeToBusinessHours($request, $destination),
+                IvrDestinationType::CALL_QUEUE => $this->routeToCallQueue($request, $destination),
+            };
+        } catch (\Exception $e) {
+            Log::error('IvrRoutingService: Exception in destination routing', [
                 'call_sid' => $request->input('CallSid'),
-                'destination_type' => $destinationType->value,
-                'destination_id' => $destinationId,
+                'exception' => $e->getMessage(),
             ]);
 
-            return $this->createErrorResponse('Destination is no longer available.');
+            return $this->createErrorResponse('Routing error occurred.');
         }
-
-        return match ($destinationType) {
-            IvrDestinationType::EXTENSION => $this->routeToExtension($request, $validatedDestination),
-            IvrDestinationType::RING_GROUP => $this->routeToRingGroup($request, $validatedDestination),
-            IvrDestinationType::CONFERENCE_ROOM => $this->routeToConferenceRoom($request, $validatedDestination),
-            IvrDestinationType::IVR_MENU => $this->routeToIvrMenu($request, $validatedDestination),
-            IvrDestinationType::AI_ASSISTANT => $this->routeToAiAssistant($request, $validatedDestination),
-            IvrDestinationType::AI_LOAD_BALANCER => $this->routeToAiLoadBalancer($request, $validatedDestination),
-            default => $this->createErrorResponse('Unknown destination type.'),
-        };
-    }
-
-    /**
-     * Resolve destination based on type and ID.
-     *
-     * @param  IvrDestinationType  $destinationType  The destination type
-     * @param  int  $destinationId  The destination ID
-     * @param  int  $organizationId  The organization ID
-     * @return mixed The resolved destination model or null
-     */
-    private function resolveDestination(
-        IvrDestinationType $destinationType,
-        int $destinationId,
-        int $organizationId
-    ): mixed {
-        return match ($destinationType) {
-            IvrDestinationType::EXTENSION => Extension::withoutGlobalScope(OrganizationScope::class)
-                ->where('extension_number', (string) $destinationId)
-                ->where('organization_id', $organizationId)
-                ->first(),
-            IvrDestinationType::RING_GROUP => RingGroup::withoutGlobalScope(OrganizationScope::class)
-                ->where('id', $destinationId)
-                ->where('organization_id', $organizationId)
-                ->first(),
-            IvrDestinationType::CONFERENCE_ROOM => ConferenceRoom::withoutGlobalScope(OrganizationScope::class)
-                ->where('id', $destinationId)
-                ->where('organization_id', $organizationId)
-                ->first(),
-            IvrDestinationType::IVR_MENU => IvrMenu::withoutGlobalScope(OrganizationScope::class)
-                ->where('id', $destinationId)
-                ->where('organization_id', $organizationId)
-                ->first(),
-            IvrDestinationType::AI_ASSISTANT => AiAssistant::withoutGlobalScope(OrganizationScope::class)
-                ->where('id', $destinationId)
-                ->where('organization_id', $organizationId)
-                ->first(),
-            IvrDestinationType::AI_LOAD_BALANCER => AiAssistantLoadBalancer::withoutGlobalScope(OrganizationScope::class)
-                ->where('id', $destinationId)
-                ->where('organization_id', $organizationId)
-                ->first(),
-            default => null,
-        };
     }
 
     /**

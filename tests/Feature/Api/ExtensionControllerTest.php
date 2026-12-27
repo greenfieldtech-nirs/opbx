@@ -658,10 +658,11 @@ class ExtensionControllerTest extends TestCase
         ]);
 
         $response = $this->putJson("/api/v1/extensions/{$extension->id}", [
-            'voicemail_enabled' => true,
+            'configuration' => ['forward_to' => '+12025550123'],
         ]);
 
         $response->assertStatus(200);
+        $this->assertSame(['forward_to' => '+12025550123'], $extension->fresh()->configuration);
     }
 
     public function test_pbx_user_cannot_update_other_users_extension(): void

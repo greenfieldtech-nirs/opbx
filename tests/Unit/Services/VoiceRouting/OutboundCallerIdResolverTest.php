@@ -168,6 +168,27 @@ class OutboundCallerIdResolverTest extends TestCase
         $this->assertSame('+15551110000', $result['callerId']);
     }
 
+    public function test_without_an_extension_the_whitelist_caller_id_is_used(): void
+    {
+        $whitelist = $this->whitelist($this->did('+15552220000')->id);
+
+        $result = $this->resolver->resolve(null, $whitelist, $this->organization->id);
+
+        $this->assertSame('+15552220000', $result['callerId']);
+    }
+
+    public function test_without_an_extension_the_org_default_then_unknown_follow(): void
+    {
+        $whitelist = $this->whitelist(null);
+        $this->setOrgDefault($this->did('+15553330000')->id);
+
+        $this->assertSame('+15553330000', $this->resolver->resolve(null, $whitelist, $this->organization->id)['callerId']);
+
+        $this->setOrgDefault(null);
+
+        $this->assertSame('Unknown', $this->resolver->resolve(null, $whitelist, $this->organization->id)['callerId']);
+    }
+
     public function test_ignores_inactive_org_default_did(): void
     {
         $this->setOrgDefault($this->did('+15553330000', 'inactive')->id);
