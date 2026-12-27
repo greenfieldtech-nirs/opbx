@@ -27,6 +27,7 @@ Embedded Dialer (`frontend/src/embed/main.tsx`, config from `/embed/*`).
 ## Re-register rate limit (2026-11-26)
 
 - Cloudonix blocks a UA sending more than 6 REGISTERs/minute. `frontend/src/components/WebPhone/registerGuard.ts`: `REREGISTER_MIN_INTERVAL_MS` (60 s), `isRegisterSuccess` (2xx with CSeq method REGISTER), `watchRegisterSuccess` (wraps the JsSIP socket's `ondata` to timestamp every successful REGISTER, including silent refreshes; JsSIP emits `registered` only on a state change).
+- JsSIP 3.14.2+ keeps its fields `#private`: read only public getters (`session.request`, not `_request`). `incomingCall.test.ts` checks `sipCallId` against the real library; the other WebPhone tests use a fake JsSIP, so a JsSIP bump also needs a live call with a blind and an attended transfer.
 - `WebPhone.tsx`: `lastRegisteredAtRef` (survives UA rebuilds), `registeredRecently()`, `refreshAfterCall()` on both `ended` and `failed`; `handleReregister` returns silently when registered recently. Keep-alive (60 s interval) and JsSIP's own refresh timer are not gated.
 
 ## OPTIONS ping (2026-11-26)
