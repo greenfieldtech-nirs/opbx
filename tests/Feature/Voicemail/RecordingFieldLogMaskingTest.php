@@ -46,6 +46,7 @@ final class RecordingFieldLogMaskingTest extends TestCase
             'recordingSid' => 'RE-private',
             'rawRecordings' => [self::ADDRESS],
             'raw_recordings' => self::ADDRESS,
+            'recordings' => ['RE-private'],
             'appCallData' => ['cxml' => self::ADDRESS, 'nested' => ['call_id' => 'RE-private']],
             'app_call_data' => self::ADDRESS,
         ];

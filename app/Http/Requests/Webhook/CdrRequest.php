@@ -6,6 +6,7 @@ namespace App\Http\Requests\Webhook;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 
 /**
  * Validation for Cloudonix CDR (Call Detail Record) webhook payloads.
@@ -20,6 +21,19 @@ class CdrRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    /**
+     * Drop the recording details before anything stores or logs the payload (SR-31).
+     */
+    protected function prepareForValidation(): void
+    {
+        $session = $this->input('session');
+
+        if (is_array($session)) {
+            Arr::forget($session, ['profile.raw-recordings', 'profile.recordings', 'profile.app-call-data']);
+            $this->merge(['session' => $session]);
+        }
     }
 
     /**
