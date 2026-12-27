@@ -534,12 +534,17 @@ class VoicemailMessageApiTest extends TestCase
     {
         $message = $this->message();
         $disk = Mockery::mock(Filesystem::class);
+        // Only the stored file fails; both possible names are removed as well.
+        $name = "{$message->organization_id}/voicemail/{$message->id}";
+        $disk->shouldReceive('delete')->once()->with("{$name}.wav")->andReturnTrue();
+        $disk->shouldReceive('delete')->once()->with("{$name}.mp3")->andReturnTrue();
         $disk->shouldReceive('delete')->once()->with($message->storage_path)->andReturnFalse();
         Storage::set('recordings', $disk);
         $this->signIn($this->user(UserRole::OWNER));
 
         $this->operate('delete', $message->id)->assertNoContent();
 
+        // Soft deleted, so the row is still there for the cleanup.
         $this->assertSoftDeleted($message);
         $this->assertSame([], $this->listedIds());
         $this->operate('delete', $message->id)->assertNotFound();
