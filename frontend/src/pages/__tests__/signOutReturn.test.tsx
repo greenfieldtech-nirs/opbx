@@ -119,6 +119,21 @@ describe('leaving and coming back (real router, real app)', () => {
     app.stop();
   });
 
+  it('navigates once after a sign-in, so it cannot override a later navigation', async () => {
+    const app = await startApp();
+    const arrivals: string[] = [];
+    const unsubscribe = app.router.subscribe(({ location }) => {
+      if (location.pathname === '/ui/login') return; // where the test started
+      arrivals.push(location.pathname);
+      if (arrivals.length === 1) queueMicrotask(() => void app.router.navigate('/ui/profile'));
+    });
+    await signInWithPassword();
+    await screen.findByText(/Profile Settings/);
+    unsubscribe();
+    expect(arrivals).toEqual(['/ui/dashboard', '/ui/profile']);
+    app.stop();
+  });
+
   it('returns to its page when the session check fails with a server error on page load', async () => {
     localStorage.setItem('opbx_token', session.access_token);
     localStorage.setItem('opbx_user', JSON.stringify(session.user));

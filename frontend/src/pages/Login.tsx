@@ -39,7 +39,7 @@ export default function Login() {
     const navigate = useNavigate();
     const {state} = useLocation();
 
-    // Held in state: both navigations below must end at the same target.
+    // Held in state: the navigation below must not read it again after it is cleared.
     const [target] = useState(() => {
         if (state?.from) {
             saveReturnTo(state.from);
@@ -54,7 +54,8 @@ export default function Login() {
         }
     }, []);
 
-    // Leave the sign-in page if already authenticated
+    // Leave the sign-in page once authenticated. The only navigation: a second one after the form's
+    // sign-in could override where the user went next.
     useEffect(() => {
         if (!authLoading && isAuthenticated) {
             navigate(target, {replace: true});
@@ -73,7 +74,7 @@ export default function Login() {
         setIsLoading(true);
 
         try {
-            await login({ ...(data as LoginRequest), remember: rememberMe }, () => navigate(target));
+            await login({ ...(data as LoginRequest), remember: rememberMe });
             try {
                 toast.success('Login successful!');
             } catch {
