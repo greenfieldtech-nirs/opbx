@@ -68,6 +68,59 @@ paths:
               schema:
                 $ref: '../../components/schemas/cxml/CxmlResponse.yaml'
 
+  /callbacks/voice/transfer-result:
+    post:
+      tags:
+        - Voice Routing
+      summary: Web Phone blind transfer result
+      description: |
+        The `action` of the `<Dial>` to a blind transfer's destination, when that is one target
+        without an action of its own. Ring groups, call queues, IVR menus and extensions with
+        voicemail on handle an unanswered call themselves and do not use it.
+
+        An answered call gets `<Hangup/>`. Otherwise the caller hears "There was no answer.
+        Returning your call." and the transferring extension rings for 30 seconds. If that is not
+        answered either, or the extension is not active, the caller hears "Sorry, no one is
+        available to take your call." and the call ends.
+
+        Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires 4 hours after it
+        is issued. The route is registered with `Route::any`, so every HTTP method is accepted.
+        Not rate-limited.
+      operationId: callTransferResult
+      security: []
+      parameters:
+        - name: sd
+          in: query
+          required: true
+          description: "Base64-encoded JSON context (`organization_id`, `from` = the transferring extension number, `returned` = whether the transferring extension was already rung, `exp`)"
+          schema:
+            type: string
+        - name: sig
+          in: query
+          required: true
+          description: "HMAC-SHA256 of `transfer-result:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`)"
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                DialCallStatus:
+                  type: string
+                  description: Result of the Dial. `CallStatus` is read when it is missing.
+                DialMediaDuration:
+                  type: integer
+                  description: Seconds of media. When sent, it decides alone whether the call was answered (more than 0).
+      responses:
+        '200':
+          description: "CXML as described; `<Hangup/>` when the signature is invalid or expired"
+          content:
+            application/xml:
+              schema:
+                $ref: '../../components/schemas/cxml/CxmlResponse.yaml'
+
   /callbacks/voice/attended-transfer-consult:
     post:
       tags:

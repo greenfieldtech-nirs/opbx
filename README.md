@@ -39,7 +39,8 @@ A modern, containerized business PBX application built on top of the [Cloudonix 
 - **AI Load Balancers**: Distribute calls across multiple AI assistants with round-robin, priority, or percentage strategies and automatic failover
 - **Conference Rooms**: Multi-party conference calls with PIN protection, recording, and host waiting
 - **Call Queues (ACD)**: FIFO queues run by a dedicated Java worker, with agent states, ring-all, round-robin, least-talk-time and fewest-calls strategies, a live view, queue reports and a public wallboard
-- **Call Transfer**: Blind transfer from the Web Phone and the embedded dialer to an extension or number
+- **Voicemail**: Per-extension voicemail for missed calls, with a message list in the app and the recording sent by email
+- **Call Transfer**: Blind transfer from the Web Phone and the embedded dialer to an extension or number; an unanswered transfer rings the extension that made it
 
 ### Auto Dialer (Outbound Campaigns)
 - **Campaign Management**: Create, schedule, and monitor outbound calling campaigns

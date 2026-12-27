@@ -245,6 +245,8 @@ The transfer routes the destination exactly as if you had dialled it from your e
 - **An extension** rings as a normal call to it, including its forwarding and [voicemail](/opbx/modules/voicemail). An unanswered blind transfer to an extension with voicemail on goes to voicemail and does not come back to you. The new party sees the original caller's number.
 - **An outside number** must be allowed by your organization's [outbound whitelist](/opbx/modules/outbound-whitelist), and the new party sees the caller ID your extension uses for its own outbound calls.
 
+If a transfer to one extension or one outside number is not answered, is busy or fails, the call comes back to you: the other party hears "There was no answer. Returning your call." and your extension rings for 30 seconds. If you do not answer, they hear "Sorry, no one is available to take your call." and the call ends. Ring groups, call queues and IVR menus follow their own fallback settings instead, and an extension with voicemail on takes a message.
+
 Transfer works for calls you placed, calls to your extension, and calls you took from a ring group or a call queue. A transferred queue call counts as answered by you; its handling time ends at the transfer and you become available for the next queue call (after wrap-up). Transfer is not offered on coaching calls.
 
 If the transfer fails, the field shows why ("The transfer failed. The call is still connected.") and you stay on the call. You cannot transfer a call to your own extension.

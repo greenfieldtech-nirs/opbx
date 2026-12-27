@@ -566,6 +566,85 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/callbacks/voice/transfer-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Web Phone blind transfer result
+         * @description The `action` of the `<Dial>` to a blind transfer's destination, when that is one target
+         *     without an action of its own. Ring groups, call queues, IVR menus and extensions with
+         *     voicemail on handle an unanswered call themselves and do not use it.
+         *
+         *     An answered call gets `<Hangup/>`. Otherwise the caller hears "There was no answer.
+         *     Returning your call." and the transferring extension rings for 30 seconds. If that is not
+         *     answered either, or the extension is not active, the caller hears "Sorry, no one is
+         *     available to take your call." and the call ends.
+         *
+         *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and expires 4 hours after it
+         *     is issued. The route is registered with `Route::any`, so every HTTP method is accepted.
+         *     Not rate-limited.
+         */
+        post: operations["callTransferResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/voicemail-dial-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Result of the Dial to a voicemail extension
+         * @description The `action` of the `<Dial>` to an extension with voicemail on. An unanswered call is
+         *     answered with the greeting and a `<Record>`; otherwise with `<Hangup/>`.
+         *
+         *     Authentication: none; the URL is HMAC-signed (`sd` + `sig`) and read from the query only.
+         *     Not rate-limited.
+         */
+        post: operations["voicemailDialResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/callbacks/voice/voicemail-recorded": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A voicemail recording finished
+         * @description The `action` and `recordingStatusCallback` of the voicemail `<Record>`. Only the notice of
+         *     a completed recording stores anything.
+         *
+         *     Authentication: the URL is HMAC-signed (`sd` + `sig`). When a Bearer token is sent it must
+         *     be the organization's key, otherwise the answer is 401. Not rate-limited.
+         */
+        post: operations["voicemailRecorded"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -5857,6 +5936,90 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v1/voicemail-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the voicemail messages you may hear
+         * @description Newest first, 50 per page. No filters and no sorting. An empty mailbox answers an empty
+         *     `data` array.
+         *
+         *     Permission: any signed-in user. The extension's user hears messages left for them. Owner
+         *     and PBX Admin also hear the messages of extensions with no user. Answers 403 to an
+         *     organization API key, to a platform manager operating as the organization and to a
+         *     disabled user; an Embedded Dialer token answers 401.
+         */
+        get: operations["listVoicemailMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voicemail-messages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one voicemail message
+         * @description Does not change the state. The link in the voicemail email uses it.
+         *
+         *     Permission: as for the list. A message that is unknown, deleted, unfinished, of another
+         *     organization or not yours answers one identical 404.
+         */
+        get: operations["getVoicemailMessage"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a voicemail message and its audio
+         * @description The message leaves the list at once. If the audio cannot be removed from storage now, the
+         *     answer is still 204 and the hourly clean-up tries again. Copies already sent by email are
+         *     not removed. A second delete answers 404.
+         *
+         *     Permission and 404: as for getting the message.
+         */
+        delete: operations["deleteVoicemailMessage"];
+        options?: never;
+        head?: never;
+        /**
+         * Mark a voicemail message as heard or new
+         * @description Permission and 404: as for getting the message.
+         */
+        patch: operations["updateVoicemailMessage"];
+        trace?: never;
+    };
+    "/v1/voicemail-messages/{id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Play a voicemail message
+         * @description Returns the whole audio and marks the message as heard. When the audio cannot be
+         *     returned, the state does not change. A `HEAD` request does not mark it.
+         *
+         *     Permission and 404: as for getting the message.
+         */
+        get: operations["getVoicemailMessageAudio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/webphone/calls-log": {
         parameters: {
             query?: never;
@@ -7486,7 +7649,7 @@ export type components = {
             organization_id: number;
             /** @description Null when zero or unset (as are `approx_cost`, `sell_cost` and `amd_confidence`) */
             rated_cost?: number | null;
-            /** @description Complete raw CDR; only with `include=raw_cdr` */
+            /** @description Raw CDR as received; only with `include=raw_cdr`. `session.profile.raw-recordings`, `session.profile.recordings` and `session.profile.app-call-data` are removed before a record is stored. */
             raw_cdr?: {
                 [key: string]: unknown;
             } | null;
@@ -8513,7 +8676,7 @@ export type components = {
              */
             user_id?: number | null;
             /**
-             * @description Whether voicemail is enabled (USER type only)
+             * @description Whether unanswered calls to the extension go to voicemail (`user` type only). Cleared, with `user_id`, when the type changes away from `user`.
              * @example true
              */
             voicemail_enabled?: boolean;
@@ -10198,6 +10361,31 @@ export type components = {
              */
             message: string;
         };
+        /**
+         * VoicemailMessage
+         * @description A voicemail message
+         */
+        VoicemailMessage: {
+            /** @description False when every download attempt failed */
+            audio_available: boolean;
+            /** @description Null when the caller hid the number */
+            caller_number: string | null;
+            duration_seconds: number;
+            extension: {
+                extension_number: string;
+                /** @description False when nobody is assigned, or the extension is no longer a user extension */
+                has_user: boolean;
+                id: number;
+            };
+            id: number;
+            /**
+             * Format: date-time
+             * @description When the caller was sent to voicemail
+             */
+            received_at: string;
+            /** @enum {string} */
+            state: "new" | "heard";
+        };
     };
     responses: {
         /** @description Queue statistics */
@@ -10453,6 +10641,35 @@ export type components = {
                 "application/json": components["schemas"]["ValidationError"];
             };
         };
+        /** @description The message */
+        VoicemailMessage: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    data: components["schemas"]["VoicemailMessage"];
+                };
+            };
+        };
+        /** @description Unknown, deleted, unfinished, foreign or not yours. Always the same body. */
+        VoicemailMessageNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "voicemail_message_not_found",
+                 *         "message": "This message is not available.",
+                 *         "details": null
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /** @description Use the warm archive (CDRs older than 6 months and up to 12 months) instead of the live table. Honoured only for requests authenticated with an organisation API key; ignored for session (browser) users, including organisation owners. Archived rows have no extension user. CDRs older than the warm period are stored as files and are not available through the API. */
@@ -10499,6 +10716,8 @@ export type components = {
          * @example 456
          */
         UserId: number;
+        /** @description Voicemail message ID */
+        VoicemailMessageId: number;
     };
     requestBodies: never;
     headers: {
@@ -11396,6 +11615,99 @@ export interface operations {
         responses: {
             /** @description CXML routing the destination; `<Hangup/>` when the signature is invalid or expired */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    callTransferResult: {
+        parameters: {
+            query: {
+                /** @description Base64-encoded JSON context (`organization_id`, `from` = the transferring extension number, `returned` = whether the transferring extension was already rung, `exp`) */
+                sd: string;
+                /** @description HMAC-SHA256 of `transfer-result:` followed by the decoded `sd` JSON, keyed with the application key (`APP_KEY`) */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @description Result of the Dial. `CallStatus` is read when it is missing. */
+                    DialCallStatus?: string;
+                    /** @description Seconds of media. When sent, it decides alone whether the call was answered (more than 0). */
+                    DialMediaDuration?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description CXML as described; `<Hangup/>` when the signature is invalid or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    voicemailDialResult: {
+        parameters: {
+            query: {
+                /** @description Signed context */
+                sd: string;
+                /** @description Signature of `sd` */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CXML; `<Hangup/>` when the signature is invalid or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+        };
+    };
+    voicemailRecorded: {
+        parameters: {
+            query: {
+                /** @description Signed context */
+                sd: string;
+                /** @description Signature of `sd` */
+                sig: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `<Hangup/>` CXML, also when the signature is invalid or expired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": components["schemas"]["CxmlResponse"];
+                };
+            };
+            /** @description A wrong Bearer token was sent; `<Hangup/>` CXML */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19386,7 +19698,7 @@ export interface operations {
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
                     /**
-                     * @description Can be true only on `user` extensions.
+                     * @description Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX User cannot change it (422). Changing `type` away from `user` clears it and `user_id`.
                      * @default false
                      */
                     voicemail_enabled?: boolean;
@@ -19498,7 +19810,7 @@ export interface operations {
                     type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
-                    /** @description Can be true only on `user` extensions. */
+                    /** @description Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX User cannot change it (422). Changing `type` away from `user` clears it and `user_id`. */
                     voicemail_enabled?: boolean;
                 };
             };
@@ -19606,7 +19918,7 @@ export interface operations {
                     type?: "user" | "conference" | "ring_group" | "ivr" | "ai_assistant" | "forward" | "queue" | "ai_load_balancer";
                     /** @description Assigned user ID (a user of the organization). Only allowed on `user` extensions. */
                     user_id?: number | null;
-                    /** @description Can be true only on `user` extensions. */
+                    /** @description Unanswered calls go to voicemail. Can be true only on `user` extensions. A PBX User cannot change it (422). Changing `type` away from `user` clears it and `user_id`. */
                     voicemail_enabled?: boolean;
                 };
             };
@@ -25783,6 +26095,233 @@ export interface operations {
                         message?: string;
                         valid?: boolean;
                     };
+                };
+            };
+        };
+    };
+    listVoicemailMessages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Page number for pagination
+                 * @example 1
+                 */
+                page?: components["parameters"]["Page"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": [
+                     *         {
+                     *           "id": 42,
+                     *           "caller_number": "+12025550142",
+                     *           "extension": {
+                     *             "id": 7,
+                     *             "extension_number": "1005",
+                     *             "has_user": true
+                     *           },
+                     *           "received_at": "2026-12-25T09:30:00+00:00",
+                     *           "duration_seconds": 34,
+                     *           "state": "new",
+                     *           "audio_available": true
+                     *         }
+                     *       ],
+                     *       "meta": {
+                     *         "current_page": 1,
+                     *         "last_page": 1,
+                     *         "per_page": 50,
+                     *         "from": 1,
+                     *         "to": 1,
+                     *         "total": 1,
+                     *         "new_count": 1
+                     *       },
+                     *       "mailbox": {
+                     *         "extensions": [
+                     *           {
+                     *             "id": 7,
+                     *             "extension_number": "1005",
+                     *             "voicemail_enabled": true
+                     *           }
+                     *         ],
+                     *         "unassigned_voicemail": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        data: components["schemas"]["VoicemailMessage"][];
+                        /** @description Lets a client explain an empty list */
+                        mailbox: {
+                            /** @description The signed-in user's own user extensions */
+                            extensions: {
+                                extension_number: string;
+                                id: number;
+                                voicemail_enabled: boolean;
+                            }[];
+                            /** @description Whether an extension with no user has voicemail on. Null for every role except Owner and PBX Admin. */
+                            unassigned_voicemail: boolean | null;
+                        };
+                        meta: {
+                            current_page: number;
+                            from: number | null;
+                            last_page: number;
+                            /** @description New messages on all pages */
+                            new_count: number;
+                            /** @constant */
+                            per_page: 50;
+                            to: number | null;
+                            total: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getVoicemailMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Voicemail message ID */
+                id: components["parameters"]["VoicemailMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["VoicemailMessage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["VoicemailMessageNotFound"];
+        };
+    };
+    deleteVoicemailMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Voicemail message ID */
+                id: components["parameters"]["VoicemailMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["VoicemailMessageNotFound"];
+        };
+    };
+    updateVoicemailMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Voicemail message ID */
+                id: components["parameters"]["VoicemailMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "state": "heard"
+                 *     }
+                 */
+                "application/json": {
+                    /** @enum {string} */
+                    state: "new" | "heard";
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["VoicemailMessage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["VoicemailMessageNotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getVoicemailMessageAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Voicemail message ID */
+                id: components["parameters"]["VoicemailMessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The audio */
+            200: {
+                headers: {
+                    "Cache-Control"?: "private, no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": string;
+                    "audio/wav": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["VoicemailMessageNotFound"];
+            /** @description The recording could not be fetched from the voice provider */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "audio_unavailable",
+                     *         "message": "The audio of this message is not available.",
+                     *         "details": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The stored audio could not be read. Try again later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "audio_storage_error",
+                     *         "message": "The audio could not be read. Try again.",
+                     *         "details": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

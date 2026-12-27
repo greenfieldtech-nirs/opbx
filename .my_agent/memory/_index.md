@@ -2,10 +2,10 @@
 
 > **Agent Instruction**: Read this file first to orient yourself. Each module has its own memory file in this directory. Update the relevant memory file after making changes to any module.
 >
-> **Last Updated**: 2026-07-09
+> **Last Updated**: 2026-12-27
 > **Last Audit**: 2026-07-08 — Full memory audit against current codebase completed. See individual module files for updates and known discrepancies.
 > **Project**: OPBX - Open Source Business PBX on Cloudonix CPaaS
-> **Stack**: Laravel 12 (PHP 8.4) + React 18 (TypeScript) + Go Dialer Worker + Java/Vert.x 5 AMD/ACD Workers
+> **Stack**: Laravel 13 (PHP 8.5) + React 19 (TypeScript) + Go Dialer Worker + Java/Vert.x 5 AMD/ACD Workers
 
 ---
 
@@ -31,6 +31,7 @@
 | **Supervisor Role** | [supervisor.md](supervisor.md) | SupervisorAssignmentController, SupervisorDashboardController, SupervisorFilterService | Dashboard, LiveCalls, CallLogs, UsersComplete |
 | **Profile Management** | [profile-management.md](profile-management.md) | ProfileController | Profile |
 | **Extensions** | [extensions.md](extensions.md) | ExtensionCrudController, Extension model | Extensions |
+| **Voicemail** | [voicemail.md](voicemail.md) | VoicemailWebhookController, VoicemailMessageController, VoicemailAccess | Voicemail, VoicemailField |
 | **Phone Numbers (DIDs)** | [phone-numbers.md](phone-numbers.md) | PhoneNumberController, DidNumber model | PhoneNumbers |
 | **Ring Groups** | [ring-groups.md](ring-groups.md) | RingGroupController, RingGroup model | RingGroups |
 | **Call Queues (ACD)** | [call-queues.md](call-queues.md) | CallQueueController, QueuePollController, acd-worker | CallQueues, CallQueueDetail, QueueReports |

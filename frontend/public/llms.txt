@@ -1,6 +1,6 @@
 # OPBX
 
-> OPBX is an open-source (MIT) business PBX built on the Cloudonix CPaaS. It connects AI voice agents and human teams on one phone system: extensions, ring groups, call queues, IVR menus, business hours, AI assistants, an auto dialer and a browser web phone. Cloudonix handles SIP, media and telephony; OPBX decides call routing in real time.
+> OPBX is an open-source (MIT) business PBX built on the Cloudonix CPaaS. It connects AI voice agents and human teams on one phone system: extensions, ring groups, call queues, IVR menus, business hours, voicemail, AI assistants, an auto dialer and a browser web phone. Cloudonix handles SIP, media and telephony; OPBX decides call routing in real time.
 
 OPBX can be self-hosted for free on your own infrastructure (Docker), or tried in OPBX Cloud, the hosted service, which is for demonstration and evaluation under the [Terms of Use](/terms.md). Every public page of this site is also available as Markdown, linked below. The full text of all of them is in one file at [/llms-full.txt](/llms-full.txt).
 

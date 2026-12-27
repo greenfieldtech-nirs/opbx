@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Call records have a new field, `went_to_voicemail`, and Call Logs shows a **Voicemail** badge. It means the call was sent to voicemail, also when the caller gave up while the phone rang. A call that reached the greeting shows as answered, with billed time. When the caller gave up while the phone rang, the call shows as cancelled with no billed time, and still carries the Voicemail badge.
 - Messages are kept until deleted; `VOICEMAIL_RETENTION_DAYS` (off by default, 1 to 99999) deletes older ones.
 
+### Documentation - 2026-12-27
+
+- The user guide and API reference describe what happens when a blind transfer is not answered, and outside numbers written without "+". The home page, README and MCP tool text cover voicemail.
+
 ### Changed - Extension voicemail
 
 - Changing an extension's type away from PBX User now clears the assigned user and the voicemail setting. After changing back, choose the user again.

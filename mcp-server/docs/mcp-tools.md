@@ -272,7 +272,7 @@
 | `type` | enum(user\|conference\|ring_group\|ivr\|ai_assistant\|forward\|ai_load_balancer) | yes | Extension type. Conditional configuration key required per type: user (user_id), conference (conference_room_id), ring_group (ring_group_id), ivr (ivr_id), ai_assistant (ai_assistant_id), ai_load_balancer (ai_load_balancer_id), forward (forward_to). |
 | `status` | enum(active\|inactive) | yes |  |
 | `user_id` | any | no | Assigned user ID (required for type=user) |
-| `voicemail_enabled` | boolean | no | Enable voicemail (default: true) |
+| `voicemail_enabled` | boolean | no | Send unanswered calls to voicemail (default: false; only for type=user) |
 | `default_caller_id_did_id` | any | no | Default outbound caller ID (must be an active DID of the organization) |
 | `configuration` | object | no | Type-specific configuration (see type field) |
 
@@ -1820,7 +1820,7 @@ _No arguments._
 | `type` | enum(user\|conference\|ring_group\|ivr\|ai_assistant\|forward\|ai_load_balancer) | no |  |
 | `status` | enum(active\|inactive) | no |  |
 | `user_id` | any | no | Assigned user ID (required for type=user) |
-| `voicemail_enabled` | boolean | no | Enable voicemail (default: true) |
+| `voicemail_enabled` | boolean | no | Send unanswered calls to voicemail (default: false; only for type=user) |
 | `default_caller_id_did_id` | any | no | Default outbound caller ID (must be an active DID of the organization) |
 | `configuration` | object | no | Type-specific configuration (see type field) |
 

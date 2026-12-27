@@ -23,6 +23,7 @@ import {
   Settings,
   Shield,
   Users,
+  Voicemail,
   Workflow,
   Zap,
   ZoomIn,
@@ -113,6 +114,14 @@ export const features: Feature[] = [
     description:
       'Catch a call that is going wrong while you can still save it. See live calls as they happen, then listen in, coach your agent privately, or join the conversation.',
     screenshot: 'real-time-monitoring',
+    status: 'production',
+  },
+  {
+    icon: Voicemail,
+    title: 'Voicemail',
+    description:
+      'Hear from the callers you missed. When nobody picks up, callers can leave a message for the extension, and its user gets it by email with the recording attached and can play it in OPBX.',
+    screenshot: 'voicemail',
     status: 'production',
   },
   {

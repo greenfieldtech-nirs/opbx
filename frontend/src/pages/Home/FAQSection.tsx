@@ -22,7 +22,7 @@ export const faqs = [
   {
     question: 'What features are included?',
     answer:
-      'OPBX includes multi-tenant organizations, user extensions, DID number mapping, inbound call routing (direct, ring groups, IVR, AI assistants), business hours routing, call logs, real-time call presence, AI voice agents, auto dialer, call tracking, AI load balancers, and a complete admin UI.',
+      'OPBX includes multi-tenant organizations, user extensions, DID number mapping, inbound call routing (direct, ring groups, IVR, AI assistants), business hours routing, voicemail, call logs, real-time call presence, AI voice agents, auto dialer, call tracking, AI load balancers, and a complete admin UI.',
   },
   {
     question: 'Can I use OPBX for outbound calling?',

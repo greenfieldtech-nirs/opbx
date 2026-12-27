@@ -55,6 +55,7 @@ A complete business PBX solution with powerful features that scale with your org
 - **IVR Menus**: Let callers reach the right team on their own and free your staff from acting as a switchboard. Build menus with your own recordings or text-to-speech, and send each choice to a person, a queue, or an AI agent.
 - **Business Hours**: Keep winning business after the office closes. Set weekly hours, import public holidays, and send after-hours callers to an AI agent or an on-call team instead of an unanswered phone.
 - **Real-Time Monitoring**: Catch a call that is going wrong while you can still save it. See live calls as they happen, then listen in, coach your agent privately, or join the conversation.
+- **Voicemail**: Hear from the callers you missed. When nobody picks up, callers can leave a message for the extension, and its user gets it by email with the recording attached and can play it in OPBX.
 - **Call Recording**: Settle disputes with facts and coach your team with real calls. Record calls automatically, play them back from the call log, and decide by role who can listen.
 - **Trunk Management**: Choose your carriers and keep control of what your calls cost. Connect the SIP providers you prefer, manage inbound and outbound trunks in one place, and set them up faster with the built-in configuration cheatsheet.
 - **Web Phone**: Get your team on calls from any browser, with no desk phones to buy. Staff can call, transfer, and add a third person, and you can embed the dialer in your CRM so they never leave the customer record.
@@ -152,7 +153,7 @@ Yes! OPBX is fully open source under the MIT license. You can self-host it on yo
 
 ### What features are included?
 
-OPBX includes multi-tenant organizations, user extensions, DID number mapping, inbound call routing (direct, ring groups, IVR, AI assistants), business hours routing, call logs, real-time call presence, AI voice agents, auto dialer, call tracking, AI load balancers, and a complete admin UI.
+OPBX includes multi-tenant organizations, user extensions, DID number mapping, inbound call routing (direct, ring groups, IVR, AI assistants), business hours routing, voicemail, call logs, real-time call presence, AI voice agents, auto dialer, call tracking, AI load balancers, and a complete admin UI.
 
 ### Can I use OPBX for outbound calling?
 

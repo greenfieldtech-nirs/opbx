@@ -44,7 +44,7 @@ const extensionFields = {
   status: statusEnum.describe("Extension status"),
   user_id: z.number().int().positive().nullable().optional()
     .describe("Assigned user ID (required for type=user)"),
-  voicemail_enabled: z.boolean().optional().describe("Enable voicemail (default: true)"),
+  voicemail_enabled: z.boolean().optional().describe("Send unanswered calls to voicemail (default: false; only for type=user)"),
   default_caller_id_did_id: z.number().int().positive().nullable().optional()
     .describe("Default outbound caller ID (must be an active DID of the organization)"),
   configuration: extensionConfigSchema.optional()
