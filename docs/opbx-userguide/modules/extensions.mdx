@@ -42,7 +42,7 @@ Use this module to:
 
 An Owner's extension is the PBX User extension assigned to an Owner account. A PBX Admin cannot open, toggle, delete or reset it, and does not see its password.
 
-A PBX User may change their own extension through the API but cannot change its type, its assigned user or its status.
+A PBX User may change their own extension through the API but cannot change its type, its assigned user, its status or its voicemail switch.
 
 ## Extension types
 
@@ -69,7 +69,9 @@ A **Call Queue** extension lets agents transfer callers into a queue by number. 
 | Default Caller ID | No | **None** or a phone number of your organization; the list shows active numbers | Caller ID for outbound calls from this extension |
 | Status | Set in the list | Active or Inactive. Default: Active | Inactive extensions are not routed to |
 
-The API also accepts `voicemail_enabled` (PBX User only; any other type is refused with "Voicemail can only be enabled for user extensions."). The page always sends it as off.
+### Voicemail
+
+PBX User extensions have a **Voicemail** switch in the Create and Edit dialogs (API: `voicemail_enabled`; any other type is refused with "Voicemail can only be enabled for user extensions."). When it is on, unanswered calls to the extension go to voicemail. Owner and PBX Admin change it; a PBX User cannot, also not through the API. Changing the type away from PBX User clears the assigned user and the switch. See [Voicemail](/opbx/modules/voicemail).
 
 :::warning Extension numbers cannot be changed
 The number is fixed after creation. To use another number, create a new extension and delete the old one. The delete is refused while the old extension is still used in routing.
@@ -118,6 +120,8 @@ Who can do this: Owner and PBX Admin (a PBX Admin not an Owner's extension). A P
 3. Click **Save Changes**.
 
 Result: the toast "Extension updated successfully" appears and the list shows the new values.
+
+A change of user or type also changes who can open the extension's voicemail messages. See [What happens when an extension changes](/opbx/modules/voicemail#what-happens-when-an-extension-changes).
 
 Changing the type **to** PBX User generates a SIP password and creates the Cloudonix subscriber; changing it **from** PBX User removes the password and the subscriber, so its SIP credentials stop working. Other edits of a PBX User extension do not call Cloudonix.
 
@@ -283,4 +287,5 @@ See the [OPBX REST API reference](https://developers.cloudonix.com/opbxRestOpenA
 - [Ring Groups](/opbx/modules/ring-groups) — extensions are ring-group members
 - [Phone Numbers](/opbx/modules/phone-numbers) — route a number to an extension, and use a number as caller ID
 - [Web Phone](/opbx/modules/web-phone) — a browser phone that registers with a PBX User extension
+- [Voicemail](/opbx/modules/voicemail) — messages left on unanswered calls
 - [Outbound Calling Overview](/opbx/installation/outbound-calling-overview) — how the caller ID is chosen

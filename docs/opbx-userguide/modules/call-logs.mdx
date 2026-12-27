@@ -166,6 +166,16 @@ A recording is removed when its retention period ends. After that the row stays,
 
 The export uses the applied filters (not the sort order; it is always newest first) and is produced in chunks of 1000 records, so large exports do not run out of memory. Its columns are Timestamp, Extension, From (the Caller ID), To (the destination), Call Start Time, Call Answer Time, Call End Time, Domain, Session Token, Duration (sec), Billable (sec) and Status.
 
+## Voicemail calls
+
+A **Voicemail** badge next to the **Disposition** (and in the call's details) means the call was **sent to voicemail**, also when the caller gave up while the phone rang or left no message. The API field is `went_to_voicemail`. The CSV export does not include it.
+
+A voicemail call shows as answered, with billed (connected) time, because the greeting answers the call. Use the badge to tell it apart from a call a person answered.
+
+The raw data of a call no longer contains `session.profile.raw-recordings`, `session.profile.recordings` or `session.profile.app-call-data`. Records stored before this release are not changed.
+
+The messages themselves are on the [Voicemail](/opbx/modules/voicemail) page.
+
 ## Which extension a call belongs to
 
 OPBX stores the extension on the call record when Cloudonix reports the call, by the first rule that applies:
@@ -231,6 +241,7 @@ See the [OPBX REST API reference](https://developers.cloudonix.com/opbxRestOpenA
 ## Related modules
 
 - [Live Calls](/opbx/modules/live-calls) — real-time view of calls in progress
+- [Voicemail](/opbx/modules/voicemail) — messages left on unanswered calls
 - [Announcements](/opbx/modules/recordings) — recordings for IVR prompts and announcements (different from call recordings)
 - [AMD Worker](/opbx/workers/amd-worker) — voicemail detection service
 - [Call Notifications](/opbx/modules/call-notifications) — webhook notifications for call events

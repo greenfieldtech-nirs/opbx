@@ -111,6 +111,20 @@ Types of PBX extensions.
 
 The `extensions.type` column also allows `virtual`, which has no enum case.
 
+### VoicemailStatus
+
+State of a voicemail message's recording.
+
+**File:** `App\Enums\VoicemailStatus`  
+**Table Column:** `voicemail_messages.status`
+
+| Case | Value | Description |
+|------|-------|-------------|
+| `RECORDING` | recording | The greeting played; nothing to show yet |
+| `PENDING` | pending | The recording was reported; the audio is being downloaded |
+| `AVAILABLE` | available | Ready to play |
+| `UNAVAILABLE` | unavailable | The audio could not be stored; the message is still listed |
+
 ### RoutingDestinationType
 
 Where an answered auto-dialer call is sent.

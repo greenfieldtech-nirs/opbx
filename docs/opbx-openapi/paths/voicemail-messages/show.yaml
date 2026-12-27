@@ -1,0 +1,83 @@
+paths:
+  /v1/voicemail-messages/{id}:
+    get:
+      tags:
+      - Voicemail
+      summary: Get one voicemail message
+      description: |
+        Does not change the state. The link in the voicemail email uses it.
+
+        Permission: as for the list. A message that is unknown, deleted, unfinished, of another
+        organization or not yours answers one identical 404.
+      operationId: getVoicemailMessage
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: ../../components/parameters/path/VoicemailMessageId.yaml
+      responses:
+        '200':
+          $ref: ../../components/responses/VoicemailMessage.yaml
+        '401':
+          $ref: ../../components/responses/Unauthorized.yaml
+        '403':
+          $ref: ../../components/responses/Forbidden.yaml
+        '404':
+          $ref: ../../components/responses/VoicemailMessageNotFound.yaml
+    patch:
+      tags:
+      - Voicemail
+      summary: Mark a voicemail message as heard or new
+      description: 'Permission and 404: as for getting the message.'
+      operationId: updateVoicemailMessage
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: ../../components/parameters/path/VoicemailMessageId.yaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state:
+                  type: string
+                  enum: [new, heard]
+            example:
+              state: heard
+      responses:
+        '200':
+          $ref: ../../components/responses/VoicemailMessage.yaml
+        '401':
+          $ref: ../../components/responses/Unauthorized.yaml
+        '403':
+          $ref: ../../components/responses/Forbidden.yaml
+        '404':
+          $ref: ../../components/responses/VoicemailMessageNotFound.yaml
+        '422':
+          $ref: ../../components/responses/ValidationError.yaml
+    delete:
+      tags:
+      - Voicemail
+      summary: Delete a voicemail message and its audio
+      description: |
+        The message leaves the list at once. If the audio cannot be removed from storage now, the
+        answer is still 204 and the hourly clean-up tries again. Copies already sent by email are
+        not removed. A second delete answers 404.
+
+        Permission and 404: as for getting the message.
+      operationId: deleteVoicemailMessage
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: ../../components/parameters/path/VoicemailMessageId.yaml
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: ../../components/responses/Unauthorized.yaml
+        '403':
+          $ref: ../../components/responses/Forbidden.yaml
+        '404':
+          $ref: ../../components/responses/VoicemailMessageNotFound.yaml

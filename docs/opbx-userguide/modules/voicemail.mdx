@@ -1,0 +1,192 @@
+---
+sidebar_position: 3
+slug: /modules/voicemail
+sidebar_class_name: cxGuidesSidebar
+title: "Voicemail"
+description: "Switch voicemail on for an extension, hear, mark and delete messages, and understand the email copy, retention and privacy limits"
+---
+
+# Voicemail
+
+When a call to an extension is not answered, the caller can leave a message. The message is stored in OPBX, listed on the **Voicemail** page (`/ui/voicemail`) and, when email is set up, sent to the extension's user with the recording attached.
+
+## Before you switch it on
+
+:::warning Check your local recording rules
+Voicemail records the caller's voice. It records even when call recording is switched off for the organization. You, the operator, must check the laws that apply to recording and storing messages where you and your callers are, and tell callers what you must tell them.
+:::
+
+- **Existing switches start working at this release.** An extension whose voicemail setting is already on starts taking messages, and its user gets the audio by email. In earlier releases the extension form turned the setting off whenever it saved, so check your extensions.
+- Voicemail is available for **PBX User** extensions only.
+- Email needs a supported provider. See [Email notification](#email-notification).
+
+## Switch voicemail on
+
+Who can do this: Owner and PBX Admin (a PBX Admin not on an Owner's extension). A PBX User cannot change the switch, not on the page and not through the API.
+
+1. Open **Extensions** in the sidebar.
+2. Click the extension, or click **Add Extension** to create one.
+3. Set **Extension Type** to **PBX User**.
+4. Choose the user under **Assignment**. Without a user, messages go to the Owners and PBX Admins.
+5. Turn on **Voicemail**. The text under the switch says who will be able to listen.
+6. Click **Save Changes** (or **Create Extension**).
+
+{/* SCREENSHOT: extensions-voicemail-switch — Edit Extension dialog for extension 1005 with the Voicemail switch on and the "Assigned to ..." text below it */}
+
+## When a call goes to voicemail
+
+A call to an active extension with voicemail on goes to voicemail when the call is **not answered**: the phone is busy, nobody answers within 30 seconds, or no phone is registered. This also applies when the call reaches the extension through a phone number, an IVR option, a business-hours rule or a fallback, and when an unanswered [blind transfer](/opbx/modules/web-phone#transfer-a-call) goes to the extension. Such a transfer does not ring back the person who made it.
+
+Voicemail is **never** used for:
+
+- members of a ring group;
+- agents of a call queue;
+- the origin leg of a [click-to-call](/opbx/modules/click-to-call) call;
+- an inactive extension;
+- an extension that forwards the call to another number.
+
+The caller hears "The person you called is not available. Please leave a message after the beep." and then the beep. Recording stops when the caller hangs up, or after 10 seconds of silence.
+
+- A caller who hangs up during the greeting leaves no message.
+- A silent caller can leave a message with no speech in it.
+
+In [Call Logs](/opbx/modules/call-logs#voicemail-calls) the call shows as answered, with connected time, and carries a **Voicemail** badge.
+
+## Who can hear messages
+
+| Extension | Who can hear, mark and delete its messages in OPBX |
+|-----------|-----------------------------------------------------|
+| Has a user | Only that user, whatever their role |
+| Has no user (or is no longer a PBX User extension) | Owners and PBX Admins |
+
+API keys, the embedded dialer and a platform manager who operates as your organization cannot reach voicemail.
+
+## What happens when an extension changes
+
+Messages are kept when an extension changes. Who can open them changes.
+
+| Change | What happens to the messages |
+|--------|------------------------------|
+| Another user is assigned | The earlier user's messages are kept, but neither user sees them while the extension has the new user |
+| The user is unassigned or deleted | Owners and PBX Admins can hear all messages of the extension. The former user no longer sees them |
+| The type changes away from **PBX User** | The assigned user and the voicemail switch are cleared. Owners and PBX Admins can hear the messages. After changing the type back, choose the user again and switch voicemail on again |
+| A user is assigned to an extension that had none | Messages left while it had no user become theirs. Messages of earlier users stay hidden from them |
+| The extension is deleted | Its messages are deleted |
+
+## Listen, mark and delete
+
+Who can do this: see [Who can hear messages](#who-can-hear-messages). Every role has **Voicemail** in the sidebar.
+
+{/* SCREENSHOT: voicemail-list — Voicemail page with one new and one heard message from fictional numbers such as +12025550142, and the new-message count above the table */}
+
+The list shows the newest messages first, 50 per page, with caller, extension, received time and length. New messages are bold and carry a **New** badge. The page refreshes every 30 seconds.
+
+### Play a message
+
+1. Open **Voicemail** in the sidebar.
+2. Click the play button in the message's row. The message is marked as heard.
+3. Click the button again to stop.
+
+**Audio unavailable** means OPBX could not fetch the recording. The message is still listed, and you can mark or delete it.
+
+### Mark a message as heard or new
+
+1. Click the envelope button in the message's row (**Mark as heard** or **Mark as new**).
+
+### Delete a message
+
+1. Click the trash button in the message's row.
+2. Read the **Delete this message?** dialog and click **Delete**.
+
+{/* SCREENSHOT: voicemail-delete-dialog — the Delete this message? dialog */}
+
+The message and its recording are removed from OPBX and cannot be recovered. **Copies already sent by email are not removed**, and see [What OPBX cannot control](#what-opbx-cannot-control).
+
+### Open a message from its email
+
+1. Click **Listen in OPBX** in the email.
+2. Sign in if asked. The page shows the message in a **Message from your email** card, with the same three buttons.
+
+{/* SCREENSHOT: voicemail-linked-message — Voicemail page with the Message from your email card above the list */}
+
+"This message is not available" means it was deleted, or it belongs to a mailbox you cannot open.
+
+## Email notification
+
+When a new message is stored, OPBX emails the extension's user. The email shows the caller number (or **Unknown number**), the time in the organization's time zone, the length and a link to the message, and has the recording attached.
+
+- No email is sent when the extension has no user, or the user is not active.
+- If the recording is too large or the provider refuses it, the email is sent without the attachment and says to listen in OPBX.
+- A failed send is tried up to 3 times. An email that got lost before it was sent is sent again, for messages between 1 and 24 hours old.
+
+**OPBX access rules do not apply to the emailed copy.** Anyone who can read that mailbox, or a forwarded email, can play the recording. **Deleting a message in OPBX does not delete the emailed copy.**
+
+### Which email providers work
+
+| Provider | Voicemail email |
+|----------|-----------------|
+| Mailgun | Sent with the recording. Open and click tracking is off for voicemail emails |
+| Mailjet | Sent with the recording. Open and click tracking is off for voicemail emails |
+| Brevo (Sendinblue) | Sent with the recording. See the note below about tracking |
+| MailerLite | **No email is sent**, because it takes no attachments. The message is still listed and playable |
+| None configured | No email is sent |
+
+The provider is set with `EMAIL_PROVIDER` and its keys. See the [Configuration Reference](/opbx/data-models/configuration/index#transactional-email).
+
+#### Brevo tracking and Brevo's own copy
+
+Brevo adds open and click tracking to voicemail emails. OPBX cannot turn this off. In Brevo, switch on Anonymous email tracking for transactional email. Brevo offers full removal only to Enterprise customers, on request. If you need no tracking, use Mailgun or Mailjet.
+
+Brevo also keeps its own logs of sent emails, and can keep previews that show the caller number. Set in your Brevo account how long they are kept.
+
+## How long messages are kept
+
+Messages are kept **until they are deleted**. Retention by age is off by default.
+
+To delete messages older than a number of days:
+
+1. Set `VOICEMAIL_RETENTION_DAYS` in `.env` to a whole number from 1 to 99999. Empty means messages are kept. A value that is not such a number deletes nothing by age, and a warning is logged.
+2. Make sure your `docker-compose.yml` passes the variable to the `app` and `scheduler` services. Copy the line from `docker-compose.yml.example` into the `environment` list of both services:
+
+   ```yaml
+   - VOICEMAIL_RETENTION_DAYS=${VOICEMAIL_RETENTION_DAYS:-}
+   ```
+
+3. Run `docker compose up -d` so both services are recreated with the new value.
+
+:::warning
+Setting `.env` alone does nothing on an existing installation: the line in `docker-compose.yml` is also needed.
+:::
+
+The clean-up runs hourly.
+
+## What OPBX cannot control
+
+- **The emailed copy.** It stays in the recipient's mailbox, at your email provider and wherever it is forwarded.
+- **What an administrator can do.** An administrator can unassign a user, delete the user, or change the extension's type, and then hear the extension's messages. An administrator can also reset a user's password, or change the email address that receives the audio. This is a known limit: an extension user's email address decides where the audio goes, and an administrator can change it.
+- **What an API key can do.** An API key with write access to extensions can unassign a user or change the type too. The key itself cannot hear messages, but administrators then can, and a PBX Admin may then hear an Owner's old messages.
+- **Cloudonix's own copy.** Cloudonix keeps its own copy of the recording for up to 15 days. Deleting in OPBX does not remove it, and whoever holds your organization's Cloudonix API key can reach it.
+- **Backups.** Database backups keep the details of deleted messages, such as the caller number and time. Treat them accordingly.
+- **Storage.** Audio is stored with your other recordings and grows with use. Watch the free disk space, and switch on [retention](#how-long-messages-are-kept) if needed.
+
+## Your own reverse proxy
+
+If you run your own proxy in front of OPBX, do not log the query strings of `/api/webhooks/`, `/api/voice/` and `/api/callbacks/`. They can contain recording addresses.
+
+## Related API endpoints
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| GET | `/v1/voicemail-messages` | List the messages you may hear |
+| GET | `/v1/voicemail-messages/{id}` | One message |
+| PATCH | `/v1/voicemail-messages/{id}` | Mark as `heard` or `new` |
+| DELETE | `/v1/voicemail-messages/{id}` | Delete the message and its audio |
+| GET | `/v1/voicemail-messages/{id}/audio` | Play the audio (marks it heard) |
+
+They need a signed-in user's token. See the [OPBX REST API reference](https://developers.cloudonix.com/opbxRestOpenAPI).
+
+## Related modules
+
+- [Extensions](/opbx/modules/extensions)
+- [Call Logs](/opbx/modules/call-logs)
+- [Web Phone](/opbx/modules/web-phone)

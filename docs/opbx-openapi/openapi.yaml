@@ -58,6 +58,7 @@ info:
       | **Call Detail Records** | CDR records, statistics, export and recording |
       | **Call Origination** | Place a call between two parties with an organization API key (click-to-call) and read its state |
       | **Recordings** | Recording management and download |
+      | **Voicemail** | List, get, mark, delete and play the voicemail messages you may hear |
       | **Inbound Blacklist** | Blocked caller management |
       | **Outbound Whitelist** | Outbound dialing restrictions |
       | **Settings** | Cloudonix settings |
@@ -101,6 +102,7 @@ info:
       | `/callbacks/voice/transfer` | Web Phone blind transfer: routes the destination for the moved call (signed URL) |
       | `/callbacks/voice/campaign-route` | Answered auto-dialer call routed to a ring group or call queue (signed URL) |
       | `/callbacks/voice/campaign-reroute` | Auto-dialer call sent to its destination again after a voicemail beep (signed URL) |
+      | `/voice/voicemail-dial-result`, `/voice/voicemail-recorded` | Voicemail greeting after an unanswered call, and the finished recording (signed URLs) |
 
     ### Platform Manager
 
@@ -846,6 +848,21 @@ paths:
   /voice/route:
     $ref: './paths/voice/route.yaml#/paths/~1voice~1route'
 
+  /voice/voicemail-dial-result:
+    $ref: './paths/voice/voicemail.yaml#/paths/~1voice~1voicemail-dial-result'
+
+  /voice/voicemail-recorded:
+    $ref: './paths/voice/voicemail.yaml#/paths/~1voice~1voicemail-recorded'
+
+  /v1/voicemail-messages:
+    $ref: './paths/voicemail-messages/index.yaml#/paths/~1v1~1voicemail-messages'
+
+  /v1/voicemail-messages/{id}:
+    $ref: './paths/voicemail-messages/show.yaml#/paths/~1v1~1voicemail-messages~1{id}'
+
+  /v1/voicemail-messages/{id}/audio:
+    $ref: './paths/voicemail-messages/audio.yaml#/paths/~1v1~1voicemail-messages~1{id}~1audio'
+
   /webhooks/auto-dialer/amd-result:
     $ref: './paths/webhooks/auto-dialer-amd-result.yaml#/paths/~1webhooks~1auto-dialer~1amd-result'
 
@@ -1112,6 +1129,8 @@ tags:
     description: User management within organization
   - name: Extensions
     description: Extension (SIP endpoint) management
+  - name: Voicemail
+    description: Voicemail messages of the signed-in user. API keys are refused
   - name: Conference Rooms
     description: Conference room management
   - name: Ring Groups

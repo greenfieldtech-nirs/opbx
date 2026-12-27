@@ -53,7 +53,9 @@ properties:
     example: active
   voicemail_enabled:
     type: boolean
-    description: Whether voicemail is enabled (USER type only)
+    description: >-
+      Whether unanswered calls to the extension go to voicemail (`user` type only). Cleared, with
+      `user_id`, when the type changes away from `user`.
     example: true
   configuration:
     type:

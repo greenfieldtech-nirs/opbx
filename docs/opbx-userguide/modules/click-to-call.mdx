@@ -73,7 +73,7 @@ A call that was accepted but has not started yet, and whose key was revoked or l
 1. Your software sends `POST /v1/call-originations`. OPBX checks the request and answers **202** with `"status": "queued"`.
 2. A **202 means the call was accepted for placement. It does not mean the destination is allowed or that the call will connect.**
 3. OPBX places the call, normally within a second. It calls the origin first (its own devices only, no voicemail, no call forwarding, 30 seconds of ringing by default, set by `CALL_ORIGINATION_RING_TIMEOUT`).
-4. When the origin answers, OPBX dials the destination.
+4. When the origin answers, OPBX dials the destination. A destination extension with [voicemail](/opbx/modules/voicemail) on takes a message when it does not answer. The origin never goes to voicemail.
 5. Your software polls `GET /v1/call-originations/{id}` until `status` is `ended` or `failed`, then reads `outcome`.
 
 ### Request
