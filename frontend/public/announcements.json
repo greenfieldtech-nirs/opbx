@@ -1,5 +1,11 @@
 [
   {
+    "date": "2026-12-27",
+    "type": "New Release",
+    "text": "Version 0.1.2-rc3 is now available for download, this releast introduces voicemail and improved AMD functions.",
+    "badge": "new_release"
+  },
+  {
     "date": "2026-11-22",
     "type": "New Release",
     "text": "Version 0.1.2-rc2 is now available for download, addressing stability and new web phone features.",
@@ -22,7 +28,8 @@
     "type": "New Feature",
     "text": "Call Queues and Call Queue Dashboards are now available in OPBX Cloud and OPBX OSS.",
     "badge": "feature"
-  },
+  }
+  ,
   {
     "date": "2026-09-01",
     "type": "New Feature",
