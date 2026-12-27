@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { callerIdentity, callerLabel, isLive } from '../incomingCall';
+import JsSIP from 'jssip';
+import { callerIdentity, callerLabel, isLive, sipCallId } from '../incomingCall';
 
 const session = (user: string | undefined, displayName?: string, uri = `sip:${user}@pbx.example.com`) => ({
   remote_identity: { display_name: displayName, uri: { user, toString: () => uri } },
@@ -35,5 +36,21 @@ describe('isLive', () => {
     expect(isLive(null)).toBe(false);
     expect(isLive({ isEnded: () => true })).toBe(false);
     expect(isLive({ isEnded: () => false })).toBe(true);
+  });
+});
+
+describe('sipCallId', () => {
+  it('reads the call ID from a real JsSIP session (3.14.2 removed the private _request field)', () => {
+    const real = (JsSIP as any).RTCSession.prototype;
+    const read: PropertyKey[] = [];
+    sipCallId(new Proxy({}, { get: (_target, key) => { read.push(key); return undefined; } }));
+    expect(read.length).toBeGreaterThan(0);
+    expect(read.every((key) => key in real)).toBe(true);
+  });
+
+  it('is null without a session or a request', () => {
+    expect(sipCallId({ request: { call_id: 'abc@pbx.test' } })).toBe('abc@pbx.test');
+    expect(sipCallId({})).toBeNull();
+    expect(sipCallId(null)).toBeNull();
   });
 });

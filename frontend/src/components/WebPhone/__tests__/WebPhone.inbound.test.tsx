@@ -48,7 +48,7 @@ const makeSession = (user: string, displayName = '') => {
   const session = {
     ...e,
     remote_identity: { display_name: displayName, uri: { user, toString: () => `sip:${user}@pbx.test` } },
-    _request: { call_id: `cid-${user}@pbx.test` },
+    request: { call_id: `cid-${user}@pbx.test` },
     isEnded: () => ended,
     answer: vi.fn(),
     terminate: vi.fn(() => { ended = true; e.emit('failed', { cause: 'Rejected' }); }),

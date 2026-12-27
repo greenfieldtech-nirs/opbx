@@ -76,7 +76,7 @@ const makeSession = (user: string, direction: 'incoming' | 'outgoing') => {
     direction,
     sender,
     remote_identity: { display_name: '', uri: { user, toString: () => `sip:${user}@pbx.test` } },
-    _request: { call_id: `cid-${user}@pbx.test` },
+    request: { call_id: `cid-${user}@pbx.test` },
     connection: { getSenders: () => [sender], getReceivers: () => [{ track: track(`voice-${user}`) }] },
     confirmed: false,
     isEnded: () => ended,

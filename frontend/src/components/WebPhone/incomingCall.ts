@@ -29,5 +29,5 @@ export function isLive(session: any): boolean {
 
 /** The SIP Call-ID of a JsSIP session's dialog (the server finds the call by it), or null. */
 export function sipCallId(session: any): string | null {
-  return session?._request?.call_id ?? null;
+  return session?.request?.call_id ?? null;
 }
