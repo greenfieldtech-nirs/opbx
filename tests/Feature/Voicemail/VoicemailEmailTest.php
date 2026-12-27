@@ -243,6 +243,26 @@ final class VoicemailEmailTest extends TestCase
         $this->assertNotNull($this->fresh($message)->email_settled_at);
     }
 
+    /** @return array<string, array{int}> */
+    public static function refusalsAboutUs(): array
+    {
+        return ['bad key' => [401], 'forbidden' => [403], 'provider rate limit' => [429]];
+    }
+
+    #[DataProvider('refusalsAboutUs')]
+    public function test_a_refusal_about_the_sender_does_not_drop_the_audio(int $status): void
+    {
+        $this->answers = [$status];
+        $this->message();
+
+        $this->work();
+        $this->assertCount(1, $this->sent);
+        $this->travel(301)->seconds();
+        $this->work();
+
+        $this->assertSame(self::AUDIO, $this->sent[1]['attachment']);
+    }
+
     public function test_three_server_errors_wait_five_minutes_and_an_hour_then_give_up(): void
     {
         $this->freezeSecond();

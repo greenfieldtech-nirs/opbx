@@ -272,6 +272,26 @@ final class RecordedNoticeTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_the_recording_of_a_notice_reaches_the_email_provider_as_an_attachment(): void
+    {
+        $emails = 0;
+        $this->fakeRecordingAndEmail($emails);
+
+        $this->notice($this->missedCall());
+        $this->work(2);
+
+        $user = User::withoutGlobalScopes()->findOrFail($this->extension->user_id);
+        Http::assertSent(function ($request) use ($user): bool {
+            if (! str_contains($request->url(), 'api.mailgun.net')) {
+                return false;
+            }
+            $parts = array_column($request->data(), 'contents', 'name');
+
+            return $parts['to'] === $user->email && (string) $parts['attachment'] === 'audio';
+        });
+        $this->assertSame(1, $emails);
+    }
+
     public function test_a_repeated_notice_gives_one_email(): void
     {
         $emails = 0;
