@@ -116,6 +116,7 @@ The message and its recording are removed from OPBX and cannot be recovered. **C
 When a new message is stored, OPBX emails the extension's user. The email shows the caller number (or **Unknown number**), the time in the organization's time zone, the length and a link to the message, and has the recording attached.
 
 - No email is sent when the extension has no user, or the user is not active.
+- If OPBX could not fetch the recording, the email says that it is not available.
 - If the recording is too large or the provider refuses it, the email is sent without the attachment and says to listen in OPBX.
 - A failed send is tried up to 3 times. An email that got lost before it was sent is sent again, for messages between 1 and 24 hours old.
 
