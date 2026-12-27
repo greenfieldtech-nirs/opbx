@@ -242,7 +242,7 @@ The other party is sent on, your side of the call ends, and the keypad shows "Ca
 
 The transfer routes the destination exactly as if you had dialled it from your extension:
 
-- **An extension** rings as a normal call to it, including its forwarding and voicemail. The new party sees the original caller's number.
+- **An extension** rings as a normal call to it, including its forwarding and [voicemail](/opbx/modules/voicemail). An unanswered blind transfer to an extension with voicemail on goes to voicemail and does not come back to you. The new party sees the original caller's number.
 - **An outside number** must be allowed by your organization's [outbound whitelist](/opbx/modules/outbound-whitelist), and the new party sees the caller ID your extension uses for its own outbound calls.
 
 Transfer works for calls you placed, calls to your extension, and calls you took from a ring group or a call queue. A transferred queue call counts as answered by you; its handling time ends at the transfer and you become available for the next queue call (after wrap-up). Transfer is not offered on coaching calls.

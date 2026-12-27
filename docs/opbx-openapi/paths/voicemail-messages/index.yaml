@@ -1,0 +1,105 @@
+paths:
+  /v1/voicemail-messages:
+    get:
+      tags:
+      - Voicemail
+      summary: List the voicemail messages you may hear
+      description: |
+        Newest first, 50 per page. No filters and no sorting. An empty mailbox answers an empty
+        `data` array.
+
+        Permission: any signed-in user. The extension's user hears messages left for them. Owner
+        and PBX Admin also hear the messages of extensions with no user. Answers 403 to an
+        organization API key, to a platform manager operating as the organization and to a
+        disabled user; an Embedded Dialer token answers 401.
+      operationId: listVoicemailMessages
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: ../../components/parameters/query/Page.yaml
+      responses:
+        '200':
+          description: One page of messages
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, mailbox]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: ../../components/schemas/VoicemailMessage.yaml
+                  meta:
+                    type: object
+                    required: [current_page, last_page, per_page, from, to, total, new_count]
+                    properties:
+                      current_page:
+                        type: integer
+                      last_page:
+                        type: integer
+                      per_page:
+                        type: integer
+                        const: 50
+                      from:
+                        type: [integer, 'null']
+                      to:
+                        type: [integer, 'null']
+                      total:
+                        type: integer
+                      new_count:
+                        type: integer
+                        description: New messages on all pages
+                  mailbox:
+                    type: object
+                    description: Lets a client explain an empty list
+                    required: [extensions, unassigned_voicemail]
+                    properties:
+                      extensions:
+                        type: array
+                        description: The signed-in user's own user extensions
+                        items:
+                          type: object
+                          required: [id, extension_number, voicemail_enabled]
+                          properties:
+                            id:
+                              type: integer
+                            extension_number:
+                              type: string
+                            voicemail_enabled:
+                              type: boolean
+                      unassigned_voicemail:
+                        type: [boolean, 'null']
+                        description: >-
+                          Whether an extension with no user has voicemail on. Null for every role
+                          except Owner and PBX Admin.
+              example:
+                data:
+                - id: 42
+                  caller_number: '+12025550142'
+                  extension:
+                    id: 7
+                    extension_number: '1005'
+                    has_user: true
+                  received_at: '2026-12-25T09:30:00+00:00'
+                  duration_seconds: 34
+                  state: new
+                  audio_available: true
+                meta:
+                  current_page: 1
+                  last_page: 1
+                  per_page: 50
+                  from: 1
+                  to: 1
+                  total: 1
+                  new_count: 1
+                mailbox:
+                  extensions:
+                  - id: 7
+                    extension_number: '1005'
+                    voicemail_enabled: true
+                  unassigned_voicemail: null
+        '401':
+          $ref: ../../components/responses/Unauthorized.yaml
+        '403':
+          $ref: ../../components/responses/Forbidden.yaml

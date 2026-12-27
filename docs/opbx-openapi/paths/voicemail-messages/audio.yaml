@@ -1,0 +1,61 @@
+paths:
+  /v1/voicemail-messages/{id}/audio:
+    get:
+      tags:
+      - Voicemail
+      summary: Play a voicemail message
+      description: |
+        Returns the whole audio and marks the message as heard. When the audio cannot be
+        returned, the state does not change. A `HEAD` request does not mark it.
+
+        Permission and 404: as for getting the message.
+      operationId: getVoicemailMessageAudio
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: ../../components/parameters/path/VoicemailMessageId.yaml
+      responses:
+        '200':
+          description: The audio
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            audio/wav:
+              schema:
+                type: string
+                contentEncoding: binary
+            audio/mpeg:
+              schema:
+                type: string
+                contentEncoding: binary
+        '401':
+          $ref: ../../components/responses/Unauthorized.yaml
+        '403':
+          $ref: ../../components/responses/Forbidden.yaml
+        '404':
+          $ref: ../../components/responses/VoicemailMessageNotFound.yaml
+        '409':
+          description: The recording could not be fetched from the voice provider
+          content:
+            application/json:
+              schema:
+                $ref: ../../components/schemas/Error.yaml
+              example:
+                error:
+                  code: audio_unavailable
+                  message: The audio of this message is not available.
+                  details: null
+        '503':
+          description: The stored audio could not be read. Try again later.
+          content:
+            application/json:
+              schema:
+                $ref: ../../components/schemas/Error.yaml
+              example:
+                error:
+                  code: audio_storage_error
+                  message: The audio could not be read. Try again.
+                  details: null

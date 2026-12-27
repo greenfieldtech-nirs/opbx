@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Upgrade notes for voicemail**
+
+- Upgrade with `./opbx.sh upgrade`, or run `docker compose exec app php artisan migrate` right after `git pull`. The migrations must run before the new code serves webhooks: until then call records fail and are lost. Confirm that they ran (`docker compose exec app php artisan migrate:status` shows none pending), because the container start only prints a message when they fail.
+- **Check your extensions before upgrading.** Extensions whose voicemail setting is already on start taking messages, and their users get the audio by email. The extension form used to turn the setting off on save.
+- To use `VOICEMAIL_RETENTION_DAYS`, add it to `.env` and copy the line from `docker-compose.yml.example` into your `docker-compose.yml`.
+- The recording webhook logs fewer fields. Part of this is in the nginx configuration, so recreate the nginx container after the upgrade: `docker compose up -d --force-recreate --no-deps nginx`. A reload is not enough.
+
+### Added - Extension voicemail
+
+- A **PBX User** extension with voicemail on takes a message when it is busy, does not answer or is not registered. Ring group members, queue agents and the origin of a click-to-call never go to voicemail. See **Voicemail** in the user guide.
+- New **Voicemail** page (`/ui/voicemail`) to play, mark and delete messages. Only the extension's user can open them; Owners and PBX Admins can when the extension has no user.
+- New messages are emailed with the recording (Mailgun, Mailjet, Brevo). MailerLite sends no voicemail email. Open and click tracking is off for voicemail emails sent through Mailgun and Mailjet. Brevo adds open and click tracking to voicemail emails. OPBX cannot turn this off. In Brevo, switch on Anonymous email tracking for transactional email. Brevo offers full removal only to Enterprise customers, on request. If you need no tracking, use Mailgun or Mailjet.
+- New API: `GET /v1/voicemail-messages`, `GET`, `PATCH` and `DELETE /v1/voicemail-messages/{id}`, `GET /v1/voicemail-messages/{id}/audio`. API keys are refused.
+- Call records have a new field, `went_to_voicemail`, and Call Logs shows a **Voicemail** badge. It means the call was sent to voicemail, also when the caller gave up while the phone rang. A call that reached the greeting shows as answered, with billed time. When the caller gave up while the phone rang, the call shows as cancelled with no billed time, and still carries the Voicemail badge.
+- Messages are kept until deleted; `VOICEMAIL_RETENTION_DAYS` (off by default, 1 to 99999) deletes older ones.
+
+### Changed - Extension voicemail
+
+- Changing an extension's type away from PBX User now clears the assigned user and the voicemail setting. After changing back, choose the user again.
+- A PBX User cannot change the voicemail setting through the API.
+- An unanswered blind transfer to an extension with voicemail on goes to voicemail instead of coming back.
+- Stored and logged call data no longer contains `raw-recordings`, `recordings` or `app-call-data` from the session profile. Records stored earlier are not changed.
+- Database errors in logs no longer show values.
+
 **Upgrade notes for the 2026-12-25 changes**
 
 - Run `docker compose exec app php artisan migrate` (it adds the new menu destination values).

@@ -395,6 +395,7 @@ Retention periods are set in days (or hours where noted) and enforced by the sch
 | `RETENTION_AUTO_DIALER_LIST_VERSIONS_DAYS` | `30` | Previous versions of distribution lists, counted from the upload that replaced them (`distribution-lists:prune-versions`, daily at 03:15). Also removes list backup files left by older releases once they are this old. The value applies to versions replaced after it is set |
 | `RETENTION_PLATFORM_AUDIT_LOGS_DAYS` | `365` | Platform audit log |
 | `PLATFORM_HEALTH_RETENTION_HOURS` | `24` | Platform Status history, in **hours** |
+| `VOICEMAIL_RETENTION_DAYS` | empty (kept) | Voicemail messages older than this many days are deleted (1 to 99999), by an hourly clean-up. Needs an updated `docker-compose.yml`: see [How long messages are kept](/opbx/modules/voicemail#how-long-messages-are-kept) |
 
 ### Call detail records (tiered)
 

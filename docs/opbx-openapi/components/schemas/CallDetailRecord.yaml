@@ -160,7 +160,10 @@ properties:
     type:
     - object
     - 'null'
-    description: Complete raw CDR; only with `include=raw_cdr`
+    description: >-
+      Raw CDR as received; only with `include=raw_cdr`. `session.profile.raw-recordings`,
+      `session.profile.recordings` and `session.profile.app-call-data` are removed before a record
+      is stored.
     additionalProperties: true
   call_origination:
     type:

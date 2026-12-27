@@ -1,0 +1,43 @@
+type: object
+title: VoicemailMessage
+description: A voicemail message
+required:
+- id
+- caller_number
+- extension
+- received_at
+- duration_seconds
+- state
+- audio_available
+properties:
+  id:
+    type: integer
+  caller_number:
+    type:
+    - string
+    - 'null'
+    description: Null when the caller hid the number
+  extension:
+    type: object
+    required: [id, extension_number, has_user]
+    properties:
+      id:
+        type: integer
+      extension_number:
+        type: string
+      has_user:
+        type: boolean
+        description: False when nobody is assigned, or the extension is no longer a user extension
+  received_at:
+    type: string
+    format: date-time
+    description: When the caller was sent to voicemail
+  duration_seconds:
+    type: integer
+    minimum: 0
+  state:
+    type: string
+    enum: [new, heard]
+  audio_available:
+    type: boolean
+    description: False when every download attempt failed

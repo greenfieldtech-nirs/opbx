@@ -29,7 +29,7 @@ A PBX extension. User extensions are SIP subscribers on Cloudonix; the other typ
 | `cloudonix_synced` | boolean | No | `false` | Whether the subscriber is synced to Cloudonix |
 | `type` | enum | No | `user` | Extension type. `virtual` exists in the column but not in `ExtensionType`. Values: `user`, `virtual`, `conference`, `ring_group`, `ivr`, `ai_assistant`, `forward`, `queue`, `ai_load_balancer` (cast to `ExtensionType`) |
 | `status` | enum | No | `active` | Active or inactive. Values: `active`, `inactive` (cast to `UserStatus`) |
-| `voicemail_enabled` | boolean | No | `false` | Voicemail on |
+| `voicemail_enabled` | boolean | No | `false` | Unanswered calls go to [voicemail](/opbx/modules/voicemail). `user` type only; cleared when the type changes |
 | `configuration` | json | Yes | null | Type-specific settings, for example `forward_to`, `ring_group_id`, `ivr_id`, `conference_room_id`, `call_queue_id`, `ai_assistant_id`, `ai_load_balancer_id`, `sip_uri` |
 | `service_url` | varchar(255) | Yes | null | Service URL for AI assistant extensions (preferred over the legacy configuration) |
 | `service_token` | varchar(255) | Yes | null | Service token |
@@ -68,6 +68,32 @@ $extension->defaultCallerId() → DidNumber (default_caller_id_did_id) [BelongsT
 **Methods:** `isActive()`, `isInactive()`, `belongsToUser()`, `getFormattedNumberAttribute()`, `getSipUri()`, `hasSipUri()`, `getSipPassword()`, `regeneratePassword()`, `generateSecurePassword()`  
 
 `aiLoadBalancer()` uses the JSON path `configuration->ai_load_balancer_id`.
+
+## VoicemailMessage
+
+One voicemail message, one row per call that reached voicemail. See [Voicemail](/opbx/modules/voicemail).
+
+**Table:** `voicemail_messages`  
+**Model:** `App\Models\VoicemailMessage`  
+**Tenant scoped:** yes (`OrganizationScope`), soft deleted
+
+| Column | Type | Nullable | Default | Description |
+|--------|------|----------|---------|-------------|
+| `id` | bigint unsigned | No | auto | Primary key |
+| `organization_id` | bigint unsigned | No | - | Tenant. Foreign key to `organizations`, on delete cascade |
+| `extension_id` | bigint unsigned | Yes | null | Mailbox. Foreign key to `extensions`, on delete set null (the message then counts as deleted) |
+| `left_for_user_id` | bigint unsigned | Yes | null | User the message was left for. No foreign key, on purpose |
+| `caller_number` | varchar(32) | Yes | null | Null when the caller hid the number |
+| `session_token` | varchar(191) | No | - | Cloudonix session. Unique per organization |
+| `status` | varchar(20) | No | - | [VoicemailStatus](/opbx/data-models/enums/index#voicemailstatus) |
+| `source_url` | text | Yes | null | Recording address, cleared once the download ends |
+| `storage_path` | varchar(255) | Yes | null | Audio file in the recordings storage |
+| `mime_type` | varchar(255) | Yes | null | |
+| `duration_seconds` | int unsigned | No | `0` | |
+| `email_attempts` | tinyint unsigned | No | `0` | |
+| `heard_at` | timestamp | Yes | null | Null while new |
+| `email_settled_at` | timestamp | Yes | null | Email sent, skipped or given up |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | Yes | null | |
 
 ## DidNumber
 
