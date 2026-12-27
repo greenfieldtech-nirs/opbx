@@ -362,6 +362,19 @@ class VoicemailCleanupTest extends TestCase
         $this->disk->assertExists($files);
     }
 
+    public function test_a_deleted_organization_does_not_take_one_whose_id_starts_with_its_id(): void
+    {
+        $live = Organization::factory()->create(['id' => 9000011]);
+        $this->recordDeletion(900001);
+        $this->disk->put('900001/voicemail/1.mp3', 'audio');
+        $this->disk->put("{$live->id}/voicemail/1.mp3", 'audio');
+
+        $this->cleanup();
+
+        $this->disk->assertMissing('900001/voicemail/1.mp3');
+        $this->disk->assertExists("{$live->id}/voicemail/1.mp3");
+    }
+
     public function test_a_failed_query_removes_no_folder(): void
     {
         $this->recordDeletion(999999);
