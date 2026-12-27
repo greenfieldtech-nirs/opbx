@@ -7,7 +7,7 @@ declare(strict_types=1);
  * Used by run.py. Runs in the app container: docker exec opbx_app php scripts/fire-test/opbx.php COMMAND
  *
  * Commands: setup | cleanup | agent QUEUE PHONE STATE | set NAME VALUE | log SINCE_UTC | hangup |
- *           post PHONE|owner PATH JSON |
+ *           post PHONE|owner PATH JSON | api PHONE|owner METHOD PATH | mailto ADDRESS | email-provider | email ID |
  *           campaign RING_GROUP VOICEMAIL_DETECTION(0|1) | campaign-result | leftover SINCE_UTC
  */
 
@@ -26,11 +26,12 @@ use App\Models\User;
 use App\Scopes\OrganizationScope;
 use App\Services\ActiveCallsService;
 use App\Services\CallQueue\QueueAgentStateService;
+use App\Services\Email\Validation\ProviderConfigurationValidator;
 use Illuminate\Contracts\Console\Kernel;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use Symfony\Component\HttpFoundation\Response;
 
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
@@ -42,6 +43,8 @@ if ($app->environment('production')) {
 
 /** The phones that get a temporary user during a run, and the role of that user. */
 const PHONE_ROLES = ['1004' => 'pbx_user', '1005' => 'pbx_user', '1008' => 'supervisor', '1009' => 'pbx_user'];
+/** A voicemail switch left on would change what a missed call does, so a run starts with all of them off. */
+const VOICEMAIL_PHONES = ['1004', '1005', '1008', '1009', '2001'];
 const RESTORE_FILE = __DIR__.'/../../storage/app/fire-test-restore.json';
 
 [, $command, $a, $b, $c] = $argv + [null, '', '', '', ''];
@@ -56,19 +59,24 @@ $extensionId = fn (string $number): int => (int) DB::table('extensions')
 /** The owner's settings a run may change. The first change saves the old values; cleanup puts them back. */
 $settings = fn (): array => [
     'recording' => CloudonixSettings::withoutGlobalScopes()->where('organization_id', $org)->value('call_recording_mode'),
-    'voicemail' => DB::table('extensions')->where('id', $extensionId('1005'))->value('voicemail_enabled'),
-] + collect(PHONE_ROLES)->mapWithKeys(fn ($role, $phone) => [
+] + collect(VOICEMAIL_PHONES)->mapWithKeys(fn ($phone) => [
+    "voicemail_$phone" => DB::table('extensions')->where('id', $extensionId($phone))->value('voicemail_enabled'),
+])->all() + collect(PHONE_ROLES)->mapWithKeys(fn ($role, $phone) => [
     "user_$phone" => DB::table('extensions')->where('id', $extensionId((string) $phone))->value('user_id'),
 ])->all();
 $change = function (string $name, mixed $value) use ($org, $extensionId): void {
     match ($name) {
         'recording' => CloudonixSettings::withoutGlobalScopes()->where('organization_id', $org)->first()->update(['call_recording_mode' => $value]),
-        'voicemail' => Extension::findOrFail($extensionId('1005'))->forceFill(['voicemail_enabled' => $value])->save(),
-        default => Extension::findOrFail($extensionId(substr($name, strlen('user_'))))->forceFill(['user_id' => $value])->save(),
+        default => Extension::findOrFail($extensionId(substr(strrchr($name, '_'), 1)))
+            ->forceFill(str_starts_with($name, 'voicemail_') ? ['voicemail_enabled' => $value] : ['user_id' => $value ?: null])->save(),
     };
 };
 
 $cleanup = function () use ($org, $change): void {
+    // Linking a temporary user gives it the mailbox's unassigned messages: take them back before it is deleted.
+    DB::table('voicemail_messages')->where('organization_id', $org)
+        ->whereIn('left_for_user_id', User::where('organization_id', $org)->where('name', 'like', 'FIRE %')->pluck('id'))
+        ->update(['left_for_user_id' => null]);
     if (is_file(RESTORE_FILE)) {
         foreach (json_decode(file_get_contents(RESTORE_FILE), true) as $name => $value) {
             $change($name, $value);
@@ -103,6 +111,9 @@ $setup = function () use ($org, $extensionId, $settings, $change, $cleanup): voi
         exit("Extensions 9100 to 9149 are in use.\n");
     }
     file_put_contents(RESTORE_FILE, json_encode($settings()));
+    foreach (VOICEMAIL_PHONES as $phone) {
+        $change("voicemail_$phone", false);
+    }
 
     $phone4 = $extensionId('1004');
     $phone5 = $extensionId('1005');
@@ -192,7 +203,7 @@ $setup = function () use ($org, $extensionId, $settings, $change, $cleanup): voi
 };
 
 /** Calls the OPBX API as the owner, or as the user of a phone. */
-$as = function (string $who, string $method, string $uri, string $body = '') use ($app, $org, $settings): JsonResponse {
+$as = function (string $who, string $method, string $uri, string $body = '') use ($app, $org, $settings): Response {
     $users = User::withoutGlobalScopes()->where('organization_id', $org);
     Sanctum::actingAs($who === 'owner' ? $users->where('role', 'owner')->first() : $users->findOrFail($settings()["user_$who"]), ['*']);
 
@@ -234,10 +245,11 @@ $result = OrganizationScope::bypass(fn () => match ($command) {
     'cleanup' => DB::transaction($cleanup),
     'agent' => app(QueueAgentStateService::class)->setState(
         CallQueue::where(['organization_id' => $org, 'name' => "FIRE $a"])->firstOrFail(), (int) $settings()["user_$b"], $c),
-    'set' => $change($a, $b),
+    // Answers with the value from before, to put it back.
+    'set' => [$settings()[$a] ?? null, $change($a, $b)][0],
     'log' => [
         'calls' => DB::table('call_detail_records')->where('organization_id', $org)->where('session_timestamp', '>=', $a)->orderBy('id')
-            ->get(['from', 'to', 'direction', 'disposition', 'billsec', 'extension_number', 'recording_status', 'recording_stored_path']),
+            ->get(['from', 'to', 'direction', 'disposition', 'billsec', 'extension_number', 'recording_status', 'recording_stored_path', 'went_to_voicemail']),
         'queue' => DB::table('queue_calls')->where('organization_id', $org)->where('entered_at', '>=', $a)->orderBy('id')
             ->get(['from_number', 'disposition', 'waiting_seconds', 'answered_at']),
         'live' => app(ActiveCallsService::class)->forOrganization($org, null)->count(),
@@ -247,6 +259,18 @@ $result = OrganizationScope::bypass(fn () => match ($command) {
         'status' => ($response = $as($a, 'POST', $b, $c))->getStatusCode(),
         'body' => $response->getData(true),
     ],
+    // The body in base64: it may be the audio of a voicemail message.
+    'api' => (function () use ($as, $a, $b, $c): array {
+        $response = $as($a, $b, $c);
+        ob_start();
+        $response->sendContent();
+
+        return ['status' => $response->getStatusCode(), 'body' => base64_encode((string) ob_get_clean())];
+    })(),
+    // Only the temporary user of this run gets another address; cleanup deletes that user.
+    'mailto' => User::where(['organization_id' => $org, 'name' => 'FIRE user 1005'])->firstOrFail()->forceFill(['email' => $a])->save(),
+    'email-provider' => app(ProviderConfigurationValidator::class)->validate()->getProvider(),
+    'email' => DB::table('voicemail_messages')->where(['organization_id' => $org, 'id' => $a])->first(['email_attempts', 'email_settled_at']),
     'campaign' => $campaign($a, (bool) $b),
     'campaign-result' => [
         'status' => DB::table('auto_dialer_campaigns')->where(['organization_id' => $org, 'name' => 'FIRE campaign'])->latest('id')->value('status'),
