@@ -10,7 +10,6 @@ import { formatDateTime } from '@/utils/formatters';
 const state = vi.hoisted(() => ({ role: 'pbx_user', isOperatingAs: false }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { role: state.role } }) }));
 vi.mock('@/context/OperateAsContext', () => ({ useOperateAs: () => ({ isOperatingAs: state.isOperatingAs }) }));
-vi.mock('@/context/RefreshTimerContext', () => ({ useRefreshTimer: () => {} }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/services/voicemail.service', async (original) => ({
   ...(await original<typeof import('@/services/voicemail.service')>()),

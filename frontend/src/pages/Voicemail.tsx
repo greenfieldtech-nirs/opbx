@@ -24,7 +24,6 @@ import {
   type MessagePlace,
 } from '@/components/voicemail/LinkedMessageCard';
 import { useOperateAs } from '@/context/OperateAsContext';
-import { useRefreshTimer } from '@/context/RefreshTimerContext';
 import { useAudioPlayer } from '@/hooks/useAudioPlayer';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
@@ -39,7 +38,6 @@ import {
 } from '@/services/voicemail.service';
 import { formatDateTime, formatDuration } from '@/utils/formatters';
 
-const REFRESH_MS = 30_000;
 const HEADING_ID = 'voicemail-heading';
 
 const PLAY_FAILURES: Record<number, string> = {
@@ -279,10 +277,8 @@ export default function Voicemail() {
     queryKey: voicemailKeys.list(page),
     queryFn: () => voicemailService.list(page),
     enabled: !isOperatingAs,
-    refetchInterval: REFRESH_MS,
     staleTime: 0,
   });
-  useRefreshTimer(isOperatingAs ? 0 : REFRESH_MS, list.isFetching);
 
   const emptiedLaterPage = page > 1 && list.data?.data.length === 0;
   useEffect(() => {
