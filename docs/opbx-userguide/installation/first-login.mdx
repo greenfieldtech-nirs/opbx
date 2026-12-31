@@ -27,10 +27,16 @@ If you installed by hand, on a fresh database, the `app` container seeds one org
 | Organization | `Default Organization` (slug `default-org`, timezone UTC) |
 | Name | `Admin User` |
 | Email | `admin@example.com` |
-| Password | `password` |
+| Password | Random, not shown |
 | Role | Owner |
 
-Seeding runs only when the `organizations` table is empty. Sign in with this account and **change the password immediately** (see [Change your password](/opbx/administration/profile#change-your-password)), or remove the account once you have your own owner.
+Seeding runs only when the `organizations` table is empty. Set a password for this account, then sign in with it:
+
+```bash
+docker compose exec app php artisan user:reset-password admin@example.com
+```
+
+Systems first set up with an older version have the password `password` on this account. Change it now with the same command.
 
 ## Sign in
 

@@ -80,11 +80,11 @@ services:
       - DB_HOST=mysql
       - DB_DATABASE=${DB_DATABASE:-opbx}
       - DB_USERNAME=${DB_USERNAME:-opbx}
-      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - DB_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
       - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:-null}
-      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
-      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY}
       - MINIO_REGION=us-east-1
       - MINIO_BUCKET=recordings
       - MINIO_ENDPOINT=http://seaweedfs:8333
@@ -138,7 +138,7 @@ services:
       - DB_HOST=mysql
       - DB_DATABASE=${DB_DATABASE:-opbx}
       - DB_USERNAME=${DB_USERNAME:-opbx}
-      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - DB_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
       - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:-null}
       - RUN_MIGRATIONS=false
@@ -187,7 +187,7 @@ services:
       - DB_HOST=mysql
       - DB_DATABASE=${DB_DATABASE:-opbx}
       - DB_USERNAME=${DB_USERNAME:-opbx}
-      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - DB_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
       - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:-null}
       - RUN_MIGRATIONS=false
@@ -243,7 +243,7 @@ services:
       - DB_HOST=mysql
       - DB_DATABASE=${DB_DATABASE:-opbx}
       - DB_USERNAME=${DB_USERNAME:-opbx}
-      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - DB_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
       - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:-null}
       - RUN_MIGRATIONS=false
@@ -295,7 +295,7 @@ services:
       - DB_HOST=mysql
       - DB_DATABASE=${DB_DATABASE:-opbx}
       - DB_USERNAME=${DB_USERNAME:-opbx}
-      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - DB_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
       - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:-null}
       - RUN_MIGRATIONS=false
@@ -324,10 +324,10 @@ services:
     # MySQL remains accessible within the Docker network at port 3306
     # No published ports; see docker-compose.ports.yml for loopback-only dev access.
     environment:
-      - MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD:-rootsecret}
+      - MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD}
       - MYSQL_DATABASE=${DB_DATABASE:-opbx}
       - MYSQL_USER=${DB_USERNAME:-opbx}
-      - MYSQL_PASSWORD=${DB_PASSWORD:-secret}
+      - MYSQL_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
     volumes:
       # PERSISTENCE: Bind mount stores MySQL data in ./volumes/mysql on the host.
       # Data survives container restarts, recreation, and even 'docker compose down -v'.
@@ -594,7 +594,7 @@ services:
     restart: unless-stopped
     # Note: Get your authtoken from https://dashboard.ngrok.com/get-started/your-authtoken
     # Set NGROK_AUTHTOKEN in .env
-    # Optional: Set NGROK_DOMAIN to use a custom domain (e.g., opbx.ngrok.io)
+    # Optional: Set NGROK_DOMAIN to use a custom domain (e.g., your-name.ngrok.app)
     # Public URL will be shown in logs: docker compose logs ngrok
 
   # OPBX MCP Server - semantic MCP facade over the OPBX REST API

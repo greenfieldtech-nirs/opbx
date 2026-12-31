@@ -27,29 +27,43 @@ jobs:
 
   php-tests:
     runs-on: ubuntu-latest
-    # Ephemeral service containers: the suite never touches a real database or Redis.
-    # From Amazon's copy of the official images: Docker Hub refuses GitHub's shared machines at times (429).
-    services:
-      mysql:
-        image: public.ecr.aws/docker/library/mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: ci-root
-          MYSQL_DATABASE: opbx_test
-          MYSQL_USER: opbx
-          MYSQL_PASSWORD: ci-test-password
-        ports: ["3306:3306"]
-        options: >-
-          --health-cmd="mysqladmin ping -h localhost"
-          --health-interval=5s --health-timeout=5s --health-retries=20
-      redis:
-        image: public.ecr.aws/docker/library/redis:7-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd="redis-cli ping"
-          --health-interval=5s --health-timeout=5s --health-retries=20
     env:
       DB_PASSWORD: ci-test-password
     steps:
+      # Ephemeral containers: the suite never touches a real database or Redis.
+      # Not `services:`, which takes one registry only: each registry refuses GitHub's shared machines at times
+      # (Docker Hub 429, Amazon "Data limit exceeded"), so try the same official image from several.
+      - name: Start MySQL and Redis
+        run: |
+          pull() {
+            for wait in 5 15 30; do
+              for registry in public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library; do
+                if docker pull --quiet "$registry/$1"; then
+                  docker tag "$registry/$1" "ci-$2"
+                  return 0
+                fi
+              done
+              sleep "$wait"
+            done
+            echo "::error::No registry served $1"
+            return 1
+          }
+          wait_for() {
+            for _ in $(seq 1 60); do
+              if "$@" > /dev/null 2>&1; then return 0; fi
+              sleep 2
+            done
+            echo "::error::Not ready: $*"
+            return 1
+          }
+          pull mysql:8.4 mysql
+          pull redis:7-alpine redis
+          docker run -d --name ci-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=ci-root -e MYSQL_DATABASE=opbx_test \
+            -e MYSQL_USER=opbx -e MYSQL_PASSWORD="$DB_PASSWORD" ci-mysql
+          docker run -d --name ci-redis -p 6379:6379 ci-redis
+          # Over TCP: MySQL's temporary first-start server answers on the socket only.
+          wait_for docker exec ci-mysql mysqladmin ping --protocol=tcp -h 127.0.0.1 -uopbx -p"$DB_PASSWORD"
+          wait_for docker exec ci-redis redis-cli ping
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:

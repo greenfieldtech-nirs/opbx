@@ -19,7 +19,6 @@ validate_password() {
 
 echo "Validating security settings..."
 validate_password "DB_PASSWORD" "$DB_PASSWORD"
-validate_password "DB_ROOT_PASSWORD" "$MYSQL_ROOT_PASSWORD"
 validate_password "MINIO_ACCESS_KEY" "$MINIO_ACCESS_KEY"
 validate_password "MINIO_SECRET_KEY" "$MINIO_SECRET_KEY"
 echo "Security validation passed."

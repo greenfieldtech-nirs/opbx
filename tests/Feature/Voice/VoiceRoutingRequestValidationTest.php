@@ -20,7 +20,7 @@ final class VoiceRoutingRequestValidationTest extends TestCase
             'CallSid' => 'd5de2068f2d94fd586b08c2eef2adf74',
             'From' => '60000',
             'To' => '2001',
-            'Domain' => 'ama-18112025-i5ixgg.cloudonix.net',
+            'Domain' => 'example.cloudonix.net',
             'Direction' => 'subscriber',
         ], $overrides);
     }

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Scopes\OrganizationScope;
 use Database\Seeders\AdminUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class AdminUserSeederTest extends TestCase
@@ -31,6 +32,7 @@ class AdminUserSeederTest extends TestCase
             ->sole();
         $this->assertSame($organization->id, $admin->organization_id);
         $this->assertSame('Admin User', $admin->name);
+        $this->assertFalse(Hash::check('password', $admin->password));
     }
 
     public function test_running_seeder_twice_is_a_no_op(): void

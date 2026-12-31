@@ -284,7 +284,7 @@ Then edit `.env` and set the rest by hand:
 | `DB_ROOT_PASSWORD` | MySQL root password | `openssl rand -base64 32` |
 | `REDIS_PASSWORD` | Redis password | `openssl rand -base64 32` |
 
-The `.env.example` ships the S3 keys empty (the script above generates them). Compose itself refuses to start the stack (any service, any profile) while the worker tokens, `PUSHER_APP_SECRET`, the S3 keys or `GRAFANA_ADMIN_PASSWORD` are unset.
+The `.env.example` ships the S3 keys empty (the script above generates them). Compose itself refuses to start the stack (any service, any profile) while the worker tokens, `PUSHER_APP_SECRET`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`, the S3 keys or `GRAFANA_ADMIN_PASSWORD` are unset.
 
 The `app` container checks the values again on every start and exits when one fails:
 
@@ -296,7 +296,7 @@ The `app` container checks the values again on every start and exits when one fa
 | Password length | `DB_PASSWORD` is shorter than 8 characters |
 | Production | `APP_ENV=production` with `APP_DEBUG=true`, or with `REDIS_EXPOSE_PORT` set |
 
-`DB_ROOT_PASSWORD` is not checked (MySQL falls back to `rootsecret` when it is unset), so make sure you set it. Because the check looks for the words inside the value, a generated secret must not contain `password` or `secret`. Values from `openssl rand` never do.
+A `DB_ROOT_PASSWORD` that is unset or a well-known default gives a warning in the `app` container log, but does not stop the start. Because the check looks for the words inside the value, a generated secret must not contain `password` or `secret`. Values from `openssl rand` never do.
 
 Optional but commonly configured variables:
 
@@ -403,7 +403,7 @@ curl http://localhost/api/health
 | `http://localhost:4040` | ngrok dashboard (while ngrok runs) |
 | `http://localhost/logs/` | Grafana log viewer (`logs` profile) |
 
-A fresh database is seeded with a default organization and an owner account (`admin@example.com` / `password`) whose password you must change. Go on to [First Login](/opbx/installation/first-login).
+A fresh database is seeded with a default organization and an owner account (`admin@example.com`) with a random password. Set your own password first, as described in [First Login](/opbx/installation/first-login).
 
 ## Starting and Stopping
 
