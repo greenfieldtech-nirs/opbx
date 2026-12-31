@@ -11,6 +11,6 @@
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "ts-node": "^10.9.2",
-    "typescript": "^5.7.0"
+    "typescript": "^6.0.3"
   }
 }
