@@ -292,8 +292,8 @@ When OPBX runs behind your own reverse proxy, set `TRUSTED_PROXY_CIDR` to the pr
 
 ## Container Hardening
 
-- Docker Compose refuses to start without the shared secrets (`DIALER_WORKER_API_TOKEN`, `AMD_WORKER_API_TOKEN`, `ACD_WORKER_API_TOKEN`, `PUSHER_APP_SECRET`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`; Grafana in the `logs` profile also needs `GRAFANA_ADMIN_PASSWORD`). `docker/scripts/generate-secrets.sh` fills in missing ones without printing them.
-- The app container entrypoint rejects weak values (`secret`, `password`, `rootsecret`, `minioadmin`, `admin`, `123456`) for the database password, root password and S3 keys.
+- Docker Compose refuses to start without the shared secrets (`DIALER_WORKER_API_TOKEN`, `AMD_WORKER_API_TOKEN`, `ACD_WORKER_API_TOKEN`, `PUSHER_APP_SECRET`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`; Grafana in the `logs` profile also needs `GRAFANA_ADMIN_PASSWORD`). `docker/scripts/generate-secrets.sh` fills in missing ones without printing them.
+- The app container entrypoint rejects weak values (`secret`, `password`, `rootsecret`, `minioadmin`, `admin`, `123456`) for the database password and S3 keys, and warns about a weak MySQL root password.
 - MySQL, Redis and SeaweedFS publish no host ports. `docker-compose.ports.yml` adds loopback-only (`127.0.0.1`) ports for local tools.
 - The Redis password and the SeaweedFS S3 keys are written to files inside their containers, so they do not appear in `docker inspect` or `ps`.
 - The dialer, AMD and ACD worker images run as a non-root user (uid 10001).

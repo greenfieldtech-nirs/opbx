@@ -128,6 +128,15 @@ if [[ -n "${DB_PASSWORD:-}" ]]; then
     fi
 fi
 
+# The root password is fixed when MySQL is first initialized, so a weak one is reported, not fatal:
+# refusing to start would lock out existing installations.
+case "${DB_ROOT_PASSWORD:-}" in
+    ""|secret|password|rootsecret|admin|123456)
+        echo -e "${YELLOW}⚠ WARNING: DB_ROOT_PASSWORD is unset or a well-known default${NC}"
+        echo -e "${YELLOW}  Change the MySQL root password, then update .env${NC}"
+        ;;
+esac
+
 # Check Redis port exposure warning
 if [[ -n "${REDIS_EXPOSE_PORT:-}" ]]; then
     echo -e "${YELLOW}⚠ WARNING: REDIS_EXPOSE_PORT is set to ${REDIS_EXPOSE_PORT}${NC}"

@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Call records have a new field, `went_to_voicemail`, and Call Logs shows a **Voicemail** badge. It means the call was sent to voicemail, also when the caller gave up while the phone rang. A call that reached the greeting shows as answered, with billed time. When the caller gave up while the phone rang, the call shows as cancelled with no billed time, and still carries the Voicemail badge.
 - Messages are kept until deleted; `VOICEMAIL_RETENTION_DAYS` (off by default, 1 to 99999) deletes older ones.
 
+### Security - default passwords
+
+- The seeded `admin@example.com` owner (manual setup only) gets a random password instead of `password`. Set yours with `docker compose exec app php artisan user:reset-password admin@example.com`. **Existing systems keep the old password: change it if you never did.**
+- `docker-compose.yml.example` has no fallback passwords any more. Compose refuses to start while `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `MINIO_ACCESS_KEY` or `MINIO_SECRET_KEY` is unset. If you ran without `DB_ROOT_PASSWORD`, your MySQL root password is `rootsecret`: change it in MySQL, then set the new value in `.env`, before you update `docker-compose.yml`.
+- The app container warns at start when `DB_ROOT_PASSWORD` is unset or a well-known default. The earlier check never saw the value.
+
 ### Documentation - 2026-12-27
 
 - The user guide and API reference describe what happens when a blind transfer is not answered, and outside numbers written without "+". The home page, README and MCP tool text cover voicemail.
@@ -277,7 +283,7 @@ Saving a forward with no matching rule shows a warning. **Before you upgrade:** 
 
 ### Changed - 2026-11-13
 
-- `vite.config.ts` no longer allows the OPBX team's `opbx.ngrok.io` by default. Add your own tunnel or VPN names to `VITE_ALLOWED_HOSTS`.
+- `vite.config.ts` no longer allows the OPBX team's ngrok domain by default. Add your own tunnel or VPN names to `VITE_ALLOWED_HOSTS`.
 
 ### Changed - 2026-11-12
 

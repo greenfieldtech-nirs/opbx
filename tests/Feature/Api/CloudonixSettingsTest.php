@@ -268,8 +268,8 @@ class CloudonixSettingsTest extends TestCase
             // route the catch-all answers it with the domain body and the save reports a voice-app warning.
             '*/applications' => Http::response(['id' => 4242, 'name' => 'opbx-routing-application-test'], 200),
             '*' => Http::response(['domain' => 'real.cloudonix.net', 'profile' => [
-                'session-update-endpoint' => 'https://opbx.ngrok.io/api/webhooks/cloudonix/session-update',
-                'cdr-endpoint' => 'https://opbx.ngrok.io/api/webhooks/cloudonix/cdr',
+                'session-update-endpoint' => 'https://other-installation.ngrok.app/api/webhooks/cloudonix/session-update',
+                'cdr-endpoint' => 'https://other-installation.ngrok.app/api/webhooks/cloudonix/cdr',
             ]], 200),
         ]);
 
@@ -281,8 +281,8 @@ class CloudonixSettingsTest extends TestCase
             'call_recording_mode' => 'disabled',
         ])->assertStatus(200)
             ->assertJsonMissingPath('warning')
-            ->assertJsonPath('endpoint_notice', fn (string $notice) => str_contains($notice, 'https://opbx.ngrok.io/api/webhooks/cloudonix/session-update')
-                && str_contains($notice, 'https://opbx.ngrok.io/api/webhooks/cloudonix/cdr'));
+            ->assertJsonPath('endpoint_notice', fn (string $notice) => str_contains($notice, 'https://other-installation.ngrok.app/api/webhooks/cloudonix/session-update')
+                && str_contains($notice, 'https://other-installation.ngrok.app/api/webhooks/cloudonix/cdr'));
 
         $settings = CloudonixSettings::where('organization_id', $this->organization->id)->first();
         Http::assertSent(fn ($r) => $r->method() === 'PUT'

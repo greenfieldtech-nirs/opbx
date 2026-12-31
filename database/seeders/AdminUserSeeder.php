@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Scopes\OrganizationScope;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class AdminUserSeeder extends Seeder
 {
@@ -58,7 +59,8 @@ class AdminUserSeeder extends Seeder
             'organization_id' => $organization->id,
             'name' => 'Admin User',
             'email' => 'admin@example.com',
-            'password' => Hash::make('password'),
+            // Unknown on purpose: this output reaches the container logs, so no password is printed.
+            'password' => Hash::make(Str::random(64)),
             'role' => 'owner',
             'status' => 'active',
             'email_verified_at' => now(),
@@ -66,7 +68,6 @@ class AdminUserSeeder extends Seeder
 
         $this->command->info('Admin user created successfully!');
         $this->command->info('Email: admin@example.com');
-        $this->command->info('Password: password');
-        $this->command->warn('Please change the password after first login!');
+        $this->command->warn('Set its password before the first login: php artisan user:reset-password admin@example.com');
     }
 }

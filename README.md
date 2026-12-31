@@ -429,7 +429,7 @@ Use this only if you do not want the installer. It starts the stack with the def
    by the output of `openssl rand -base64 32`. The containers refuse to start with a missing `APP_KEY` or placeholder secrets.
 
    Then edit `.env` and set the values the script cannot choose for you. Use strong random passwords; `secret`,
-   `rootsecret`, `password`, `minioadmin` and `admin` are rejected at startup:
+   `rootsecret`, `password`, `minioadmin` and `admin` are rejected at startup (a weak `DB_ROOT_PASSWORD` only gives a warning):
    ```env
    NGROK_AUTHTOKEN=your_ngrok_authtoken_here   # local development only
    DB_DATABASE=opbx
@@ -455,8 +455,8 @@ Use this only if you do not want the installer. It starts the stack with the def
    ```
    On every start the `app` container runs the database migrations, seeds a fresh database and creates the storage
    buckets before it reports healthy, so there is no separate database step. The first start takes a few minutes.
-   A fresh database gets the default `admin@example.com` / `password` account (see Default Credentials). Change it
-   before exposing the system.
+   A fresh database gets an `admin@example.com` owner with a random password. Set your own before the first login
+   (see Default Credentials).
 
 5. **Access the application**
    - **Web app**: http://localhost (nginx; in development it serves the Vite dev server, also on http://localhost:3000)
@@ -498,7 +498,7 @@ When you upgrade to the version with the guided installer:
 - `./scripts/upgrade.sh` now runs `./opbx.sh upgrade`. With an installer-made `.env` it uses `COMPOSE_FILE` (so the
   WAF and development port settings are kept) and ignores `--prod`. It now also installs the PHP packages, so
   `composer install` on the host is no longer needed.
-- `vite.config.ts` no longer allows `opbx.ngrok.io` by default. If you open the development UI through ngrok or a VPN
+- `vite.config.ts` no longer allows the OPBX team's ngrok domain by default. If you open the development UI through ngrok or a VPN
   name, add it to `VITE_ALLOWED_HOSTS` (comma-separated).
 - Unset `OPBX_FRONT_PAGE` keeps the public homepage at `/`; set `OPBX_FRONT_PAGE=login` to open the sign-in page
   instead (no rebuild needed).
@@ -579,9 +579,13 @@ password). A lost owner password is reset with `docker compose exec app php arti
 Only the manual setup seeds an account (the `app` container runs `php artisan db:seed-if-fresh` on a fresh database):
 
 - **Email**: `admin@example.com`
-- **Password**: `password`
+- **Password**: random and not shown. Set your own before the first login:
 
-> ⚠️ **Change these credentials immediately in production!**
+```bash
+docker compose exec app php artisan user:reset-password admin@example.com
+```
+
+> ⚠️ Systems first set up before this change have the password `password` on this account. Change it now with the same command.
 
 ---
 
